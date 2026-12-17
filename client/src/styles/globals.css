@@ -4386,23 +4386,6 @@ input.slide-head__title {
   color: var(--color-text-muted);
 }
 
-/* Итоговый комментарий ветвления */
-.test-settings__result {
-  margin-top: 4px;
-}
-
-.test-settings__result-head {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 8px;
-}
-
-.test-settings__result .tiptap {
-  min-height: 60px;
-  background: var(--color-surface);
-}
-
 /* Тумблеры */
 .switch-list {
   display: flex;

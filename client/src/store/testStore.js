@@ -125,9 +125,13 @@ export const useTestStore = create((set, get) => ({
   /** PUT /test-settings — тумблеры перемешивания и режим ветвления */
   saveSettings: async (blockId, patch) => {
     const next = { ...get().settings, ...patch };
+    // В ветвлении общего итога теста нет: итог задаётся у варианта ответа,
+    // поэтому поле result в запрос не попадает.
+    const payload = { ...patch };
+    if (next.branching) delete payload.result;
 
     try {
-      const { data } = await api.put('/test-settings', { blockId, ...patch });
+      const { data } = await api.put('/test-settings', { blockId, ...payload });
       set({ settings: { ...DEFAULT_SETTINGS, ...data.settings } });
       return { ok: true, settings: data.settings };
     } catch (error) {

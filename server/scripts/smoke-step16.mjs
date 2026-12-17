@@ -7,8 +7,10 @@
  * (на себя — нельзя, на удалённый — сбрасывается), у варианта хранится итог
  * пути (finishComment — Tiptap JSON, отдаётся в GET, копируется при дублировании
  * и едет через архив), архив ветвящегося теста не хранит разделы и не создаёт
- * их при импорте, в ветвлении нет правильных вариантов (вопрос без верного
- * сохраняется, параметр времени не пишется), линейный режим не изменился.
+ * их при импорте, общего итога теста (settings.result) в ветвлении нет — ни в
+ * GET/PUT, ни в архиве, ни после импорта, в ветвлении нет правильных вариантов
+ * (вопрос без верного сохраняется, параметр времени не пишется), линейный
+ * режим не изменился (общий итог теста по-прежнему сохраняется и едет в архив).
  */
 import 'dotenv/config';
 import fs from 'node:fs';
@@ -228,6 +230,40 @@ check(
     branchOn.body?.settings?.shuffleQuestions === false &&
     branchOn.body?.settings?.shuffleOptions === false,
   branchOn.body?.settings,
+);
+
+// Общего итога теста в ветвлении нет: PUT с result его игнорирует и обнуляет.
+// В запросе нет branching — режим берётся из сохранённой строки.
+const branchResultPut = await putSettings({
+  blockId: block.id,
+  result: textDoc('Общий итог ветвления'),
+});
+const branchResultDb = await prisma.testSettings.findUnique({ where: { blockId: block.id } });
+const branchResultGet = await getSettings(block.id);
+check(
+  'ветвление: общий итог теста не сохраняется',
+  branchResultPut.status === 200 &&
+    branchResultPut.body?.settings?.result === null &&
+    branchResultDb?.result === null &&
+    branchResultGet.body?.settings?.result === null,
+  {
+    put: branchResultPut.body?.settings?.result,
+    db: branchResultDb?.result,
+    get: branchResultGet.body?.settings?.result,
+  },
+);
+
+// Устаревший общий итог из линейного режима в базе: наружу не отдаётся,
+// а архив ветвящегося теста его не выгружает (проверяется ниже).
+await prisma.testSettings.update({
+  where: { blockId: block.id },
+  data: { result: textDoc('Устаревший общий итог') },
+});
+const staleSettings = await getSettings(block.id);
+check(
+  'ветвление: устаревший общий итог из базы не отдаётся',
+  staleSettings.status === 200 && staleSettings.body?.settings?.result === null,
+  staleSettings.body?.settings,
 );
 
 // Таймера в ветвлении нет: параметр времени не сохраняется (и не применяется).
@@ -477,6 +513,11 @@ check(
   },
 );
 check(
+  'архив: у ветвящегося теста нет общего итога',
+  testManifest?.settings?.branching === true && testManifest?.settings?.result === undefined,
+  testManifest?.settings,
+);
+check(
   'архив: переходы записаны индексом вопроса',
   testManifest?.questions?.[0]?.options?.[0]?.branchAction === 'next' &&
     testManifest?.questions?.[0]?.options?.[0]?.branchNextIndex === 1 &&
@@ -502,13 +543,14 @@ check(
   brokenImport.body,
 );
 
-// Подменяем архив: разделы и перемешивание в нём есть, но тест ветвящийся;
-// верных вариантов в ветвлении тоже нет — импорт должен пройти.
+// Подменяем архив: разделы, перемешивание и общий итог в нём есть, но тест
+// ветвящийся; верных вариантов в ветвлении тоже нет — импорт должен пройти.
 const tampered = repack(exported.buffer, (draft) => {
   const draftTest = manifestTest(draft);
   draftTest.sections = [{ title: 'Раздел из архива', result: textDoc('Итог раздела') }];
   draftTest.questions[0].sectionIndex = 0;
   draftTest.settings.shuffleQuestions = true;
+  draftTest.settings.result = textDoc('Общий итог из архива');
   draftTest.questions.forEach((question) => {
     (question.options ?? []).forEach((option) => {
       option.isCorrect = false;
@@ -534,6 +576,17 @@ check(
     importedSettings.body?.settings?.shuffleQuestions === false &&
     importedSettings.body?.settings?.shuffleOptions === false,
   importedSettings.body?.settings,
+);
+
+const importedSettingsRow = importedBlock?.id
+  ? await prisma.testSettings.findUnique({ where: { blockId: importedBlock.id } })
+  : null;
+check(
+  'импорт: общий итог ветвящегося архива отброшен',
+  importedSettingsRow?.branching === true &&
+    importedSettingsRow?.result === null &&
+    importedSettings.body?.settings?.result === null,
+  { db: importedSettingsRow?.result, settings: importedSettings.body?.settings },
 );
 
 const importedSections = await listSections(importedBlock?.id);
@@ -595,6 +648,24 @@ check(
   { sectionId: linearQuestion.body?.question?.sectionId, settings: linearSettings.body?.settings },
 );
 
+// Линейный тест: общий итог теста сохраняется и проверяется, как и раньше.
+const linearResult = await putSettings({
+  blockId: linearBlock.id,
+  result: textDoc('Итог линейного теста'),
+});
+const linearBadResult = await putSettings({
+  blockId: linearBlock.id,
+  result: { type: 'text', text: 'мусор' },
+});
+check(
+  'линейный режим: общий итог теста сохраняется и проверяется',
+  linearResult.status === 200 &&
+    textOf(linearResult.body?.settings?.result) === 'Итог линейного теста' &&
+    linearBadResult.status === 400 &&
+    /Итог теста:/.test(linearBadResult.body?.errors?.result ?? ''),
+  { result: linearResult.body?.settings?.result, bad: linearBadResult.body },
+);
+
 // Линейный тест: правильный ответ обязателен, как и раньше.
 const linearNoCorrect = await createQuestion(linearBlock.id, {
   type: 'single',
@@ -621,6 +692,11 @@ check(
     linearTest?.settings?.branching === false,
   { sections: linearTest?.sections, settings: linearTest?.settings },
 );
+check(
+  'архив: линейный тест хранит общий итог',
+  textOf(linearTest?.settings?.result) === 'Итог линейного теста',
+  linearTest?.settings,
+);
 
 const linearImport = await sendArchive(linearExport.buffer, { token });
 const linearImportedId = linearImport.body?.course?.id;
@@ -634,12 +710,13 @@ const linearImportedSections = await listSections(linearImportedBlock?.id);
 const linearImportedQuestions = await listQuestions(linearImportedBlock?.id);
 const linearImportedSettings = await getSettings(linearImportedBlock?.id);
 check(
-  'импорт: линейный тест сохраняет раздел и привязку вопроса',
+  'импорт: линейный тест сохраняет раздел, привязку вопроса и общий итог',
   linearImport.status === 201 &&
     linearImportedSections.body?.sections?.length === 1 &&
     linearImportedQuestions.body?.questions?.[0]?.sectionId ===
       linearImportedSections.body?.sections?.[0]?.id &&
-    linearImportedSettings.body?.settings?.shuffleQuestions === true,
+    linearImportedSettings.body?.settings?.shuffleQuestions === true &&
+    textOf(linearImportedSettings.body?.settings?.result) === 'Итог линейного теста',
   {
     sections: linearImportedSections.body?.sections,
     settings: linearImportedSettings.body?.settings,

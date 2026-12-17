@@ -271,13 +271,19 @@ function normalizeSections(rawSections, label, counters) {
   return { ok: true, sections };
 }
 
-/** Настройки теста: три тумблера и итоговый комментарий всего теста. */
+/**
+ * Настройки теста: три тумблера и итоговый комментарий всего теста (он есть
+ * только у линейного теста — в ветвлении итог задаётся у варианта ответа).
+ */
 function normalizeSettings(rawSettings, label) {
   if (rawSettings === undefined || rawSettings === null) return { ok: true, settings: null };
   if (!isPlainObject(rawSettings)) return fail(`${label}.settings: ожидается объект`);
 
+  const branching = Boolean(rawSettings.branching);
+  // В ветвлении общего итога теста нет: итог задаётся у варианта «Завершить»,
+  // поэтому settings.result из архива игнорируется (ВЕТВЛЕНИЕ, п. 1).
   let result = null;
-  if (rawSettings.result !== undefined && rawSettings.result !== null) {
+  if (!branching && rawSettings.result !== undefined && rawSettings.result !== null) {
     const parsed = normalizeDoc(rawSettings.result);
     if (!parsed.ok) return fail(`${label}.settings.result: ${parsed.message}`);
     result = parsed.doc;
@@ -288,7 +294,7 @@ function normalizeSettings(rawSettings, label) {
     settings: {
       shuffleQuestions: Boolean(rawSettings.shuffleQuestions),
       shuffleOptions: Boolean(rawSettings.shuffleOptions),
-      branching: Boolean(rawSettings.branching),
+      branching,
       result,
     },
   };

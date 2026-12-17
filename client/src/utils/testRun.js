@@ -13,8 +13,8 @@
  * (`branchAction: 'next' | 'finish'`, `branchNextId` — вопрос этого блока).
  * Разделов в ветвлении нет: маршрут ведёт либо на вопрос, либо к итогу.
  * Итог тоже задаётся вариантом: `finishComment` (Tiptap JSON) показывается,
- * когда путь закончился вариантом «Завершить»; если он пуст — общий итог
- * из настроек теста (`settings.result`).
+ * когда путь закончился вариантом «Завершить». Общего итога в ветвлении нет —
+ * `settings.result` в нём не используется.
  */
 import { docToText } from './helpers.js';
 
@@ -467,9 +467,11 @@ export function correctLabel(question) {
  * пройденного пути, правильные ответы не показываются, а времени нет (`elapsed: 0`).
  * Процент считается по отвеченным вопросам: при ветвлении путь у всех разный.
  *
- * Итог ветвления зависит от последнего ответа: приоритет — итог варианта
- * «Завершить» (`finishComment`) → общий итог настроек теста (`settings.result`)
- * → пусто. `resultSource` говорит, откуда взялся итог: 'option' | 'settings' | null.
+ * Итог ветвления — только итог варианта, которым закончился путь
+ * («Завершить», `finishComment`); общего итога в ветвлении нет, поэтому
+ * `settings.result` здесь не читается. В линейном тесте итог берётся из
+ * настроек (`settings.result`). `resultSource` говорит, откуда взялся итог:
+ * 'option' | 'settings' | null.
  */
 export function computeResults({ questions, run, settings }) {
   const graded = isGraded(settings);
@@ -528,13 +530,15 @@ export function computeResults({ questions, run, settings }) {
     percent: graded && group.answered > 0 ? Math.round((group.correct / group.answered) * 100) : null,
   }));
 
-  // Итог ветвления: сначала итог варианта, которым закончился путь, затем
-  // общий итог настроек. Пустой документ считается незаполненным итогом.
+  // Итог ветвления: только итог варианта, которым закончился путь. Общего
+  // итога в ветвлении нет, поэтому settings.result читается лишь в линейном
+  // тесте. Пустой документ считается незаполненным итогом.
   const optionComment = settings?.branching
     ? finishOption({ run, questions, settings })?.finishComment ?? null
     : null;
   const optionResult = hasDocText(optionComment) ? optionComment : null;
-  const settingsResult = hasDocText(settings?.result) ? settings.result : null;
+  const settingsResult =
+    !settings?.branching && hasDocText(settings?.result) ? settings.result : null;
   const comment = optionResult ?? settingsResult;
 
   return {

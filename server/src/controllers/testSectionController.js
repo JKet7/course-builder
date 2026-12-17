@@ -171,8 +171,13 @@ export async function getSettings(req, res) {
 
   const settings = await prisma.testSettings.findUnique({ where: { blockId: block.id } });
 
+  // В ветвлении общего итога теста нет: даже если он остался в базе от
+  // линейного режима, наружу не отдаём (ВЕТВЛЕНИЕ, п. 1).
+  const normalized =
+    settings && settings.branching ? { ...settings, result: null } : settings;
+
   return res.json({
-    settings: settings ?? { blockId: block.id, ...DEFAULT_TEST_SETTINGS },
+    settings: normalized ?? { blockId: block.id, ...DEFAULT_TEST_SETTINGS },
   });
 }
 
@@ -187,15 +192,28 @@ export async function updateSettings(req, res) {
     if (req.body[key] !== undefined) data[key] = Boolean(req.body[key]);
   }
 
-  const parsed = readResult(res, req.body.result, 'Итог теста');
-  if (!parsed.ok) return undefined;
-  if (parsed.result !== undefined) data.result = parsed.result;
+  // Режим после сохранения: если branching в запросе нет, смотрим сохранённый.
+  const current = await prisma.testSettings.findUnique({
+    where: { blockId: block.id },
+    select: { branching: true },
+  });
+  const branching = data.branching !== undefined ? data.branching : Boolean(current?.branching);
+
+  if (branching) {
+    // В ветвлении общего итога нет: итог задаётся у варианта «Завершить»
+    // (finishComment), поэтому result из запроса игнорируем и обнуляем.
+    data.result = null;
+  } else {
+    const parsed = readResult(res, req.body.result, 'Итог теста');
+    if (!parsed.ok) return undefined;
+    if (parsed.result !== undefined) data.result = parsed.result;
+  }
 
   if (Object.keys(data).length === 0) {
     return res.status(400).json({ message: 'Нет полей для обновления' });
   }
 
-  if (data.branching === true) {
+  if (branching) {
     const incompatible = await incompatibleQuestions(block.id);
 
     if (incompatible.length > 0) {
@@ -211,7 +229,7 @@ export async function updateSettings(req, res) {
   }
 
   const settings = await prisma.$transaction(async (tx) => {
-    if (data.branching === true) {
+    if (branching) {
       // Разделы в ветвлении не используются: снимаем привязку вопросов.
       await tx.testQuestion.updateMany({
         where: { blockId: block.id, sectionId: { not: null } },

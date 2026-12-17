@@ -31,7 +31,8 @@ import { useOptionalSearchParams } from '../../utils/router.js';
 /**
  * Режим редактора блока «Тест»: вертикальный список карточек вопросов
  * (как в Google Forms), панель базовых настроек, перетаскивание вопросов
- * и правая панель настроек выбранного вопроса.
+ * и правая панель настроек вопроса. Панель открывается только шестерёнкой
+ * карточки: при входе в редактор она закрыта (ВЕТВЛЕНИЕ, п. 2).
  *
  * Ветвление — конструктор схемы: у каждого варианта ответа задаётся
  * следующий вопрос этого блока или итог. Читатель видит другой интерфейс —
@@ -86,8 +87,12 @@ export default function TestEditor({ block }) {
     [branching],
   );
 
-  // Состояние редактора переживает переключение режима и перезагрузку страницы.
-  const [activeId, setActiveId] = useState(() => readEditorState(block.id).activeId ?? null);
+  // Панель настроек вопроса открывается только шестерёнкой карточки и не
+  // запоминается: при входе в редактор она закрыта (ВЕТВЛЕНИЕ, п. 2).
+  const [activeId, setActiveId] = useState(null);
+  // Последний вопрос помним в localStorage только для прокрутки и подсветки:
+  // переключение «читатель ↔ редактор» возвращает к той же карточке.
+  const [lastId, setLastId] = useState(() => readEditorState(block.id).activeId ?? null);
   const [composer, setComposer] = useState({ type: 'single', text: '' });
   const composerType = composerTypes.some((item) => item.type === composer.type)
     ? composer.type
@@ -106,19 +111,21 @@ export default function TestEditor({ block }) {
   const targetQuestionId = searchParams.get('question');
   const handledQuestion = useRef(null);
   const restored = useRef(false);
-  const activeIdRef = useRef(activeId);
+  const lastIdRef = useRef(lastId);
 
   useEffect(() => {
-    activeIdRef.current = activeId;
-    writeEditorState(block.id, { activeId });
-  }, [block.id, activeId]);
+    lastIdRef.current = lastId;
+    writeEditorState(block.id, { activeId: lastId });
+  }, [block.id, lastId]);
   // Вопрос мог быть удалён или переехать в другой блок.
   useEffect(() => {
-    if (!activeId || list.length === 0) return;
-    if (!list.some((question) => question.id === activeId)) setActiveId(null);
-  }, [activeId, list]);
+    if (list.length === 0) return;
+    if (activeId && !list.some((question) => question.id === activeId)) setActiveId(null);
+    if (lastId && !list.some((question) => question.id === lastId)) setLastId(null);
+  }, [activeId, lastId, list]);
 
-  // Вернулись из читателя — прокручиваем к вопросу, на котором остановились.
+  // Вернулись из читателя — прокручиваем к вопросу, на котором остановились,
+  // и подсвечиваем его. Панель настроек при этом не открывается.
   useEffect(() => {
     if (restored.current) return;
     restored.current = true;
@@ -129,6 +136,7 @@ export default function TestEditor({ block }) {
     const timer = setTimeout(() => {
       if (state.activeId) {
         document.querySelector(`[data-question-id="${state.activeId}"]`)?.scrollIntoView({ block: 'center' });
+        setLinkedId(state.activeId);
       } else if (state.scrollY) {
         window.scrollTo({ top: state.scrollY });
       }
@@ -146,14 +154,14 @@ export default function TestEditor({ block }) {
       if (timer) clearTimeout(timer);
       timer = setTimeout(() => {
         timer = null;
-        writeEditorState(block.id, { activeId: activeIdRef.current, scrollY: Math.round(window.scrollY) });
+        writeEditorState(block.id, { activeId: lastIdRef.current, scrollY: Math.round(window.scrollY) });
       }, 200);
     };
 
     window.addEventListener('scroll', storeScroll, { passive: true });
     return () => {
       if (timer) clearTimeout(timer);
-      writeEditorState(block.id, { activeId: activeIdRef.current, scrollY: Math.round(window.scrollY) });
+      writeEditorState(block.id, { activeId: lastIdRef.current, scrollY: Math.round(window.scrollY) });
       window.removeEventListener('scroll', storeScroll);
     };
   }, [block.id]);
@@ -174,13 +182,15 @@ export default function TestEditor({ block }) {
     return () => document.removeEventListener('mousedown', handleDown);
   }, [activeId]);
 
-  // Внутренняя ссылка ?question=<id> открывает нужный вопрос в редакторе.
+  // Внутренняя ссылка ?question=<id> открывает нужный вопрос в редакторе:
+  // прокручиваем к карточке и подсвечиваем её. Панель настроек открывает
+  // только шестерёнка, поэтому здесь её не трогаем.
   useEffect(() => {
     if (!targetQuestionId || handledQuestion.current === targetQuestionId) return undefined;
     if (!list.some((question) => question.id === targetQuestionId)) return undefined;
 
     handledQuestion.current = targetQuestionId;
-    setActiveId(targetQuestionId);
+    setLastId(targetQuestionId);
 
     const timer = setTimeout(() => {
       document
@@ -247,10 +257,11 @@ export default function TestEditor({ block }) {
 
     setActionError(null);
     setComposer({ type: composerType, text: '' });
-    setActiveId(result.question.id);
+    setLastId(result.question.id);
 
     setTimeout(() => {
       document.querySelector(`[data-question-id="${result.question.id}"]`)?.scrollIntoView({ block: 'center' });
+      setLinkedId(result.question.id);
     }, 80);
   };
 
@@ -263,7 +274,11 @@ export default function TestEditor({ block }) {
       return;
     }
 
-    if (result.question?.id) setActiveId(result.question.id);
+    // Копия встаёт сразу после оригинала: подсвечиваем её и запоминаем.
+    if (result.question?.id) {
+      setLastId(result.question.id);
+      setLinkedId(result.question.id);
+    }
   };
 
   // Экспорт текущего блока в формате шаблонов: правка в Excel и обратный импорт.
@@ -484,7 +499,10 @@ export default function TestEditor({ block }) {
               active={activeId === question.id}
               dragging={dragId === question.id}
               dropTarget={dropId === question.id}
-              onActivate={() => setActiveId(question.id)}
+              onActivate={() => {
+                setActiveId(question.id);
+                setLastId(question.id);
+              }}
               onDeactivate={() => setActiveId(null)}
               onSave={updateQuestion}
               onDuplicate={() => handleDuplicate(question)}

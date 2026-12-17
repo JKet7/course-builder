@@ -1,8 +1,6 @@
 import { useState } from 'react';
 import Button from '../ui/Button.jsx';
 import Icon from '../ui/Icon.jsx';
-import TiptapEditor from '../editor/TiptapEditor.jsx';
-import useAutoSave, { SAVE_STATUS_LABELS } from '../content/useAutoSave.js';
 
 /** Тумблеры теста: перемешивание и ветвление. */
 const TOGGLES = [
@@ -28,7 +26,8 @@ const SHUFFLE_LOCK_HINT = 'В ветвлении порядок задаёт с�
 
 /**
  * Панель базовых настроек режима редактора: тумблеры теста, группы
- * (в линейном режиме), итоговый комментарий ветвления и импорт/экспорт CSV.
+ * (в линейном режиме) и импорт/экспорт CSV. Общего итога теста здесь нет:
+ * в ветвлении итог задаётся у варианта, который ведёт в «Завершить».
  */
 export default function TestSettingsPanel({
   settings = {},
@@ -48,8 +47,6 @@ export default function TestSettingsPanel({
   const [groupDraft, setGroupDraft] = useState('');
 
   const branching = Boolean(settings.branching);
-  // Итоговый комментарий ветвления сохраняется тем же автосохранением.
-  const { status, queue } = useAutoSave((result) => onSettings({ result }));
 
   const handleAddGroup = (event) => {
     event.preventDefault();
@@ -127,22 +124,6 @@ export default function TestSettingsPanel({
                 );
               })}
             </div>
-
-            {branching && (
-              <label className="content-field test-settings__result">
-                <span className="test-settings__result-head">
-                  <span className="content-field__label">Итог теста</span>
-                  <span className={`content-editor__status content-editor__status--${status}`} role="status">
-                    {SAVE_STATUS_LABELS[status]}
-                  </span>
-                </span>
-                <TiptapEditor
-                  value={settings.result ?? null}
-                  placeholder="Что увидит читатель, когда путь закончится…"
-                  onChange={(doc) => queue(doc)}
-                />
-              </label>
-            )}
           </div>
 
           {!branching && (

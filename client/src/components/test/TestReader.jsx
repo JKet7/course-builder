@@ -172,7 +172,8 @@ export default function TestReader({ block }) {
     if (timed && !activeRun.finished && !activeRun.running) setRun((previous) => resumeRun(previous));
   }, [activeRun, timed]);
 
-  // Текущий вопрос запоминаем для редактора: переключение откроет эту карточку.
+  // Текущий вопрос запоминаем для редактора: переключение прокрутит к этой
+  // карточке и подсветит её (панель настроек вопроса не открывается).
   useEffect(() => {
     if (activeRun?.currentId) writeEditorState(block.id, { activeId: activeRun.currentId });
   }, [block.id, activeRun?.currentId]);

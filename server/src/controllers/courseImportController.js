@@ -171,7 +171,8 @@ export async function createBlockRecord(tx, courseId, block, order, fileIds) {
           shuffleQuestions: !branching && Boolean(block.settings.shuffleQuestions),
           shuffleOptions: !branching && Boolean(block.settings.shuffleOptions),
           branching,
-          result: block.settings.result ?? null,
+          // В ветвлении общего итога теста нет — итог задаётся у варианта.
+          result: branching ? null : (block.settings.result ?? null),
         },
       });
     }

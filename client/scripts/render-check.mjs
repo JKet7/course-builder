@@ -2147,12 +2147,17 @@ try {
   });
   seed(useUiStore, { uiMode: 'edit', modal: null });
 
-  // Редактор запоминает выбранный вопрос: подставляем активную карточку,
-  // чтобы отрисовалась правая панель настроек.
+  // Редактор помнит последний вопрос (память нужна только для прокрутки к
+  // карточке): подставляем её и проверяем, что панель настроек при входе
+  // в редактор закрыта — её открывает только шестерёнка карточки.
   memory.set('course-builder:test-editor:block-test', JSON.stringify({ activeId: 'q-1' }));
 
   const testEdit = render(TestBlock, '/block/block-test', { block: testBlockData });
   memory.delete('course-builder:test-editor:block-test');
+  const testEditorSource = await readFile(
+    new URL('../src/components/test/TestEditor.jsx', import.meta.url),
+    'utf8',
+  );
 
   check(
     'test (edit): панель базовых настроек с тумблерами',
@@ -2162,11 +2167,12 @@ try {
       testEdit.includes('Режим ветвления'),
   );
   check(
-    'test (edit): в ветвлении группы скрыты, итог теста на месте',
+    'test (edit): в ветвлении группы и общий итог теста скрыты',
     !testEdit.includes('test-groups') &&
       !testEdit.includes('Новая группа') &&
-      testEdit.includes('test-settings__result') &&
-      testEdit.includes('Итог теста'),
+      !testEdit.includes('test-settings__result') &&
+      !testEdit.includes('Итог теста') &&
+      !testEdit.includes('Что увидит читатель, когда путь закончится'),
   );
   check(
     'test (edit): в ветвлении перемешивание заблокировано',
@@ -2174,15 +2180,25 @@ try {
   );
   check('test (edit): четыре карточки вопросов', (testEdit.match(/class="question-card[ "]/g) ?? []).length === 4);
   check(
-    'test (edit): активная карточка подсвечена',
-    testEdit.includes('question-card is-active') && testEdit.includes('is-active'),
+    'test (edit): при входе панель настроек вопроса закрыта',
+    !testEdit.includes('question-card is-active') &&
+      !testEdit.includes('class="question-settings"') &&
+      !testEdit.includes('question-settings__title') &&
+      !testEdit.includes('Закрыть настройки вопроса') &&
+      !testEdit.includes('Дублировать') &&
+      !testEdit.includes('question-card__settings is-active'),
   );
   check(
-    'test (edit): правая панель настроек вопроса',
-    testEdit.includes('question-settings') &&
-      testEdit.includes('Настройки вопроса') &&
-      testEdit.includes('Дублировать') &&
-      testEdit.includes('Удалить'),
+    'test (edit): память подсвечивает вопрос, но не открывает панель',
+    // В SSR эффекты не выполняются: из памяти не приходит ни подсветка, ни панель.
+    !testEdit.includes('is-link-target') &&
+      !testEdit.includes('question-card is-active') &&
+      // Подсветку ставит эффект памяти на слоте вопроса и снимает через 2,4 с;
+      // activeId (панель настроек) из памяти не восстанавливается.
+      testEditorSource.includes("question-slot${linkedId === question.id ? ' is-link-target' : ''}") &&
+      testEditorSource.includes('setLinkedId(state.activeId)') &&
+      /setTimeout\(\(\) => setLinkedId\(null\), 2400\)/.test(testEditorSource) &&
+      !/readEditorState\(block\.id\)[\s\S]{0,400}setActiveId\(state/.test(testEditorSource),
   );
   check(
     'test (edit): карточка перетаскивается целиком, без ручки',
@@ -2194,10 +2210,11 @@ try {
     !testEdit.includes('Карточки можно перетаскивать') && !testEdit.includes('test-editor__hint'),
   );
   check(
-    'test (edit): настройки вопроса открывает шестерёнка',
+    'test (edit): настройки вопроса открывает шестерёнка — при входе все закрыты',
     (testEdit.match(/data-settings-toggle/g) ?? []).length === 4 &&
-      testEdit.includes('aria-expanded="true"') &&
-      testEdit.includes('aria-expanded="false"'),
+      !/data-settings-toggle[^>]*aria-expanded="true"/.test(testEdit) &&
+      // aria-expanded у остальных кнопок (меню тулбара, «Настройки теста») не считаем
+      (testEdit.match(/data-settings-toggle="true"[^>]*aria-expanded="false"/g) ?? []).length === 4,
   );
   check(
     'test (edit): селектор перехода — прямо в строке варианта',
@@ -2275,6 +2292,43 @@ try {
   check(
     'test (edit): нет фильтра групп читателя',
     !testEdit.includes('group-item__count') && !testEdit.includes('Все вопросы') && !testEdit.includes('test-layout'),
+  );
+
+  // Панель настроек вопроса открывает шестерёнка карточки: рендерим карточку
+  // активной и проверяем саму панель.
+  const { default: QuestionCard } = await vite.ssrLoadModule('/src/components/test/QuestionCard.jsx');
+  const cardNoop = () => {};
+
+  const activeCardHtml = render(QuestionCard, '/block/block-test', {
+    question: sampleQuestions[0],
+    index: 0,
+    groups: [{ id: 'g-1', name: 'Основы', order: 0 }],
+    blockQuestions: sampleQuestions,
+    settings: { shuffleQuestions: false, shuffleOptions: false, branching: true, result: null },
+    active: true,
+    onActivate: cardNoop,
+    onDeactivate: cardNoop,
+    onSave: cardNoop,
+    onDuplicate: cardNoop,
+    onDelete: cardNoop,
+    onDragStart: cardNoop,
+    onDragEnd: cardNoop,
+  });
+  check(
+    'test (edit): шестерёнка открывает правую панель настроек вопроса',
+    activeCardHtml.includes('question-card is-active') &&
+      activeCardHtml.includes('question-card__settings is-active') &&
+      /data-settings-toggle[^>]*aria-expanded="true"/.test(activeCardHtml),
+  );
+  check(
+    'test (edit): правая панель настроек вопроса без дублирующего селектора перехода',
+    activeCardHtml.includes('question-settings') &&
+      activeCardHtml.includes('Настройки вопроса') &&
+      activeCardHtml.includes('Дублировать') &&
+      activeCardHtml.includes('Удалить') &&
+      !activeCardHtml.includes('Логика перехода') &&
+      !activeCardHtml.includes('question-settings__branch') &&
+      !activeCardHtml.includes('branch-row'),
   );
 
   // Линейный тест: селектора перехода и поля итога варианта в строках нет.
@@ -2828,19 +2882,23 @@ try {
       resultsHtml.includes('время 01:15'),
   );
   check(
-    'test (results): при ветвлении комментарий пути сохраняется',
-    branchResultsHtml.includes('test-results__comment') && branchResultsHtml.includes('Итог пути'),
+    'test (results): общий итог настроек в ветвлении не показывается',
+    branchResults.result === null &&
+      branchResults.resultSource === null &&
+      !branchResultsHtml.includes('test-results__comment') &&
+      !branchResultsHtml.includes('Итог пути'),
   );
 
-  // Итог ветвления один на весь тест: комментарий из настроек теста
-  // показывается сразу под шапкой, до разбора ответов.
+  // Итог ветвления один на весь тест: показывается итог варианта, которым
+  // закончился путь, сразу под шапкой и до разбора ответов. Общий итог из
+  // настроек теста в ветвлении не читается.
   const branchCommentResults = testRunUtils.computeResults({
     questions: sampleQuestions,
     run: {
       ...resultsRun,
       path: ['q-1'],
       answers: {
-        'q-1': { selected: ['o-2'], verdict: 'answered' },
+        'q-1': { selected: ['o-6'], verdict: 'answered' },
       },
     },
     settings: {
@@ -2857,14 +2915,15 @@ try {
     onRestart: testNoop,
   });
   check(
-    'test (results): общий итог ветвления идёт до разбора ответов',
-    branchCommentResults.result !== null &&
+    'test (results): итог варианта «Завершить» идёт до разбора ответов',
+    branchCommentResults.resultSource === 'option' &&
+      branchCommentResults.result !== null &&
       branchCommentResults.resultTitle === undefined &&
       branchCommentHtml.includes('Ваш результат') &&
-      branchCommentHtml.includes('Вам подходит базовый комплект.') &&
-      branchCommentHtml.indexOf('Вам подходит базовый комплект.') <
+      branchCommentHtml.includes('Итог варианта: базовый комплект.') &&
+      branchCommentHtml.indexOf('Итог варианта: базовый комплект.') <
         branchCommentHtml.indexOf('Разбор ответов') &&
-      !branchCommentHtml.includes('Комплект «Стандарт»'),
+      !branchCommentHtml.includes('Вам подходит базовый комплект.'),
   );
 
   // Итог зависит от последнего ответа: текст варианта «Завершить» важнее
@@ -2923,9 +2982,10 @@ try {
     settings: { branching: true, result: docWith('Общий итог настроек') },
   });
   check(
-    'test (results): пустой итог варианта уступает общему итогу',
-    fallbackResults.resultSource === 'settings' &&
-      JSON.stringify(fallbackResults.result).includes('Общий итог настроек'),
+    'test (results): пустой итог варианта не подменяется общим итогом',
+    fallbackResults.result === null &&
+      fallbackResults.resultSource === null &&
+      !JSON.stringify(fallbackResults.result ?? {}).includes('Общий итог настроек'),
   );
 
   const bareFinishResults = testRunUtils.computeResults({
@@ -3348,7 +3408,7 @@ try {
   check(
     'test (css): строки вариантов, селектор перехода и поле итога',
     globalsCss.includes('.switch.is-disabled {') &&
-      globalsCss.includes('.test-settings__result {') &&
+      !globalsCss.includes('.test-settings__result') &&
       globalsCss.includes('.option-row__line {') &&
       /\.option-row__line \{[^}]*flex-wrap: wrap;/.test(globalsCss) &&
       globalsCss.includes('.option-row__target {') &&

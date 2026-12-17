@@ -233,7 +233,8 @@ export function buildBlockManifest(block, resolveImage) {
         shuffleQuestions: Boolean(settings.shuffleQuestions),
         shuffleOptions: Boolean(settings.shuffleOptions),
         branching: Boolean(settings.branching),
-        ...(settings.result ? { result: settings.result } : {}),
+        // В ветвлении общего итога теста нет — в архив он не едет.
+        ...(settings.result && !branching ? { result: settings.result } : {}),
       };
 
       if (serialized.shuffleQuestions || serialized.shuffleOptions || serialized.branching || serialized.result) {
