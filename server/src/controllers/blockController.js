@@ -17,7 +17,17 @@ export const BLOCK_SELECT = {
   order: true,
   createdAt: true,
   updatedAt: true,
-  _count: { select: { slides: true, groups: true, questions: true, memoSlides: true, memoCells: true, terms: true } },
+  _count: {
+    select: {
+      slides: true,
+      groups: true,
+      questions: true,
+      memoSlides: true,
+      memoCells: true,
+      terms: true,
+      glossarySections: true,
+    },
+  },
 };
 
 // Что считаем «содержимым» блока для счётчика на карточке
@@ -38,6 +48,8 @@ export const toBlock = (block) => {
     memoSlides: _count?.memoSlides ?? 0,
     memoCells: _count?.memoCells ?? 0,
     terms: _count?.terms ?? 0,
+    // Разделы тоже считаются содержимым: блок с пустым разделом уже не пустой.
+    glossarySections: _count?.glossarySections ?? 0,
   };
 
   return { ...rest, counts, contentCount: counts[CONTENT_COUNT_FIELD[rest.type]] ?? 0 };

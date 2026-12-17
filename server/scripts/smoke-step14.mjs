@@ -157,6 +157,9 @@ function normalizeManifest(manifest) {
       for (const cell of slide.cells ?? []) cell.body = cardBodyView(cell.body);
     }
     for (const term of block.terms ?? []) term.definition = cardBodyView(term.definition);
+    for (const section of block.glossarySections ?? []) {
+      for (const term of section.terms ?? []) term.definition = cardBodyView(term.definition);
+    }
 
     for (const slide of block.slides ?? []) {
       for (const content of slide.contents) {
@@ -317,10 +320,26 @@ const glossaryBlock = await prisma.block.create({
   data: { courseId: course.id, type: 'glossary', title: 'Глоссарий', order: 3 },
 });
 
+const glossarySection = await prisma.glossarySection.create({
+  data: { blockId: glossaryBlock.id, title: 'Раздел 1', order: 0 },
+});
+
 await prisma.glossaryTerm.createMany({
   data: [
-    { blockId: glossaryBlock.id, term: 'Курс', definition: textDoc('Набор блоков') },
-    { blockId: glossaryBlock.id, term: 'Блок', definition: textDoc('Часть курса') },
+    {
+      blockId: glossaryBlock.id,
+      sectionId: glossarySection.id,
+      term: 'Курс',
+      definition: textDoc('Набор блоков'),
+      order: 0,
+    },
+    {
+      blockId: glossaryBlock.id,
+      sectionId: glossarySection.id,
+      term: 'Блок',
+      definition: textDoc('Часть курса'),
+      order: 1,
+    },
   ],
 });
 
@@ -436,6 +455,13 @@ check(
   manifest.blocks[3].terms.length === 2 &&
     manifest.blocks[3].terms.every((term) => cardBodyView(term.definition).contents.length === 1),
   manifest.blocks[3].terms,
+);
+check(
+  'глоссарий: раздел с терминами в манифесте',
+  manifest.blocks[3].glossarySections?.length === 1 &&
+    manifest.blocks[3].glossarySections[0].title === 'Раздел 1' &&
+    manifest.blocks[3].glossarySections[0].terms.length === 2,
+  manifest.blocks[3].glossarySections,
 );
 check(
   'манифест: одна картинка с mimeType',

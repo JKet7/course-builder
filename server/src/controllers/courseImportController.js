@@ -258,10 +258,58 @@ export async function createBlockRecord(tx, courseId, block, order, fileIds) {
     }
   }
 
-  if (block.type === 'glossary' && block.terms.length > 0) {
-    await tx.glossaryTerm.createMany({
-      data: block.terms.map((term) => ({ blockId: created.id, term: term.term, definition: term.definition })),
-    });
+  if (block.type === 'glossary' && block.glossarySections.length > 0) {
+    // Разделы идут в порядке файла; в старом архиве (только плоский список
+    // терминов) валидатор уже собрал из него один раздел «Раздел 1».
+    const createdTerms = [];
+
+    for (const [sectionIndex, section] of block.glossarySections.entries()) {
+      const createdSection = await tx.glossarySection.create({
+        data: {
+          blockId: created.id,
+          title: section.title || `Раздел ${sectionIndex + 1}`,
+          order: sectionIndex,
+        },
+        select: { id: true },
+      });
+
+      await tx.glossaryTerm.createMany({
+        data: section.terms.map((term, termIndex) => ({
+          blockId: created.id,
+          sectionId: createdSection.id,
+          term: term.term,
+          titleDoc: term.titleDoc ?? null,
+          definition: term.definition,
+          order: termIndex,
+        })),
+      });
+
+      // Номера терминов блока идут в порядке файла: раздел за разделом.
+      const rows = await tx.glossaryTerm.findMany({
+        where: { sectionId: createdSection.id },
+        orderBy: [{ order: 'asc' }, { id: 'asc' }],
+        select: { id: true },
+      });
+
+      createdTerms.push(...rows.map((row) => row.id));
+    }
+
+    // Связи терминов хранятся id терминов: в архиве — их номера в блоке (как
+    // переходы вопросов теста), поэтому второй проход после создания терминов.
+    const flat = block.glossarySections.flatMap((section) => section.terms);
+
+    for (const [termIndex, term] of flat.entries()) {
+      const related = [...new Set(term.relatedIndexes ?? [])]
+        .map((index) => createdTerms[index])
+        .filter((id) => id && id !== createdTerms[termIndex]);
+
+      if (related.length === 0) continue;
+
+      await tx.glossaryTerm.update({
+        where: { id: createdTerms[termIndex] },
+        data: { related },
+      });
+    }
   }
 
   return created;

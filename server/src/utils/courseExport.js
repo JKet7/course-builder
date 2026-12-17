@@ -86,6 +86,17 @@ export const COURSE_EXPORT_SELECT = {
         },
       },
       terms: { select: { term: true, definition: true } },
+      // Глоссарий с разделами: раздел → термины (со связями и форматированным заголовком).
+      glossarySections: {
+        orderBy: [{ order: 'asc' }, { id: 'asc' }],
+        select: {
+          title: true,
+          terms: {
+            orderBy: [{ order: 'asc' }, { id: 'asc' }],
+            select: { id: true, term: true, titleDoc: true, definition: true, related: true },
+          },
+        },
+      },
     },
   },
 };
@@ -305,7 +316,36 @@ export function buildBlockManifest(block, resolveImage) {
   }
 
   if (block.type === 'glossary') {
-    result.terms = block.terms.map((term) => ({ term: term.term, definition: term.definition }));
+    const sections = block.glossarySections ?? [];
+    const flat = sections.flatMap((section) => section.terms);
+    // Связи терминов в архиве — номера терминов блока (как переходы вопросов теста).
+    const termIndexes = new Map(flat.map((term, index) => [term.id, index]));
+
+    if (sections.length > 0) {
+      result.glossarySections = sections.map((section) => ({
+        title: section.title,
+        terms: section.terms.map((term) => {
+          const item = { term: term.term, definition: term.definition };
+
+          if (term.titleDoc) item.titleDoc = term.titleDoc;
+
+          const related = (term.related ?? [])
+            .map((id) => termIndexes.get(id))
+            .filter((index) => index !== undefined);
+
+          if (related.length > 0) item.relatedIndexes = [...new Set(related)];
+
+          return item;
+        }),
+      }));
+    }
+
+    // Плоский список терминов остаётся в архиве: его читают старые версии
+    // и импорт блока, а порядок совпадает с порядком разделов.
+    result.terms = (flat.length > 0 ? flat : block.terms ?? []).map((term) => ({
+      term: term.term,
+      definition: term.definition,
+    }));
   }
 
   return result;

@@ -166,7 +166,12 @@ function blockPlaces(block) {
     return (block.terms ?? []).map((term) => ({
       place: `термин «${clip(term.term, 60)}»`,
       href: `/block/${blockId}?term=${encodeURIComponent(term.id)}`,
-      items: contentBodyItems(term.definition).flatMap(contentItems),
+      items: [
+        // Заголовок термина — тоже Tiptap-документ: ссылки и примечания
+        // в нём попадают в справку наравне с описанием.
+        ...(term.titleDoc?.type === 'doc' ? [term.titleDoc] : []),
+        ...contentBodyItems(term.definition).flatMap(contentItems),
+      ],
     }));
   }
 
@@ -315,7 +320,7 @@ export const HELP_COURSE_SELECT = {
       },
       terms: {
         orderBy: [{ term: 'asc' }, { id: 'asc' }],
-        select: { id: true, term: true, definition: true },
+        select: { id: true, term: true, titleDoc: true, definition: true },
       },
     },
   },

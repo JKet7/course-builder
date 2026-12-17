@@ -179,10 +179,26 @@ await prisma.memoCell.createMany({
   ],
 });
 
+const glossarySection = await prisma.glossarySection.create({
+  data: { blockId: glossary.id, title: 'Раздел 1', order: 0 },
+});
+
 await prisma.glossaryTerm.createMany({
   data: [
-    { blockId: glossary.id, term: 'Яблоко', definition: textDoc('Фрукт') },
-    { blockId: glossary.id, term: 'Абрикос', definition: textDoc('Тоже фрукт') },
+    {
+      blockId: glossary.id,
+      sectionId: glossarySection.id,
+      term: 'Яблоко',
+      definition: textDoc('Фрукт'),
+      order: 0,
+    },
+    {
+      blockId: glossary.id,
+      sectionId: glossarySection.id,
+      term: 'Абрикос',
+      definition: textDoc('Тоже фрукт'),
+      order: 1,
+    },
   ],
 });
 

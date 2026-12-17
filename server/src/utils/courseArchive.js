@@ -51,6 +51,7 @@ export const ARCHIVE_LIMITS = {
   memoSlides: 500,
   memoCells: 2000,
   terms: 5000,
+  glossarySections: 500,
   files: 500,
 };
 
@@ -491,8 +492,11 @@ function normalizeMemoSlides(rawSlides, rawCells, label, counters) {
   return { ok: true, memoSlides: slides };
 }
 
-/** Термины глоссария: термин и Tiptap-определение. */
-function normalizeTerms(rawTerms, label, counters) {
+/**
+ * Термины внутри раздела глоссария: заголовок (простой текст и, если есть,
+ * Tiptap-разметка), тело из фрагментов и связи номерами терминов блока.
+ */
+function normalizeGlossaryTerms(rawTerms, label, counters) {
   const list = Array.isArray(rawTerms) ? rawTerms : [];
   const terms = [];
 
@@ -500,16 +504,76 @@ function normalizeTerms(rawTerms, label, counters) {
     const limitError = bump(counters, 'terms', ARCHIVE_LIMITS.terms, 'Термины');
     if (limitError) return fail(limitError);
 
-    const term = textField(item?.term, BLOCK_LIMITS.term);
-    if (!term) return fail(`${label}.terms[${index}].term: термин не может быть пустым`);
+    if (!isPlainObject(item)) return fail(`${label}[${index}]: ожидается объект`);
 
-    const definition = normalizeContentBody(item?.definition);
-    if (!definition.ok) return fail(`${label}.terms[${index}].definition: ${definition.message}`);
+    let term = textField(item.term, BLOCK_LIMITS.term);
+    let titleDoc = null;
 
-    terms.push({ term, definition: definition.body });
+    if (item.titleDoc !== undefined && item.titleDoc !== null) {
+      const parsed = normalizeDoc(item.titleDoc);
+      if (!parsed.ok) return fail(`${label}[${index}].titleDoc: ${parsed.message}`);
+
+      const plain = docToText(parsed.doc).slice(0, BLOCK_LIMITS.term);
+      if (!plain) return fail(`${label}[${index}].titleDoc: заголовок пуст`);
+
+      term = plain;
+      titleDoc = parsed.doc;
+    }
+
+    if (!term) return fail(`${label}[${index}].term: термин не может быть пустым`);
+
+    const definition = normalizeContentBody(item.definition);
+    if (!definition.ok) return fail(`${label}[${index}].definition: ${definition.message}`);
+
+    const rawRelated = Array.isArray(item.relatedIndexes) ? item.relatedIndexes : [];
+
+    terms.push({
+      term,
+      titleDoc,
+      definition: definition.body,
+      relatedIndexes: rawRelated.filter((value) => Number.isInteger(value) && value >= 0),
+    });
   }
 
   return { ok: true, terms };
+}
+
+/**
+ * Разделы глоссария. Старый архив знает только плоский список терминов —
+ * он читается как один раздел «Раздел 1» (формат обратно совместим).
+ */
+function normalizeGlossarySections(rawSections, rawTerms, label, counters) {
+  const hasSections = Array.isArray(rawSections) && rawSections.length > 0;
+  const list = hasSections
+    ? rawSections
+    : Array.isArray(rawTerms) && rawTerms.length > 0
+      ? [{ title: 'Раздел 1', terms: rawTerms }]
+      : [];
+
+  if (list.length > BLOCK_LIMITS.glossarySections) {
+    return fail(
+      `${label}.glossarySections: в блоке не может быть больше ${BLOCK_LIMITS.glossarySections} разделов`,
+    );
+  }
+
+  const sections = [];
+
+  for (const [index, section] of list.entries()) {
+    const limitError = bump(counters, 'glossarySections', ARCHIVE_LIMITS.glossarySections, 'Разделы глоссария');
+    if (limitError) return fail(limitError);
+
+    if (!isPlainObject(section)) return fail(`${label}.glossarySections[${index}]: ожидается объект`);
+
+    const title = textField(section.title, BLOCK_LIMITS.glossarySectionTitle) || `Раздел ${index + 1}`;
+    const termsLabel = hasSections ? `${label}.glossarySections[${index}].terms` : `${label}.terms`;
+
+    const terms = normalizeGlossaryTerms(section.terms, termsLabel, counters);
+    if (!terms.ok) return terms;
+
+    sections.push({ title, terms: terms.terms });
+  }
+
+  return { ok: true, glossarySections: sections };
 }
 
 
@@ -541,18 +605,26 @@ function normalizeBlock(block, label, knownFiles, counters) {
     memoSlides: [],
     memoCells: [],
     terms: [],
+    glossarySections: [],
   };
 
   const allowed = {
     theory: ['slides'],
     test: ['groups', 'sections', 'questions'],
     memo: ['memoSlides', 'memoCells'],
-    glossary: ['terms'],
+    glossary: ['terms', 'glossarySections'],
   }[type];
 
-  const unexpected = ['slides', 'groups', 'sections', 'questions', 'memoSlides', 'memoCells', 'terms'].filter(
-    (key) => !allowed.includes(key) && Array.isArray(block[key]) && block[key].length > 0,
-  );
+  const unexpected = [
+    'slides',
+    'groups',
+    'sections',
+    'questions',
+    'memoSlides',
+    'memoCells',
+    'terms',
+    'glossarySections',
+  ].filter((key) => !allowed.includes(key) && Array.isArray(block[key]) && block[key].length > 0);
 
   if (unexpected.length > 0) {
     return fail(`${label}.${unexpected[0]}: блок типа «${type}» не может содержать такое содержимое`);
@@ -609,9 +681,18 @@ function normalizeBlock(block, label, knownFiles, counters) {
   }
 
   if (type === 'glossary') {
-    const terms = normalizeTerms(block.terms, label, counters);
-    if (!terms.ok) return terms;
-    result.terms = terms.terms;
+    const glossary = normalizeGlossarySections(block.glossarySections, block.terms, label, counters);
+    if (!glossary.ok) return glossary;
+
+    const flat = glossary.glossarySections.flatMap((section) => section.terms);
+    // Связи хранятся номерами терминов блока: несуществующие номера отбрасываются.
+    for (const term of flat) {
+      term.relatedIndexes = [...new Set(term.relatedIndexes)].filter((index) => index < flat.length);
+    }
+
+    result.glossarySections = glossary.glossarySections;
+    // Плоский список нужен счётчикам и импорту старых архивов.
+    result.terms = flat;
   }
 
   return { ok: true, block: result };
@@ -633,6 +714,7 @@ export function readBlockManifest(rawBlock, knownFiles = new Set()) {
     memoSlides: 0,
     memoCells: 0,
     terms: 0,
+    glossarySections: 0,
   };
 
   const normalized = normalizeBlock(rawBlock, 'block', knownFiles, counters);
@@ -722,6 +804,7 @@ export function readCourseArchive(buffer) {
     memoSlides: 0,
     memoCells: 0,
     terms: 0,
+    glossarySections: 0,
   };
   const blocks = [];
   const list = Array.isArray(manifest.blocks) ? manifest.blocks : [];

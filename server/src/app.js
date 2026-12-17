@@ -8,6 +8,7 @@ import contentRoutes from './routes/contentRoutes.js';
 import courseRoutes from './routes/courseRoutes.js';
 import fileRoutes from './routes/fileRoutes.js';
 import glossaryRoutes from './routes/glossaryRoutes.js';
+import glossarySectionRoutes from './routes/glossarySectionRoutes.js';
 import memoRoutes from './routes/memoRoutes.js';
 import memoSlideRoutes from './routes/memoSlideRoutes.js';
 import questionRoutes from './routes/questionRoutes.js';
@@ -93,6 +94,7 @@ app.use('/api/test-settings', testSettingsRoutes);
 app.use('/api/questions', questionRoutes);
 app.use('/api/memo-slides', memoSlideRoutes);
 app.use('/api/memo-cells', memoRoutes);
+app.use('/api/glossary-sections', glossarySectionRoutes);
 app.use('/api/terms', glossaryRoutes);
 app.use('/api/themes', themeRoutes);
 

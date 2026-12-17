@@ -49,6 +49,11 @@ export const BLOCK_LIMITS = {
   term: 200,
   memoTitle: 200,
   importRows: 500,
+  // Глоссарий с разделами: название раздела, число разделов в блоке и
+  // количество связанных терминов у одного термина.
+  glossarySectionTitle: 200,
+  glossarySections: 50,
+  relatedTerms: 50,
 };
 
 /** Строка из запроса: обрезаем пробелы и ограничиваем длину. */

@@ -11,7 +11,7 @@ dist/
 # Отчёты скриптов проверок (генерируются в client/scripts и server/scripts)
 *-check.json
 *-live.json
-step*-result.json
+*-result.json
 
 # Временные файлы отладки
 tmp-*

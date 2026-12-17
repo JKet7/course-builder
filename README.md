@@ -617,6 +617,16 @@ data = {
 всех типов. В режиме чтения термины идут по алфавиту (`Intl.Collator('ru')`) с заголовками букв;
 в редакторе — в порядке создания, чтобы карточка не «уезжала» из-под курсора.
 
+Переработка глоссария (Шаг 2, серверная часть): несколько глоссариев в одном блоке — это
+разделы `GlossarySection` (`title`, `order`), у термина появились `sectionId`, `order`,
+`related` (id связанных терминов этого же блока) и `titleDoc` — форматируемый заголовок
+(как `MemoCell.titleDoc`: жирный, курсив, ссылки, выравнивание; простой текст дублируется
+в `term` для списка, поиска и ссылок). Старые вызовы без `sectionId` продолжают работать:
+термин попадает в первый раздел блока, а если разделов нет — создаётся «Раздел 1».
+При удалении термина или раздела его id убирается из `related` других терминов; удаление
+раздела удаляет его термины каскадом. В архиве курса/блока разделы лежат в `glossarySections`
+(`relatedIndexes` — номера терминов блока), а плоский `terms` остаётся для старых версий.
+
 Тело карточки (`client/src/utils/contentBody.js`, `server/src/utils/contentBody.js`) хранится
 в том же поле `Json`, что и раньше: `{ version: 2, contents: [{ id, type, width, data }] }`.
 Старое определение/текст — один Tiptap-документ — читается как тело из одного текстового
@@ -654,9 +664,18 @@ API (все — под `requireAuth`, запись — `editorOnly` + аудит
   слайд создаётся), `PUT /api/memo-cells/:id` (`{ title?, titleDoc?, body?, slideId? }`; если передан
   `titleDoc`, простой `title` выводится из него),
   `DELETE /api/memo-cells/:id`, `PUT /api/memo-cells/reorder` (`{ blockId, slideId?, orderedIds }`);
-- `GET /api/terms?blockId=`, `POST /api/terms` (`{ blockId, term, definition }`),
-  `POST /api/terms/bulk` (`{ blockId, terms: [{ term, definition }] }`),
-  `PUT /api/terms/:id`, `DELETE /api/terms/:id`.
+- `GET /api/glossary-sections?blockId=` (разделы глоссария с `termsCount`), `POST /api/glossary-sections`
+  (`{ blockId, title? }` — без названия получает «Раздел N» по наибольшему занятому номеру),
+  `PUT /api/glossary-sections/:id` (`{ title }`),
+  `DELETE /api/glossary-sections/:id` (термины раздела удаляются каскадом),
+  `PUT /api/glossary-sections/reorder` (`{ blockId, orderedIds }`);
+- `GET /api/terms?blockId=`, `POST /api/terms`
+  (`{ blockId, sectionId?, term?, titleDoc?, definition, related? }`; без `sectionId` — первый
+  раздел блока, а если разделов нет — создаётся «Раздел 1»),
+  `POST /api/terms/bulk` (`{ blockId, sectionId?, terms: [{ term?, titleDoc?, definition }] }`),
+  `PUT /api/terms/:id` (`{ term?, titleDoc?, definition?, related?, sectionId? }` — `sectionId`
+  переносит термин в другой раздел), `DELETE /api/terms/:id`,
+  `PUT /api/terms/reorder` (`{ blockId, sectionId?, orderedIds }`).
 
 Каждый ресурс проверяет тип родительского блока (`utils/blocks.js`): группы и вопросы — только
 «Тест», слайды — «Памятка», термины — «Глоссарий», иначе 400. Правила вопросов
@@ -666,7 +685,10 @@ API (все — под `requireAuth`, запись — `editorOnly` + аудит
 `{ version: 2, contents: [...] }`), старый Tiptap-документ и строка из CSV тоже принимаются
 и превращаются в тело из одного текстового фрагмента.
 
-Проверки: `server/scripts/smoke-step11.mjs` (60 проверок), `server/scripts/smoke-step12.mjs`
+Проверки: `server/scripts/smoke-step11.mjs` (60 проверок), `server/scripts/smoke-glossary.mjs`
+(73 проверки: разделы глоссария, порядок, связанные термины и их чистка, перенос термина между
+разделами, миграция старых вызовов в «Раздел 1», дублирование блока, импорт старого JSON блока
+и архив курса «экспорт → импорт» со старым архивом без разделов), `server/scripts/smoke-step12.mjs`
 (52 проверки), `server/scripts/smoke-step13.mjs` (49 проверок: разбор архива, права, замена
 `fileId`/`url` картинок), `server/scripts/check-help.mjs` (36 проверок: справка о блоке),
 `server/scripts/check-code.mjs` (13 проверок: нормализация кода и защита от HTML),
@@ -752,7 +774,12 @@ HEX (`#abc` нормализуется в `#AABBCC`), проверка — `serv
     { "type": "memo", "title": "Памятка", "memoSlides": [
       { "title": "Слайд 1", "cells": [{ "title": "…", "titleDoc": { "type": "doc" }, "body": { "version": 2, "contents": [{ "id": "c1", "type": "text", "width": 100, "data": { "type": "doc" } }] } }] }
     ] },
-    { "type": "glossary", "title": "Глоссарий", "terms": [{ "term": "…", "definition": { "version": 2, "contents": [{ "id": "c1", "type": "text", "width": 100, "data": { "type": "doc" } }] } }] }
+    { "type": "glossary", "title": "Глоссарий",
+      "glossarySections": [{ "title": "Раздел 1", "terms": [
+        { "term": "…", "titleDoc": { "type": "doc" }, "relatedIndexes": [1],
+          "definition": { "version": 2, "contents": [{ "id": "c1", "type": "text", "width": 100, "data": { "type": "doc" } }] } }
+      ] }],
+      "terms": [{ "term": "…", "definition": { "version": 2, "contents": [{ "id": "c1", "type": "text", "width": 100, "data": { "type": "doc" } }] } }] }
   ]
 }
 ```
@@ -762,6 +789,11 @@ HEX (`#abc` нормализуется в `#AABBCC`), проверка — `serv
 а `fileId`/`url` в контенте и `coverImage` блока заменяются на новые (проверяется в
 `smoke-step13`; round-trip «экспорт → импорт» — в `smoke-step14`).
 
+У глоссария порядок терминов задают `glossarySections` и `terms` внутри раздела; `relatedIndexes`
+— номера связанных терминов блока (как `branchNextIndex` у переходов вопроса). Плоский `terms` пишется
+рядом для старых версий; старый архив без `glossarySections` читается как один раздел
+«Раздел 1», поэтому файлы блоков и архивов прежних версий импортируются без потерь.
+
 Импорт идёт по алгоритму 2.14: multer держит архив в памяти, `readCourseArchive`
 (`server/src/utils/courseArchive.js`) проверяет и нормализует его теми же правилами, что CRUD
 (`normalizeContentData`, `normalizeQuestion`, `docFromInput`), и только потом курс, блоки и
@@ -769,8 +801,10 @@ HEX (`#abc` нормализуется в `#AABBCC`), проверка — `serv
 
 Лимиты: ZIP ≤ 50 МБ, распакованные данные ≤ 150 МБ, картинка ≤ 5 МБ; до 200 блоков, 500 слайдов,
 5000 фрагментов контента, 2000 вопросов, 500 слайдов памятки (до 2000 карточек), 5000 терминов,
-500 картинок. Старый архив с плоским `memoCells` читается как один слайд «Слайд 1»;
-`titleDoc` у карточки необязателен — без него заголовок берётся из `title`.
+500 разделов глоссария (до 50 в одном блоке, до 50 связанных терминов у термина),
+500 картинок. Старый архив с плоским `memoCells` читается как один слайд
+«Слайд 1», старый глоссарий с плоским `terms` — как «Раздел 1»;
+`titleDoc` у карточки и термина необязателен — без него заголовок берётся из `title`/`term`.
 Ответы: 201 `{ course, stats }`; 400 — не ZIP, нет `course.json`, битый JSON, версия архива новее
 поддерживаемой, пустое название, неизвестный тип блока, содержимое не для этого типа, ссылка на файл
 вне архива, невалидный вопрос/`dataVersion`; 403 — не редактор. Аудит — одна запись `Course / create`.
@@ -972,4 +1006,37 @@ var(--app-header-h) - var(--toolbar-h) - 32px); overflow-y: auto`), поэтом
 панелей на `--toolbar-h`, сброс закрепления на планшете, `scroll-margin-top`;
 `check:render` дополнительно проверяет правила CSS шапки, отступов содержания и
 того, что тулбар не наезжает на панель.
+
+## Переработка глоссария, Шаг 2: разделы и термины
+
+Спецификация — «Глоссарий Описание.txt» (разделы 3–6): один блок «Глоссарий» держит
+несколько глоссариев (справа «Содержание»), у каждого свои термины. Серверная часть
+этого шага — разделы `GlossarySection` (`blockId`, `title`, `order`) и расширенный термин
+`GlossaryTerm` (`sectionId`, `term`, `titleDoc`, `definition`, `related`, `order`).
+
+API разделов — `/api/glossary-sections` (`glossarySectionController.js`):
+`GET ?blockId=`, `POST { blockId, title? }` (без названия — «Раздел N» по наибольшему
+занятому номеру, чтобы после удаления середины не повторялось чужое имя),
+`PUT /:id { title }`, `DELETE /:id` (термины удаляются каскадом, их id убираются из
+`related`), `PUT /reorder { blockId, orderedIds }`. Список отдаёт `termsCount` — счётчик
+для правой панели, и порядок по `order`.
+
+Термины — `/api/terms` (`glossaryController.js`): `sectionId` необязателен (старые вызовы
+падают в первый раздел блока, а если его нет — создаётся «Раздел 1»), `titleDoc` —
+Tiptap-документ заголовка (простой текст выводится в `term`, пустой заголовок — 400),
+`related` — связанные термины только этого блока и без самого себя, `order` — порядок
+редактора (при снятой галочке «В алфавитном порядке»). Есть `PUT /reorder` (порядок внутри
+раздела) и перенос термина в другой раздел через `PUT /:id { sectionId }`; `POST /bulk`
+(CSV) принимает `sectionId` и создаёт «Раздел 1» при его отсутствии.
+
+Перенос данных: экспорт курса и блока пишет `glossarySections` (разделы с терминами,
+`relatedIndexes` — номера терминов блока) и, для старых версий, плоский `terms`; импорт
+архива, импорт файла блока и дублирование блока сохраняют разделы, названия, порядок,
+`titleDoc` и переводят `related` на новые id. Архив без `glossarySections` читается как
+один раздел «Раздел 1». `_count` блока для пустоты учитывает и разделы: блок с одним пустым
+разделом больше не считается пустым.
+
+Проверки: `server/scripts/smoke-glossary.mjs` (73 проверки: CRUD разделов, порядок,
+`related`, перенос термина, миграция старых вызовов, дублирование блока, импорт старого
+JSON блока, архив курса «экспорт → импорт» и старый архив с плоскими `terms`).
 
