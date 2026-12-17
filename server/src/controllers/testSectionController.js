@@ -12,14 +12,17 @@ const validationError = (res, message) =>
 /** _count.questions → questionsCount для клиента. */
 const toSection = ({ _count, ...rest }) => ({ ...rest, questionsCount: _count?.questions ?? 0 });
 
-/** Итоговый комментарий раздела — Tiptap-документ или null. */
-function readResult(res, value) {
+/**
+ * Итоговый комментарий (раздела или теста) — Tiptap-документ или null.
+ * label подставляется в текст ошибки валидации.
+ */
+function readResult(res, value, label = 'Итог раздела') {
   if (value === undefined) return { ok: true, result: undefined };
   if (value === null) return { ok: true, result: null };
 
   const parsed = normalizeDoc(value);
   if (!parsed.ok) {
-    validationError(res, `Итог раздела: ${parsed.message}`);
+    res.status(400).json({ message: 'Ошибка валидации', errors: { result: `${label}: ${parsed.message}` } });
     return { ok: false };
   }
 
@@ -99,18 +102,11 @@ export async function updateSection(req, res) {
 
 /**
  * DELETE /api/test-sections/:id
- * Вопросы остаются в блоке без раздела, переходы «в этот раздел» становятся
- * обычным «следующий вопрос» — иначе в логике осталась бы битая ссылка.
+ * Вопросы остаются в блоке без раздела (onDelete: SetNull).
  */
 export async function deleteSection(req, res) {
   try {
-    await prisma.$transaction(async (tx) => {
-      await tx.testOption.updateMany({
-        where: { targetSectionId: req.params.id },
-        data: { targetType: 'next', targetSectionId: null },
-      });
-      await tx.testSection.delete({ where: { id: req.params.id } });
-    });
+    await prisma.testSection.delete({ where: { id: req.params.id } });
   } catch (error) {
     if (error.code === 'P2025') return notFound(res);
     throw error;
@@ -148,6 +144,25 @@ export async function reorderSections(req, res) {
   return res.json({ sections: updated.map(toSection) });
 }
 
+/**
+ * Номера вопросов блока без вариантов ответа (match, card): в режиме
+ * ветвления они недопустимы — у них нет переходов.
+ */
+async function incompatibleQuestions(blockId) {
+  const questions = await prisma.testQuestion.findMany({
+    where: { blockId },
+    orderBy: [{ order: 'asc' }],
+    select: { type: true },
+  });
+
+  const bad = [];
+  questions.forEach((question, index) => {
+    if (question.type !== 'single' && question.type !== 'multiple') bad.push(index + 1);
+  });
+
+  return bad;
+}
+
 /** GET /api/test-settings?blockId= — настройки теста (по умолчанию выключены) */
 export async function getSettings(req, res) {
   const blockId = String(req.query.blockId ?? '').trim();
@@ -172,7 +187,7 @@ export async function updateSettings(req, res) {
     if (req.body[key] !== undefined) data[key] = Boolean(req.body[key]);
   }
 
-  const parsed = readResult(res, req.body.result);
+  const parsed = readResult(res, req.body.result, 'Итог теста');
   if (!parsed.ok) return undefined;
   if (parsed.result !== undefined) data.result = parsed.result;
 
@@ -180,10 +195,35 @@ export async function updateSettings(req, res) {
     return res.status(400).json({ message: 'Нет полей для обновления' });
   }
 
-  const settings = await prisma.testSettings.upsert({
-    where: { blockId: block.id },
-    update: data,
-    create: { blockId: block.id, ...DEFAULT_TEST_SETTINGS, ...data },
+  if (data.branching === true) {
+    const incompatible = await incompatibleQuestions(block.id);
+
+    if (incompatible.length > 0) {
+      const message =
+        'В режиме ветвления доступны только вопросы с вариантами ответа. ' +
+        `Несовместимые вопросы: ${incompatible.join(', ')}`;
+      return res.status(400).json({ message, errors: { branching: message } });
+    }
+
+    // В ветвлении порядок задаёт схема — перемешивание недоступно.
+    data.shuffleQuestions = false;
+    data.shuffleOptions = false;
+  }
+
+  const settings = await prisma.$transaction(async (tx) => {
+    if (data.branching === true) {
+      // Разделы в ветвлении не используются: снимаем привязку вопросов.
+      await tx.testQuestion.updateMany({
+        where: { blockId: block.id, sectionId: { not: null } },
+        data: { sectionId: null },
+      });
+    }
+
+    return tx.testSettings.upsert({
+      where: { blockId: block.id },
+      update: data,
+      create: { blockId: block.id, ...DEFAULT_TEST_SETTINGS, ...data },
+    });
   });
 
   res.locals.audit = { entityId: block.id };

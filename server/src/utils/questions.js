@@ -14,8 +14,8 @@ export const QUESTION_TYPE_LABELS = {
 /** Ограничения размеров вопроса. */
 export const QUESTION_LIMITS = { options: 12, pairs: 12, text: 2000, cardSide: 4000, sections: 100, sectionTitle: 200 };
 
-/** Допустимые цели перехода у варианта ответа (режим ветвления). */
-export const TARGET_TYPES = ['next', 'section', 'submit'];
+/** Допустимые действия перехода у варианта ответа (режим ветвления). */
+export const BRANCH_ACTIONS = ['next', 'finish'];
 
 /** Поля TestOption, которые отдаём клиенту. */
 const OPTION_SELECT = {
@@ -23,8 +23,8 @@ const OPTION_SELECT = {
   text: true,
   isCorrect: true,
   order: true,
-  targetType: true,
-  targetSectionId: true,
+  branchNextId: true,
+  branchAction: true,
 };
 
 /** Поля TestSection, которые отдаём клиенту. */
@@ -75,15 +75,15 @@ export function normalizeOptions(raw, type) {
 
   const options = list
     .map((item) => {
-      const targetType = TARGET_TYPES.includes(item?.targetType) ? item.targetType : 'next';
-      const option = { text: trimText(item?.text), isCorrect: Boolean(item?.isCorrect), targetType };
+      const branchAction = item?.branchAction === 'finish' ? 'finish' : 'next';
+      const option = { text: trimText(item?.text), isCorrect: Boolean(item?.isCorrect), branchAction };
 
-      if (targetType === 'section') {
-        const sectionId = trimText(item?.targetSectionId);
-        if (sectionId) option.targetSectionId = sectionId;
-        // Индекс раздела — только для архива курса (см. utils/courseArchive.js).
-        if (Number.isInteger(item?.targetSectionIndex)) {
-          option.targetSectionIndex = item.targetSectionIndex;
+      if (branchAction === 'next') {
+        const nextId = trimText(item?.branchNextId);
+        if (nextId) option.branchNextId = nextId;
+        // Индекс вопроса — только для архива курса (см. utils/courseArchive.js).
+        if (Number.isInteger(item?.branchNextIndex)) {
+          option.branchNextIndex = item.branchNextIndex;
         }
       }
 
@@ -188,28 +188,42 @@ export function normalizeQuestion(type, payload = {}) {
 }
 
 /**
- * Проверка логики перехода у вариантов ответа.
- * `knownSectionIds` — разделы этого блока; переход в чужой раздел — ошибка.
+ * Нормализация и проверка перехода у вариантов ответа (режим ветвления).
+ * `knownIds` — вопросы этого блока, `selfId` — сам вопрос (переход на себя
+ * запрещён). Вопрос из чужого блока или удалённый превращается в «следующий
+ * по порядку» — битая ссылка не должна ломать схему.
  * Возвращает { ok: true, options } | { ok: false, message }.
  */
-export function resolveOptionTargets(options, knownSectionIds) {
+export function resolveOptionTargets(options, { knownIds = new Set(), selfId = null } = {}) {
   const resolved = [];
 
   for (const option of options) {
-    if (option.targetType !== 'section') {
-      resolved.push({ text: option.text, isCorrect: option.isCorrect, targetType: 'next', targetSectionId: null });
+    if (option.branchAction === 'finish') {
+      resolved.push({ text: option.text, isCorrect: option.isCorrect, branchAction: 'finish', branchNextId: null });
       continue;
     }
 
-    if (!option.targetSectionId || !knownSectionIds.has(option.targetSectionId)) {
-      return { ok: false, message: 'Логика перехода: выбранный раздел не найден в этом блоке' };
+    const target = trimText(option.branchNextId);
+
+    if (!target) {
+      resolved.push({ text: option.text, isCorrect: option.isCorrect, branchAction: 'next', branchNextId: null });
+      continue;
+    }
+
+    if (selfId && target === selfId) {
+      return { ok: false, message: 'Логика перехода: вариант не может вести на этот же вопрос' };
+    }
+
+    if (!knownIds.has(target)) {
+      resolved.push({ text: option.text, isCorrect: option.isCorrect, branchAction: 'next', branchNextId: null });
+      continue;
     }
 
     resolved.push({
       text: option.text,
       isCorrect: option.isCorrect,
-      targetType: 'section',
-      targetSectionId: option.targetSectionId,
+      branchAction: 'next',
+      branchNextId: target,
     });
   }
 

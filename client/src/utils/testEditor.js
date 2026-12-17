@@ -1,36 +1,45 @@
 /**
- * Чистые помощники режима редактора теста: раскладка разделов ветвления,
- * перетаскивание и логика перехода вариантов ответа.
+ * Чистые помощники режима редактора теста: схема ветвления (переходы
+ * вариантов на вопросы блока), перетаскивание и подписи переходов.
  *
  * Без React — их проверяет scripts/render-check.mjs.
  */
 
-/** Допустимые цели перехода (совпадает с server/src/utils/questions.js). */
-export const TARGET_TYPES = ['next', 'section', 'submit'];
+/**
+ * Типы вопросов, доступные в режиме ветвления: маршрут задают варианты
+ * ответа, поэтому «Сопоставление» и «Карточка» в ветвлении не участвуют.
+ */
+export const BRANCH_QUESTION_TYPES = ['single', 'multiple'];
+
+/** Допустимые действия перехода (совпадает с BRANCH_ACTIONS сервера). */
+export const TARGET_TYPES = ['next', 'finish'];
+
+/** Вопросы в порядке показа: по order (как карточки редактора). */
+const byOrder = (questions) => [...(questions ?? [])].sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
 
 /**
- * Значение для выпадающего списка «Логика перехода»:
- * 'next' | 'submit' | 'section:<id>'.
+ * Значение для выпадающего списка «Куда ведёт вариант»:
+ * 'next' | 'finish' | 'question:<id>'.
  */
 export function optionTargetValue(option) {
-  if (option?.targetType === 'submit') return 'submit';
-  if (option?.targetType === 'section' && option?.targetSectionId) return `section:${option.targetSectionId}`;
+  if (option?.branchAction === 'finish') return 'finish';
+  if (option?.branchNextId) return `question:${option.branchNextId}`;
   return 'next';
 }
 
 /** Обратное преобразование значения списка в поля варианта. */
 export function parseTargetValue(value) {
-  if (value === 'submit') return { targetType: 'submit', targetSectionId: null };
+  if (value === 'finish') return { branchAction: 'finish', branchNextId: null };
 
-  if (typeof value === 'string' && value.startsWith('section:')) {
-    const sectionId = value.slice('section:'.length);
-    if (sectionId) return { targetType: 'section', targetSectionId: sectionId };
+  if (typeof value === 'string' && value.startsWith('question:')) {
+    const questionId = value.slice('question:'.length);
+    if (questionId) return { branchAction: 'next', branchNextId: questionId };
   }
 
-  return { targetType: 'next', targetSectionId: null };
+  return { branchAction: 'next', branchNextId: null };
 }
 
-/** Новый набор вариантов, где у указанного варианта сменена цель перехода. */
+/** Новый набор вариантов, где у указанного варианта сменён переход. */
 export function setOptionTarget(options, index, value) {
   const target = parseTargetValue(value);
   return (options ?? []).map((option, optionIndex) =>
@@ -39,22 +48,23 @@ export function setOptionTarget(options, index, value) {
 }
 
 /**
- * Варианты, у которых раздел удалён, становятся «следующий вопрос».
- * Иначе автосохранение упало бы с ошибкой «раздел не найден».
+ * Переходы, ведущие на удалённый вопрос или на сам вопрос, становятся
+ * «следующий по порядку». Иначе автосохранение упало бы с ошибкой валидации.
+ * `questions` — вопросы этого блока, `selfId` — сам вопрос.
  */
-export function sanitizeTargets(options, sections = []) {
-  const known = new Set(sections.map((section) => section.id));
+export function sanitizeTargets(options, questions = [], selfId = null) {
+  const known = new Set((questions ?? []).map((question) => question.id).filter((id) => id !== selfId));
 
   return (options ?? []).map((option) => {
-    if (option?.targetType === 'submit') {
-      return { ...option, targetType: 'submit', targetSectionId: null };
+    if (option?.branchAction === 'finish') {
+      return { ...option, branchAction: 'finish', branchNextId: null };
     }
 
-    if (option?.targetType === 'section' && option?.targetSectionId && known.has(option.targetSectionId)) {
-      return { ...option, targetType: 'section', targetSectionId: option.targetSectionId };
+    if (option?.branchNextId && known.has(option.branchNextId)) {
+      return { ...option, branchAction: 'next', branchNextId: option.branchNextId };
     }
 
-    return { ...option, targetType: 'next', targetSectionId: null };
+    return { ...option, branchAction: 'next', branchNextId: null };
   });
 }
 
@@ -75,40 +85,50 @@ export function dragReorder(ids, dragId, targetId) {
   return next;
 }
 
-/**
- * Строки редактора: карточка раздела встаёт перед первым своим вопросом,
- * разделы без вопросов показываются в конце списка.
- * Возвращает [{ kind: 'section', section, key } | { kind: 'question', question, number, key }].
- */
-export function buildEditorRows(questions, sections = []) {
-  const sortedQuestions = [...(questions ?? [])].sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
-  const sortedSections = [...(sections ?? [])].sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
+/** Короткий текст вопроса для списка переходов и предупреждений. */
+export function shortQuestionText(question, limit = 60) {
+  const data = question?.data ?? {};
+  const raw = question?.type === 'card' ? data.front || data.back : data.text;
+  const line = String(raw ?? '').split(/\r?\n/)[0].trim();
 
-  const anchor = new Map();
-  sortedQuestions.forEach((question, index) => {
-    if (question.sectionId && !anchor.has(question.sectionId)) anchor.set(question.sectionId, index);
-  });
-
-  const rows = [];
-
-  sortedQuestions.forEach((question, index) => {
-    for (const section of sortedSections) {
-      if (anchor.get(section.id) === index) {
-        rows.push({ kind: 'section', section, key: `section-${section.id}` });
-      }
-    }
-
-    rows.push({ kind: 'question', question, number: index + 1, key: question.id });
-  });
-
-  for (const section of sortedSections) {
-    if (!anchor.has(section.id)) rows.push({ kind: 'section', section, key: `section-${section.id}` });
-  }
-
-  return rows;
+  if (!line) return 'Вопрос без текста';
+  return line.length > limit ? `${line.slice(0, limit)}…` : line;
 }
 
-/** Сколько вопросов относится к разделу. */
-export function countSectionQuestions(questions, sectionId) {
-  return (questions ?? []).filter((question) => question.sectionId === sectionId).length;
+/**
+ * Пункты списка «Куда ведёт вариант»: вопросы этого блока, кроме самого
+ * вопроса. Номер — позиция вопроса в блоке (как «Вопрос N» в редакторе).
+ * Возвращает [{ id, number, label }].
+ */
+export function targetChoices(questions = [], selfId = null) {
+  return byOrder(questions)
+    .map((question, index) => ({ question, number: index + 1 }))
+    .filter((item) => item.question.id !== selfId)
+    .map((item) => ({
+      id: item.question.id,
+      number: item.number,
+      label: `Вопрос ${item.number}: ${shortQuestionText(item.question)}`,
+    }));
+}
+
+/**
+ * Короткая подпись перехода рядом с вариантом: «→ Вопрос N» или «→ Итог».
+ * null — у варианта обычный переход «следующий по порядку».
+ */
+export function optionTargetBadge(option, questions = []) {
+  if (option?.branchAction === 'finish') return '→ Итог';
+  if (!option?.branchNextId) return null;
+
+  const index = byOrder(questions).findIndex((question) => question.id === option.branchNextId);
+  return index >= 0 ? `→ Вопрос ${index + 1}` : null;
+}
+
+/**
+ * Вопросы блока, несовместимые с ветвлением: у «Сопоставления» и «Карточки»
+ * нет вариантов ответа, а значит и переходов. Возвращает [{ question, number }].
+ */
+export function incompatibleBranchQuestions(questions = []) {
+  return byOrder(questions)
+    .map((question, index) => ({ question, number: index + 1 }))
+    .filter((item) => !BRANCH_QUESTION_TYPES.includes(item.question.type));
 }

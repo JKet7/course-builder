@@ -1,0 +1,533 @@
+/**
+ * Смоук Шага 16: режим ветвления как конструктор схем.
+ * Запуск (из папки server): node scripts/smoke-step16.mjs
+ *
+ * Проверяется: ветвление включается только без вопросов match/card, перемешивание
+ * и разделы в нём отключены, переходы вариантов ведут на вопрос этого же блока
+ * (на себя — нельзя, на удалённый — сбрасывается), архив ветвящегося теста не
+ * хранит разделы и не создаёт их при импорте, линейный режим не изменился.
+ */
+import 'dotenv/config';
+import fs from 'node:fs';
+import AdmZip from 'adm-zip';
+import app from '../src/app.js';
+import prisma from '../src/config/prisma.js';
+import { signToken } from '../src/utils/jwt.js';
+
+const server = app.listen(0);
+await new Promise((resolve) => server.once('listening', resolve));
+const { port } = server.address();
+const base = `http://127.0.0.1:${port}`;
+
+async function req(pathname, { method = 'GET', body, token, form } = {}) {
+  const headers = {};
+  if (body !== undefined) headers['Content-Type'] = 'application/json';
+  if (token) headers.Authorization = `Bearer ${token}`;
+
+  const res = await fetch(base + pathname, {
+    method,
+    headers,
+    body: form ?? (body === undefined ? undefined : JSON.stringify(body)),
+  });
+
+  let json = null;
+  try {
+    json = await res.json();
+  } catch {
+    json = null;
+  }
+
+  return { status: res.status, body: json };
+}
+
+/** GET архива: бинарный ответ. */
+async function download(pathname, token) {
+  const res = await fetch(base + pathname, {
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+  });
+
+  return { status: res.status, buffer: Buffer.from(await res.arrayBuffer()) };
+}
+
+/** POST /api/courses/import с архивом в поле `file`. */
+function sendArchive(buffer, { token, filename = 'course.zip' } = {}) {
+  const form = new FormData();
+  form.append('file', new Blob([buffer], { type: 'application/zip' }), filename);
+  return req('/api/courses/import', { method: 'POST', form, token });
+}
+
+/** Пересобирает архив, изменив course.json. */
+function repack(buffer, mutate) {
+  const zip = new AdmZip(buffer);
+  const manifest = JSON.parse(zip.readAsText('course.json'));
+  mutate(manifest);
+  zip.updateFile('course.json', Buffer.from(JSON.stringify(manifest), 'utf8'));
+  return zip.toBuffer();
+}
+
+/** Тестовый блок из манифеста архива. */
+const manifestTest = (manifest) => manifest?.blocks?.find((entry) => entry.type === 'test');
+
+const checks = [];
+const check = (name, ok, details) => checks.push({ name, ok: Boolean(ok), details });
+// Аудит пишется в res.on('finish') асинхронно — даём записи дойти до БД
+const pause = (ms = 150) => new Promise((resolve) => setTimeout(resolve, ms));
+const startedAt = new Date();
+const TEST_PREFIX = 'Шаг 16:';
+
+const textDoc = (text) => ({
+  type: 'doc',
+  content: [{ type: 'paragraph', content: [{ type: 'text', text }] }],
+});
+
+// ===== чистая песочница =====
+await prisma.user.deleteMany({ where: { login: { startsWith: 'step16-' } } });
+await prisma.course.deleteMany({ where: { title: { startsWith: TEST_PREFIX } } });
+
+const reader = await prisma.user.create({
+  data: { login: 'step16-reader', passwordHash: 'not-used', role: 'reader' },
+});
+const readerToken = signToken(reader);
+
+const admin = await req('/api/auth/login', {
+  method: 'POST',
+  body: { login: 'admin', password: 'admin123' },
+});
+const token = admin.body?.token;
+check('login admin', admin.status === 200 && Boolean(token), admin.status);
+
+// ===== хелперы API =====
+const createCourse = async (title) => {
+  const res = await req('/api/courses', { method: 'POST', token, body: { title } });
+  return res.body?.course;
+};
+
+const createTestBlock = async (courseId) => {
+  const res = await req('/api/blocks', {
+    method: 'POST',
+    token,
+    body: { courseId, type: 'test', title: 'Тест' },
+  });
+  return res.body?.block;
+};
+
+const getSettings = (blockId) => req(`/api/test-settings?blockId=${blockId}`, { token });
+const putSettings = (body) => req('/api/test-settings', { method: 'PUT', token, body });
+const listQuestions = (blockId) => req(`/api/questions?blockId=${blockId}`, { token });
+const listSections = (blockId) => req(`/api/test-sections?blockId=${blockId}`, { token });
+
+const createQuestion = (blockId, body) =>
+  req('/api/questions', { method: 'POST', token, body: { blockId, ...body } });
+
+const singleBody = (text) => ({
+  type: 'single',
+  data: { text },
+  options: [
+    { text: 'Первый', isCorrect: true },
+    { text: 'Второй', isCorrect: false },
+  ],
+});
+
+const MATCH_BODY = {
+  type: 'match',
+  data: { text: 'Сопоставьте' },
+  pairs: [
+    { left: 'a', right: '1' },
+    { left: 'b', right: '2' },
+  ],
+};
+
+// ===== линейный тест: раздел и вопросы =====
+const course = await createCourse(`${TEST_PREFIX} ветвление`);
+const block = await createTestBlock(course.id);
+check(
+  'созданы курс и блок «Тест»',
+  Boolean(course?.id && block?.id),
+  { course: course?.id, block: block?.id },
+);
+
+const createdSection = await req('/api/test-sections', {
+  method: 'POST',
+  token,
+  body: { blockId: block.id, title: 'Раздел 1' },
+});
+const sectionId = createdSection.body?.section?.id;
+check(
+  'POST /test-sections -> 201',
+  createdSection.status === 201 && Boolean(sectionId),
+  createdSection.body,
+);
+
+const q1 = await createQuestion(block.id, { ...singleBody('Вопрос 1'), sectionId });
+const q2 = await createQuestion(block.id, { ...singleBody('Вопрос 2'), sectionId });
+const q3 = await createQuestion(block.id, MATCH_BODY);
+check(
+  'линейный режим: вопрос привязан к разделу',
+  q1.status === 201 && q1.body?.question?.sectionId === sectionId,
+  q1.body?.question?.sectionId,
+);
+
+const defaults = await getSettings(block.id);
+check(
+  'настройки по умолчанию: ветвление выключено',
+  defaults.status === 200 &&
+    defaults.body?.settings?.branching === false &&
+    defaults.body?.settings?.shuffleQuestions === false,
+  defaults.body?.settings,
+);
+
+// ===== ветвление блокируют вопросы без вариантов =====
+const blocked = await putSettings({ blockId: block.id, branching: true });
+check(
+  'ветвление при наличии match -> 400 и errors.branching',
+  blocked.status === 400 && /Несовместимые вопросы: 3/.test(blocked.body?.errors?.branching ?? ''),
+  blocked.body,
+);
+
+const afterBlocked = await getSettings(block.id);
+check(
+  'после 400 ветвление осталось выключенным',
+  afterBlocked.body?.settings?.branching === false,
+  afterBlocked.body?.settings,
+);
+
+const readerPut = await req('/api/test-settings', {
+  method: 'PUT',
+  token: readerToken,
+  body: { blockId: block.id, branching: true },
+});
+check('настройки теста: читателю 403', readerPut.status === 403, readerPut.status);
+
+// ===== линейный режим не изменился =====
+const shuffleOn = await putSettings({ blockId: block.id, shuffleQuestions: true });
+check(
+  'линейный режим: перемешивание включается',
+  shuffleOn.status === 200 &&
+    shuffleOn.body?.settings?.shuffleQuestions === true &&
+    shuffleOn.body?.settings?.branching === false,
+  shuffleOn.body?.settings,
+);
+
+const removedQ3 = await req(`/api/questions/${q3.body?.question?.id}`, { method: 'DELETE', token });
+check('match удалён', removedQ3.status === 200, removedQ3.status);
+
+// ===== ветвление включено =====
+const branchOn = await putSettings({
+  blockId: block.id,
+  branching: true,
+  shuffleQuestions: true,
+  shuffleOptions: true,
+});
+check(
+  'ветвление: перемешивание принудительно выключено',
+  branchOn.status === 200 &&
+    branchOn.body?.settings?.branching === true &&
+    branchOn.body?.settings?.shuffleQuestions === false &&
+    branchOn.body?.settings?.shuffleOptions === false,
+  branchOn.body?.settings,
+);
+
+const afterBranch = await listQuestions(block.id);
+const clearedIds = (afterBranch.body?.questions ?? []).map((question) => question.sectionId);
+check(
+  'ветвление: привязка вопросов к разделам снята',
+  clearedIds.length > 0 && clearedIds.every((value) => value === null),
+  clearedIds,
+);
+
+const sectionsWhileBranch = await listSections(block.id);
+check(
+  'ветвление: разделы не удаляются (вернутся при выключении)',
+  sectionsWhileBranch.body?.sections?.length === 1,
+  sectionsWhileBranch.body?.sections?.length,
+);
+
+const q4 = await createQuestion(block.id, { ...singleBody('Вопрос 4'), sectionId });
+check(
+  'ветвление: новый вопрос не привязывается к разделу',
+  q4.status === 201 && q4.body?.question?.sectionId === null,
+  q4.body?.question?.sectionId,
+);
+
+const q1Id = q1.body?.question?.id;
+const q2Id = q2.body?.question?.id;
+const q4Id = q4.body?.question?.id;
+
+const updateQ1 = (options) =>
+  req(`/api/questions/${q1Id}`, { method: 'PUT', token, body: { options } });
+
+// ===== переходы вариантов =====
+const linked = await updateQ1([
+  { text: 'К вопросу 2', isCorrect: true, branchAction: 'next', branchNextId: q2Id },
+  { text: 'К итогу', isCorrect: false, branchAction: 'finish', branchNextId: q2Id },
+  { text: 'В никуда', isCorrect: false, branchAction: 'next', branchNextId: 'no-such-question' },
+]);
+const linkedOptions = linked.body?.question?.options ?? [];
+check(
+  'переходы: next к вопросу и finish сохранены',
+  linked.status === 200 &&
+    linkedOptions.length === 3 &&
+    linkedOptions[0].branchAction === 'next' &&
+    linkedOptions[0].branchNextId === q2Id &&
+    linkedOptions[1].branchAction === 'finish' &&
+    linkedOptions[1].branchNextId === null,
+  linkedOptions,
+);
+check(
+  'переходы: неизвестная цель сбрасывается в «следующий»',
+  linkedOptions[2]?.branchAction === 'next' && linkedOptions[2]?.branchNextId === null,
+  linkedOptions[2],
+);
+
+const selfLink = await updateQ1([
+  { text: 'Сам на себя', isCorrect: true, branchAction: 'next', branchNextId: q1Id },
+  { text: 'Нет', isCorrect: false },
+]);
+check(
+  'переход на этот же вопрос -> 400',
+  selfLink.status === 400 &&
+    /не может вести на этот же вопрос/.test(selfLink.body?.errors?.question ?? ''),
+  selfLink.body,
+);
+
+const matchInBranch = await createQuestion(block.id, MATCH_BODY);
+check(
+  'ветвление: match создать нельзя -> 400',
+  matchInBranch.status === 400 &&
+    /режиме ветвления/.test(matchInBranch.body?.errors?.question ?? ''),
+  matchInBranch.body,
+);
+
+const cardInBranch = await req(`/api/questions/${q1Id}`, {
+  method: 'PUT',
+  token,
+  body: { type: 'card', data: { front: 'a', back: 'b' } },
+});
+check(
+  'ветвление: перевести вопрос в карточку нельзя -> 400',
+  cardInBranch.status === 400 && /режиме ветвления/.test(cardInBranch.body?.errors?.question ?? ''),
+  cardInBranch.body,
+);
+
+await updateQ1([
+  { text: 'К вопросу 2', isCorrect: true, branchAction: 'next', branchNextId: q2Id },
+  { text: 'К итогу', isCorrect: false, branchAction: 'finish' },
+]);
+const droppedTarget = await req(`/api/questions/${q2Id}`, { method: 'DELETE', token });
+const afterDelete = await listQuestions(block.id);
+const q1AfterDelete = (afterDelete.body?.questions ?? []).find((question) => question.id === q1Id);
+check(
+  'удаление цели: переход сброшен в «следующий», finish остался',
+  droppedTarget.status === 200 &&
+    q1AfterDelete?.options?.[0]?.branchAction === 'next' &&
+    q1AfterDelete?.options?.[0]?.branchNextId === null &&
+    q1AfterDelete?.options?.[1]?.branchAction === 'finish',
+  q1AfterDelete?.options,
+);
+
+const finalLink = await updateQ1([
+  { text: 'К вопросу 4', isCorrect: true, branchAction: 'next', branchNextId: q4Id },
+  { text: 'К итогу', isCorrect: false, branchAction: 'finish' },
+]);
+check(
+  'переход к вопросу 4 сохранён',
+  finalLink.status === 200 && finalLink.body?.question?.options?.[0]?.branchNextId === q4Id,
+  finalLink.body?.question?.options,
+);
+
+// ===== архив: ветвление без разделов =====
+const exported = await download(`/api/courses/${course.id}/export`, token);
+check('экспорт курса с ветвлением -> 200', exported.status === 200, exported.status);
+
+const manifest =
+  exported.status === 200 ? JSON.parse(new AdmZip(exported.buffer).readAsText('course.json')) : null;
+const testManifest = manifestTest(manifest);
+check(
+  'архив: у ветвящегося теста нет разделов',
+  testManifest?.settings?.branching === true &&
+    testManifest?.sections === undefined &&
+    (testManifest?.questions ?? []).every((question) => question.sectionIndex === undefined),
+  {
+    settings: testManifest?.settings,
+    sections: testManifest?.sections,
+    indexes: (testManifest?.questions ?? []).map((question) => question.sectionIndex),
+  },
+);
+check(
+  'архив: переходы записаны индексом вопроса',
+  testManifest?.questions?.[0]?.options?.[0]?.branchAction === 'next' &&
+    testManifest?.questions?.[0]?.options?.[0]?.branchNextIndex === 1 &&
+    testManifest?.questions?.[0]?.options?.[1]?.branchAction === 'finish' &&
+    testManifest?.questions?.[0]?.options?.[1]?.branchNextIndex === undefined,
+  testManifest?.questions?.[0]?.options,
+);
+
+// Подменяем архив: разделы и перемешивание в нём есть, но тест ветвящийся.
+const tampered = repack(exported.buffer, (draft) => {
+  const draftTest = manifestTest(draft);
+  draftTest.sections = [{ title: 'Раздел из архива', result: textDoc('Итог раздела') }];
+  draftTest.questions[0].sectionIndex = 0;
+  draftTest.settings.shuffleQuestions = true;
+});
+
+const imported = await sendArchive(tampered, { token });
+check('импорт ветвящегося архива -> 201', imported.status === 201, imported.body);
+
+const importedId = imported.body?.course?.id;
+const importedCourse = importedId
+  ? await req(`/api/courses/${importedId}`, { token })
+  : { body: null };
+const importedBlock = (importedCourse.body?.course?.blocks ?? []).find(
+  (entry) => entry.type === 'test',
+);
+
+const importedSettings = await getSettings(importedBlock?.id);
+check(
+  'импорт: ветвление сохранено, перемешивание выключено',
+  importedSettings.body?.settings?.branching === true &&
+    importedSettings.body?.settings?.shuffleQuestions === false &&
+    importedSettings.body?.settings?.shuffleOptions === false,
+  importedSettings.body?.settings,
+);
+
+const importedSections = await listSections(importedBlock?.id);
+check(
+  'импорт: разделы из архива проигнорированы',
+  importedSections.body?.sections?.length === 0,
+  importedSections.body?.sections,
+);
+
+const importedQuestions = await listQuestions(importedBlock?.id);
+const importedList = importedQuestions.body?.questions ?? [];
+check(
+  'импорт: вопросы без разделов, переходы восстановлены',
+  importedList.length === 2 &&
+    importedList.every((question) => question.sectionId === null) &&
+    importedList[0]?.options?.[0]?.branchAction === 'next' &&
+    importedList[0]?.options?.[0]?.branchNextId === importedList[1]?.id &&
+    importedList[0]?.options?.[1]?.branchAction === 'finish' &&
+    importedList[0]?.options?.[1]?.branchNextId === null,
+  { count: importedList.length, options: importedList[0]?.options, second: importedList[1]?.id },
+);
+
+// ===== линейный тест: разделы в архиве и при импорте =====
+const linearCourse = await createCourse(`${TEST_PREFIX} линейный`);
+const linearBlock = await createTestBlock(linearCourse.id);
+const linearSection = await req('/api/test-sections', {
+  method: 'POST',
+  token,
+  body: { blockId: linearBlock.id, title: 'Раздел линейный' },
+});
+const linearSectionId = linearSection.body?.section?.id;
+const linearQuestion = await createQuestion(linearBlock.id, {
+  ...singleBody('Линейный вопрос'),
+  sectionId: linearSectionId,
+});
+const linearSettings = await putSettings({
+  blockId: linearBlock.id,
+  shuffleQuestions: true,
+  shuffleOptions: true,
+});
+check(
+  'линейный режим: раздел и перемешивание работают',
+  linearQuestion.body?.question?.sectionId === linearSectionId &&
+    linearSettings.body?.settings?.shuffleQuestions === true &&
+    linearSettings.body?.settings?.shuffleOptions === true &&
+    linearSettings.body?.settings?.branching === false,
+  { sectionId: linearQuestion.body?.question?.sectionId, settings: linearSettings.body?.settings },
+);
+
+const linearExport = await download(`/api/courses/${linearCourse.id}/export`, token);
+const linearManifest =
+  linearExport.status === 200
+    ? JSON.parse(new AdmZip(linearExport.buffer).readAsText('course.json'))
+    : null;
+const linearTest = manifestTest(linearManifest);
+check(
+  'архив: линейный тест хранит разделы',
+  linearTest?.sections?.length === 1 &&
+    linearTest?.sections?.[0]?.title === 'Раздел линейный' &&
+    linearTest?.questions?.[0]?.sectionIndex === 0 &&
+    linearTest?.settings?.branching === false,
+  { sections: linearTest?.sections, settings: linearTest?.settings },
+);
+
+const linearImport = await sendArchive(linearExport.buffer, { token });
+const linearImportedId = linearImport.body?.course?.id;
+const linearImportedCourse = linearImportedId
+  ? await req(`/api/courses/${linearImportedId}`, { token })
+  : { body: null };
+const linearImportedBlock = (linearImportedCourse.body?.course?.blocks ?? []).find(
+  (entry) => entry.type === 'test',
+);
+const linearImportedSections = await listSections(linearImportedBlock?.id);
+const linearImportedQuestions = await listQuestions(linearImportedBlock?.id);
+const linearImportedSettings = await getSettings(linearImportedBlock?.id);
+check(
+  'импорт: линейный тест сохраняет раздел и привязку вопроса',
+  linearImport.status === 201 &&
+    linearImportedSections.body?.sections?.length === 1 &&
+    linearImportedQuestions.body?.questions?.[0]?.sectionId ===
+      linearImportedSections.body?.sections?.[0]?.id &&
+    linearImportedSettings.body?.settings?.shuffleQuestions === true,
+  {
+    sections: linearImportedSections.body?.sections,
+    settings: linearImportedSettings.body?.settings,
+  },
+);
+
+// ===== выключение ветвления возвращает разделы =====
+const branchOff = await putSettings({ blockId: block.id, branching: false });
+const reattached = await req(`/api/questions/${q1Id}`, {
+  method: 'PUT',
+  token,
+  body: { sectionId },
+});
+check(
+  'выключение ветвления: раздел снова привязывается к вопросу',
+  branchOff.status === 200 &&
+    branchOff.body?.settings?.branching === false &&
+    reattached.status === 200 &&
+    reattached.body?.question?.sectionId === sectionId,
+  { settings: branchOff.body?.settings, sectionId: reattached.body?.question?.sectionId },
+);
+
+// ===== очистка =====
+await pause();
+await prisma.course.deleteMany({ where: { title: { startsWith: TEST_PREFIX } } });
+await prisma.auditLog.deleteMany({
+  where: {
+    entity: { in: ['Course', 'Question', 'Section', 'TestSettings'] },
+    createdAt: { gte: startedAt },
+  },
+});
+await prisma.user.deleteMany({ where: { login: { startsWith: 'step16-' } } });
+
+check(
+  'очистка: тестовые курсы удалены',
+  (await prisma.course.count({ where: { title: { startsWith: TEST_PREFIX } } })) === 0,
+);
+check(
+  'очистка: тестовый пользователь удалён',
+  (await prisma.user.count({ where: { login: { startsWith: 'step16-' } } })) === 0,
+);
+
+const out = {
+  passed: checks.filter((item) => item.ok).length,
+  failed: checks.filter((item) => !item.ok).length,
+  checks,
+};
+fs.writeFileSync('step16-result.json', JSON.stringify(out, null, 2), 'utf8');
+
+console.log(`smoke-step16: ${out.passed}/${checks.length} passed`);
+for (const item of checks.filter((entry) => !entry.ok)) {
+  console.log(`FAIL  ${item.name} — ${JSON.stringify(item.details)}`);
+}
+
+server.close();
+await prisma.$disconnect();
+process.exitCode = out.failed ? 1 : 0;
+
+
+
+

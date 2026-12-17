@@ -2,9 +2,9 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import Button from '../ui/Button.jsx';
 import ConfirmModal from '../ui/ConfirmModal.jsx';
 import Icon from '../ui/Icon.jsx';
+import Modal from '../ui/Modal.jsx';
 import CsvImportModal from '../block/CsvImportModal.jsx';
 import QuestionCard from './QuestionCard.jsx';
-import SectionCard from './SectionCard.jsx';
 import TestSettingsPanel from './TestSettingsPanel.jsx';
 import Toolbar from '../editor/toolbar/Toolbar.jsx';
 import { useEditorStore } from '../../store/editorStore.js';
@@ -19,24 +19,29 @@ import {
 } from '../../utils/csv.js';
 import { getBlockContentLabel, getQuestionTypeLabel, pluralize, QUESTION_TYPES } from '../../utils/helpers.js';
 import { createQuestionPayload } from '../../utils/testDraft.js';
-import { buildEditorRows, countSectionQuestions, dragReorder } from '../../utils/testEditor.js';
+import {
+  BRANCH_QUESTION_TYPES,
+  dragReorder,
+  incompatibleBranchQuestions,
+  shortQuestionText,
+} from '../../utils/testEditor.js';
 import { readEditorState, writeEditorState } from '../../utils/testEditorMemory.js';
 import { useOptionalSearchParams } from '../../utils/router.js';
 
 /**
  * Режим редактора блока «Тест»: вертикальный список карточек вопросов
- * (как в Google Forms), панель базовых настроек, разделы ветвления,
- * перетаскивание вопросов и правая панель настроек выбранного вопроса.
+ * (как в Google Forms), панель базовых настроек, перетаскивание вопросов
+ * и правая панель настроек выбранного вопроса.
  *
- * Читатель видит другой интерфейс — TestReader; здесь нет таймера,
- * прогресс-бара и навигационной сетки.
+ * Ветвление — конструктор схемы: у каждого варианта ответа задаётся
+ * следующий вопрос этого блока или итог. Читатель видит другой интерфейс —
+ * TestReader; здесь нет таймера, прогресс-бара и навигационной сетки.
  */
 export default function TestEditor({ block }) {
   const activeEditor = useEditorStore((state) => state.activeEditor);
 
   const storeBlockId = useTestStore((state) => state.blockId);
   const groups = useTestStore((state) => state.groups);
-  const sections = useTestStore((state) => state.sections);
   const settings = useTestStore((state) => state.settings);
   const questions = useTestStore((state) => state.questions);
   const loading = useTestStore((state) => state.loading);
@@ -47,9 +52,6 @@ export default function TestEditor({ block }) {
   const addGroup = useTestStore((state) => state.addGroup);
   const updateGroup = useTestStore((state) => state.updateGroup);
   const deleteGroup = useTestStore((state) => state.deleteGroup);
-  const addSection = useTestStore((state) => state.addSection);
-  const updateSection = useTestStore((state) => state.updateSection);
-  const deleteSection = useTestStore((state) => state.deleteSection);
   const addQuestion = useTestStore((state) => state.addQuestion);
   const updateQuestion = useTestStore((state) => state.updateQuestion);
   const deleteQuestion = useTestStore((state) => state.deleteQuestion);
@@ -72,11 +74,28 @@ export default function TestEditor({ block }) {
     [list],
   );
 
+  const branching = Boolean(settings.branching);
+
+  // В ветвлении в блок можно добавить только вопросы с вариантами ответа:
+  // схему задают переходы вариантов. Выбранный раньше тип заменяем на первый.
+  const composerTypes = useMemo(
+    () =>
+      branching
+        ? QUESTION_TYPES.filter((item) => BRANCH_QUESTION_TYPES.includes(item.type))
+        : QUESTION_TYPES,
+    [branching],
+  );
+
   // Состояние редактора переживает переключение режима и перезагрузку страницы.
   const [activeId, setActiveId] = useState(() => readEditorState(block.id).activeId ?? null);
   const [composer, setComposer] = useState({ type: 'single', text: '' });
+  const composerType = composerTypes.some((item) => item.type === composer.type)
+    ? composer.type
+    : composerTypes[0].type;
   const [pendingDelete, setPendingDelete] = useState(null);
   const [deleting, setDeleting] = useState(false);
+  // Несовместимые с ветвлением вопросы: показываем списком, включить нельзя.
+  const [branchBlocked, setBranchBlocked] = useState(null);
   const [actionError, setActionError] = useState(null);
   const [importOpen, setImportOpen] = useState(false);
   const [dragId, setDragId] = useState(null);
@@ -179,10 +198,23 @@ export default function TestEditor({ block }) {
     return () => clearTimeout(timer);
   }, [linkedId]);
 
+  // Ветвление включается, только если в блоке нет вопросов без вариантов
+  // ответа: схему строят именно варианты. Списком показываем, что мешает.
   const handleSettings = async (patch) => {
     setActionError(null);
+
+    if (patch.branching) {
+      const blocked = incompatibleBranchQuestions(list);
+
+      if (blocked.length > 0) {
+        setBranchBlocked(blocked);
+        return { ok: false };
+      }
+    }
+
     const result = await saveSettings(block.id, patch);
     if (!result.ok) setActionError(result.message);
+    return result;
   };
 
   const handleAddGroup = async (name) => {
@@ -197,43 +229,6 @@ export default function TestEditor({ block }) {
     if (!result.ok) setActionError(result.message);
   };
 
-  // Новый раздел — точка ветвления. Если он добавлен между вопросами,
-  // следующий вопрос сразу попадает в этот раздел.
-  const handleAddSection = async (afterQuestionId = null) => {
-    setActionError(null);
-    const result = await addSection(block.id, 'Новый раздел');
-
-    if (!result.ok) {
-      setActionError(result.message);
-      return;
-    }
-
-    if (!afterQuestionId) return;
-
-    const index = list.findIndex((question) => question.id === afterQuestionId);
-    const next = index === -1 ? null : list[index + 1];
-    if (next) await updateQuestion(next.id, { sectionId: result.section.id });
-  };
-
-  const handleRenameSection = async (sectionId, title) => {
-    setActionError(null);
-    const result = await updateSection(sectionId, { title });
-    if (!result.ok) setActionError(result.message);
-  };
-
-  const handleSectionResult = async (sectionId, result) => {
-    const response = await updateSection(sectionId, { result });
-    if (!response.ok) setActionError(response.message);
-  };
-
-  // Раздел вопроса меняется отдельным запросом: черновик карточки не должен
-  // перетирать его при следующем автосохранении.
-  const handleSectionChange = async (questionId, sectionId) => {
-    setActionError(null);
-    const result = await updateQuestion(questionId, { sectionId });
-    if (!result.ok) setActionError(result.message);
-  };
-
   const handleAddQuestion = async (event) => {
     event.preventDefault();
     const text = composer.text.trim();
@@ -243,7 +238,7 @@ export default function TestEditor({ block }) {
       return;
     }
 
-    const result = await addQuestion(block.id, createQuestionPayload(composer.type, text, null));
+    const result = await addQuestion(block.id, createQuestionPayload(composerType, text, null));
 
     if (!result.ok) {
       setActionError(result.message);
@@ -251,7 +246,7 @@ export default function TestEditor({ block }) {
     }
 
     setActionError(null);
-    setComposer({ type: composer.type, text: '' });
+    setComposer({ type: composerType, text: '' });
     setActiveId(result.question.id);
 
     setTimeout(() => {
@@ -347,9 +342,7 @@ export default function TestEditor({ block }) {
     const result =
       pendingDelete.kind === 'group'
         ? await deleteGroup(pendingDelete.item.id)
-        : pendingDelete.kind === 'section'
-          ? await deleteSection(pendingDelete.item.id)
-          : await deleteQuestion(pendingDelete.item.id);
+        : await deleteQuestion(pendingDelete.item.id);
 
     setDeleting(false);
 
@@ -397,21 +390,10 @@ export default function TestEditor({ block }) {
     setDropId(null);
   };
 
-  const branching = Boolean(settings.branching);
-  const rows = useMemo(
-    () => buildEditorRows(list, branching ? sections : []),
-    [list, branching, sections],
-  );
-
   const showSkeleton = list.length === 0 && (loading || !sameBlock);
   const showEmpty = sameBlock && loaded && !loading && list.length === 0 && !error;
 
-  const deleteTitle =
-    pendingDelete?.kind === 'group'
-      ? 'Удалить группу?'
-      : pendingDelete?.kind === 'section'
-        ? 'Удалить раздел?'
-        : 'Удалить вопрос?';
+  const deleteTitle = pendingDelete?.kind === 'group' ? 'Удалить группу?' : 'Удалить вопрос?';
 
   return (
     <section className="test-block test-editor">
@@ -422,14 +404,15 @@ export default function TestEditor({ block }) {
             <Icon name="clipboard" size={14} />
             {getBlockContentLabel('test', list.length)}
           </span>
-          <span className="badge badge--gray">
-            <Icon name="layers" size={14} />
-            {groups.length} {pluralize(groups.length, ['группа', 'группы', 'групп'])}
-          </span>
-          {branching && (
+          {branching ? (
             <span className="badge badge--gray">
               <Icon name="listTree" size={14} />
-              {sections.length} {pluralize(sections.length, ['раздел', 'раздела', 'разделов'])}
+              Ветвление
+            </span>
+          ) : (
+            <span className="badge badge--gray">
+              <Icon name="layers" size={14} />
+              {groups.length} {pluralize(groups.length, ['группа', 'группы', 'групп'])}
             </span>
           )}
         </div>
@@ -463,16 +446,11 @@ export default function TestEditor({ block }) {
       <TestSettingsPanel
         settings={settings}
         groups={groups}
-        sections={sections}
         counts={counts}
-        sectionsEnabled={branching}
         onSettings={handleSettings}
         onAddGroup={handleAddGroup}
         onRenameGroup={handleRenameGroup}
         onDeleteGroup={(group) => setPendingDelete({ kind: 'group', item: group })}
-        onAddSection={handleAddSection}
-        onRenameSection={handleRenameSection}
-        onDeleteSection={(section) => setPendingDelete({ kind: 'section', item: section })}
         onExport={handleExport}
         onImport={() => setImportOpen(true)}
         canExport={list.length > 0}
@@ -495,66 +473,41 @@ export default function TestEditor({ block }) {
           </div>
         )}
 
-        {rows.map((row) =>
-          row.kind === 'section' ? (
-            <SectionCard
-              key={row.key}
-              section={row.section}
-              count={countSectionQuestions(list, row.section.id)}
-              onRename={handleRenameSection}
-              onDelete={(section) => setPendingDelete({ kind: 'section', item: section })}
-              onResultChange={handleSectionResult}
+        {list.map((question, index) => (
+          <div
+            key={question.id}
+            className={`question-slot${linkedId === question.id ? ' is-link-target' : ''}`}
+            onDragOver={handleDragOver(question.id)}
+            onDrop={handleDrop(question.id)}
+          >
+            <QuestionCard
+              question={question}
+              index={index}
+              groups={groups}
+              blockQuestions={list}
+              settings={settings}
+              active={activeId === question.id}
+              dragging={dragId === question.id}
+              dropTarget={dropId === question.id}
+              onActivate={() => setActiveId(question.id)}
+              onDeactivate={() => setActiveId(null)}
+              onSave={updateQuestion}
+              onDuplicate={() => handleDuplicate(question)}
+              onDelete={() => setPendingDelete({ kind: 'question', item: question })}
+              onDragStart={handleDragStart(question.id)}
+              onDragEnd={handleDragEnd}
             />
-          ) : (
-            <div
-              key={row.key}
-              className={`question-slot${linkedId === row.question.id ? ' is-link-target' : ''}`}
-              onDragOver={handleDragOver(row.question.id)}
-              onDrop={handleDrop(row.question.id)}
-            >
-              <QuestionCard
-                question={row.question}
-                index={row.number - 1}
-                groups={groups}
-                sections={sections}
-                settings={settings}
-                active={activeId === row.question.id}
-                dragging={dragId === row.question.id}
-                dropTarget={dropId === row.question.id}
-                onActivate={() => setActiveId(row.question.id)}
-                onDeactivate={() => setActiveId(null)}
-                onSave={updateQuestion}
-                onDuplicate={() => handleDuplicate(row.question)}
-                onDelete={() => setPendingDelete({ kind: 'question', item: row.question })}
-                onSectionChange={(sectionId) => handleSectionChange(row.question.id, sectionId)}
-                onDragStart={handleDragStart(row.question.id)}
-                onDragEnd={handleDragEnd}
-              />
-
-              {branching && (
-                <div className="test-section-add">
-                  <button
-                    type="button"
-                    className="test-section-add__btn"
-                    onClick={() => handleAddSection(row.question.id)}
-                  >
-                    <Icon name="plus" size={14} />
-                    Добавить раздел
-                  </button>
-                </div>
-              )}
-            </div>
-          ),
-        )}
+          </div>
+        ))}
 
         <form className="question-new" onSubmit={handleAddQuestion}>
           <select
             className="tool-select"
-            value={composer.type}
+            value={composerType}
             aria-label="Тип нового вопроса"
             onChange={(event) => setComposer({ ...composer, type: event.target.value })}
           >
-            {QUESTION_TYPES.map((item) => (
+            {composerTypes.map((item) => (
               <option key={item.type} value={item.type}>
                 {item.label}
               </option>
@@ -564,7 +517,7 @@ export default function TestEditor({ block }) {
           <input
             className="input"
             value={composer.text}
-            placeholder={composer.type === 'card' ? 'Лицевая сторона карточки' : 'Текст нового вопроса'}
+            placeholder={composerType === 'card' ? 'Лицевая сторона карточки' : 'Текст нового вопроса'}
             aria-label="Текст нового вопроса"
             onChange={(event) => setComposer({ ...composer, text: event.target.value })}
           />
@@ -587,14 +540,6 @@ export default function TestEditor({ block }) {
                 </p>
                 <p className="modal__text modal__text--muted">Действие нельзя отменить.</p>
               </>
-            ) : pendingDelete.kind === 'section' ? (
-              <>
-                <p className="modal__text">
-                  Раздел «{pendingDelete.item.title}» будет удалён. Вопросы останутся в блоке, а переходы в
-                  этот раздел станут обычным «следующий вопрос».
-                </p>
-                <p className="modal__text modal__text--muted">Действие нельзя отменить.</p>
-              </>
             ) : (
               <>
                 <p className="modal__text">Вопрос будет удалён вместе с вариантами и пояснением.</p>
@@ -606,6 +551,30 @@ export default function TestEditor({ block }) {
           onCancel={() => setPendingDelete(null)}
           onConfirm={handleConfirmDelete}
         />
+      )}
+
+      {branchBlocked && (
+        <Modal
+          title="Ветвление недоступно"
+          size="sm"
+          onClose={() => setBranchBlocked(null)}
+          footer={
+            <Button onClick={() => setBranchBlocked(null)}>Понятно</Button>
+          }
+        >
+          <p className="modal__text">
+            В ветвлении путь задают варианты ответа, поэтому в блоке могут остаться только вопросы
+            «Один ответ» и «Несколько ответов». Удалите или замените эти вопросы:
+          </p>
+
+          <ul className="modal__list">
+            {branchBlocked.map(({ question, number }) => (
+              <li className="modal__list-item" key={question.id}>
+                Вопрос {number} · {getQuestionTypeLabel(question.type)}: {shortQuestionText(question)}
+              </li>
+            ))}
+          </ul>
+        </Modal>
       )}
 
       {importOpen && (

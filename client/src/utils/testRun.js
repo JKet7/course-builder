@@ -7,6 +7,10 @@
  * перезагрузку страницы, как чек-листы теории. Путь ветвления (`run.path`)
  * хранит вопросы в порядке прохождения: навигации в этом режиме нет, поэтому
  * «Назад» ведёт только по пройденному пути.
+ *
+ * Ветвление — конструктор схем: у каждого варианта ответа задан переход
+ * (`branchAction: 'next' | 'finish'`, `branchNextId` — вопрос этого блока).
+ * Разделов в ветвлении нет: маршрут ведёт либо на вопрос, либо к итогу.
  */
 
 export const TEST_RUN_VERSION = 1;
@@ -56,21 +60,9 @@ export function shuffle(list, random = Math.random) {
   return result;
 }
 
-/** Порядок вопросов читателя: разделы идут блоками, внутри — свой order. */
-export function orderedQuestions(questions, sections = []) {
-  const sorted = [...questions].sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
-  const sectionOrder = new Map(
-    [...sections].sort((a, b) => (a.order ?? 0) - (b.order ?? 0)).map((section, index) => [section.id, index]),
-  );
-
-  const weight = (question) => (question.sectionId && sectionOrder.has(question.sectionId)
-    ? sectionOrder.get(question.sectionId) + 1
-    : 0);
-
-  return sorted.sort((a, b) => {
-    const diff = weight(a) - weight(b);
-    return diff !== 0 ? diff : (a.order ?? 0) - (b.order ?? 0);
-  });
+/** Порядок вопросов читателя: по order. Разделов в схеме ветвления нет. */
+export function orderedQuestions(questions) {
+  return [...questions].sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
 }
 
 /** Последовательность id вопросов для новой попытки. */
@@ -212,22 +204,36 @@ export function runProgress(run) {
 }
 
 /**
- * Куда ведёт ответ (ветвление). В обычном режиме — всегда следующий вопрос.
- * Если выбрано несколько целей, «Отправить форму» важнее раздела.
+ * Переход выбранного варианта (ветвление). В обычном режиме — всегда
+ * «следующий вопрос».
+ *
+ * Маршрут задаёт первый по порядку отображения выбранный вариант: его
+ * `branchAction: 'finish'` завершает тест, `branchNextId` ведёт на вопрос
+ * блока, «следующий» (или незаданный переход) — на следующий по порядку.
+ * Возвращает { type: 'finish' } | { type: 'question', questionId } | { type: 'next' }.
  */
-export function resolveTarget(question, answer, settings) {
+export function resolveTarget(question, answer, settings, optionOrder = null) {
   if (!settings?.branching) return { type: 'next' };
 
   const selected = new Set(answer?.selected ?? []);
-  const candidates = (question.options ?? []).filter(
-    (option) => selected.has(option.id) && (option.targetType === 'submit' || option.targetType === 'section'),
-  );
+  if (selected.size === 0) return { type: 'next' };
 
-  if (candidates.length === 0) return { type: 'next' };
-  if (candidates.some((option) => option.targetType === 'submit')) return { type: 'submit' };
+  const options = [...(question.options ?? [])];
+  const order = Array.isArray(optionOrder) && optionOrder.length > 0
+    ? optionOrder
+    : options.map((option) => option.id);
+  const position = (id) => {
+    const index = order.indexOf(id);
+    return index === -1 ? order.length : index;
+  };
 
-  const section = candidates.find((option) => option.targetSectionId);
-  return section ? { type: 'section', sectionId: section.targetSectionId } : { type: 'next' };
+  const chosen = options.sort((a, b) => position(a.id) - position(b.id)).find((option) => selected.has(option.id));
+
+  if (!chosen) return { type: 'next' };
+  if (chosen.branchAction === 'finish') return { type: 'finish' };
+  if (chosen.branchNextId) return { type: 'question', questionId: chosen.branchNextId };
+
+  return { type: 'next' };
 }
 
 /**
@@ -244,25 +250,22 @@ export function branchPath(run) {
 }
 
 /**
- * Следующий вопрос ветки после ответа: раздел из варианта, иначе — следующий
- * по общему порядку. null — путь закончен («Отправить форму» или вопросы
- * кончились). Вопрос, который на пути уже был, пропускаем: иначе читатель
- * зациклится на одном месте ветки.
+ * Следующий вопрос ветки после ответа. null — путь закончен: вариант ведёт
+ * к итогу (`branchAction: 'finish'`) или вопросы кончились.
+ *
+ * Вопрос, который на пути уже был, пропускаем и берём следующий по порядку:
+ * иначе переход «назад» по схеме зациклил бы читателя на одном месте ветки.
  */
 export function branchNextId({ run, question, questions, settings }) {
   if (!run || !question) return null;
 
   const sequence = Array.isArray(run.sequence) ? run.sequence : [];
   const visited = new Set(branchPath(run));
-  const byId = new Map(questions.map((item) => [item.id, item]));
-  const target = resolveTarget(question, run.answers?.[question.id], settings);
+  const target = resolveTarget(question, run.answers?.[question.id], settings, run.optionOrder?.[question.id]);
 
-  if (target.type === 'submit') return null;
+  if (target.type === 'finish') return null;
 
-  if (target.type === 'section') {
-    const sectionId = sequence.find((id) => byId.get(id)?.sectionId === target.sectionId);
-    if (sectionId && !visited.has(sectionId)) return sectionId;
-  }
+  if (target.type === 'question' && !visited.has(target.questionId)) return target.questionId;
 
   const index = sequence.indexOf(question.id);
   const rest = index >= 0 ? sequence.slice(index + 1) : sequence;
@@ -338,28 +341,6 @@ export function branchAnswer(run, question, value = {}) {
   };
 }
 
-/**
- * Раздел, в котором закончился путь читателя, — итог ветки. Пустой, если
- * последний отвеченный вопрос не входит ни в один раздел.
- */
-export function finalSection({ sequence, questions, answers, sections = [] }) {
-  const byId = new Map(questions.map((question) => [question.id, question]));
-  const lastAnswered = [...sequence].reverse().find((id) => isResolved(answers?.[id]));
-  const sectionId = lastAnswered ? byId.get(lastAnswered)?.sectionId : null;
-
-  return sections.find((item) => item.id === sectionId) ?? null;
-}
-
-/** Итоговый комментарий: итог раздела, на котором закончился путь, иначе итог теста. */
-export function finalResult({ sequence, questions, answers, sections = [], settings }) {
-  if (!settings?.branching) return settings?.result ?? null;
-
-  const section = finalSection({ sequence, questions, answers, sections });
-  if (section?.result) return section.result;
-
-  return settings?.result ?? null;
-}
-
 /** Заголовок вопроса для читателя и экрана результатов. */
 export function questionTitle(question) {
   const data = question?.data ?? {};
@@ -406,8 +387,10 @@ export function correctLabel(question) {
  * и детализация. В режиме ветвления оценки нет — считаются только вопросы
  * пройденного пути, а правильные ответы не показываются.
  * Процент считается по отвеченным вопросам: при ветвлении путь у всех разный.
+ * Итог в ветвлении — общий комментарий теста (`settings.result`): схема
+ * заканчивается на «Завершить (итог)», отдельного итога у ветки нет.
  */
-export function computeResults({ questions, run, sections = [], settings }) {
+export function computeResults({ questions, run, settings }) {
   const graded = isGraded(settings);
   const byId = new Map(questions.map((question) => [question.id, question]));
   const sequence = (run?.sequence ?? []).filter((id) => byId.has(id));
@@ -464,11 +447,6 @@ export function computeResults({ questions, run, sections = [], settings }) {
     percent: graded && group.answered > 0 ? Math.round((group.correct / group.answered) * 100) : null,
   }));
 
-  // Итог ветки — раздел, в котором закончился путь: его заголовок и описание.
-  const resultSection = settings?.branching
-    ? finalSection({ sequence: order, questions, answers, sections })
-    : null;
-
   return {
     graded,
     total: order.length,
@@ -479,8 +457,7 @@ export function computeResults({ questions, run, sections = [], settings }) {
     elapsed: elapsedSeconds(run),
     groups: list,
     details,
-    result: finalResult({ sequence: order, questions, answers, sections, settings }),
-    resultTitle: resultSection?.result ? resultSection.title || null : null,
+    result: settings?.result ?? null,
   };
 }
 
@@ -489,6 +466,35 @@ export function elapsedSeconds(run, now = Date.now()) {
   if (!run) return 0;
   const running = run.running && run.runningSince && !run.finished ? (now - run.runningSince) / 1000 : 0;
   return Math.max(0, Math.round((run.elapsed ?? 0) + running));
+}
+
+/**
+ * Соответствует ли путь ветки текущей схеме: каждый следующий вопрос пути —
+ * тот, куда ведёт выбранный вариант предыдущего (или следующий по порядку,
+ * если переход «следующий»). Нужна после правки схемы в редакторе: старый
+ * путь мог повести читателя уже не туда.
+ */
+export function branchPathValid(run, questions, settings = DEFAULT_SETTINGS) {
+  if (!settings?.branching) return true;
+
+  const path = Array.isArray(run?.path) ? run.path.filter(Boolean) : [];
+  if (path.length === 0) return true;
+
+  const sequence = Array.isArray(run.sequence) ? run.sequence : [];
+  if (path[0] !== sequence[0]) return false;
+
+  const byId = new Map((questions ?? []).map((question) => [question.id, question]));
+
+  for (let index = 0; index < path.length - 1; index += 1) {
+    const question = byId.get(path[index]);
+    if (!question) return false;
+
+    const step = { ...run, path: path.slice(0, index + 1) };
+    const expected = branchNextId({ run: step, question, questions, settings });
+    if (expected !== path[index + 1]) return false;
+  }
+
+  return true;
 }
 
 /**
@@ -552,7 +558,24 @@ export function reconcileRun(run, questions, settings = DEFAULT_SETTINGS) {
   const picks = keepKnown(run.picks);
   const flags = keepKnown(run.flags);
 
-  return { ...run, sequence, currentId, path, optionOrder, pairOrder, answers, picks, flags };
+  const next = { ...run, sequence, currentId, path, optionOrder, pairOrder, answers, picks, flags };
+
+  // Схему могли поправить после сохранения попытки (переходы, порядок
+  // вопросов). Если путь ей больше не соответствует, ветку начинаем заново
+  // и помечаем попытку (`restarted`): читатель увидит, что ответы сброшены.
+  const started = Object.keys(answers).length > 0 || path.length > 1;
+  if (settings.branching && started && !branchPathValid(next, questions, settings)) {
+    return {
+      ...next,
+      path: sequence.length > 0 ? [sequence[0]] : [],
+      currentId: sequence[0] ?? null,
+      answers: {},
+      picks: {},
+      restarted: true,
+    };
+  }
+
+  return next;
 }
 
 /** Новая попытка: порядок вопросов и вариантов фиксируется сразу. */

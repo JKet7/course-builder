@@ -1957,8 +1957,16 @@ try {
   const { useGlossaryStore } = await vite.ssrLoadModule('/src/store/glossaryStore.js');
   const { parseCsv, csvToQuestions, csvToTerms } = await vite.ssrLoadModule('/src/utils/csv.js');
   const { toDraft, validateDraft, createQuestionPayload } = await vite.ssrLoadModule('/src/utils/testDraft.js');
-  const { buildEditorRows, optionTargetValue, parseTargetValue, dragReorder, sanitizeTargets } =
-    await vite.ssrLoadModule('/src/utils/testEditor.js');
+  const {
+    optionTargetValue,
+    parseTargetValue,
+    setOptionTarget,
+    dragReorder,
+    sanitizeTargets,
+    targetChoices,
+    optionTargetBadge,
+    incompatibleBranchQuestions,
+  } = await vite.ssrLoadModule('/src/utils/testEditor.js');
   const { sortTerms, CONTENT_TYPES } = await vite.ssrLoadModule('/src/utils/helpers.js');
   const { contentBodyContents, contentBodyToText, normalizeContentBody } = await vite.ssrLoadModule(
     '/src/utils/contentBody.js',
@@ -2039,22 +2047,27 @@ try {
       id: 'q-1',
       blockId: 'block-test',
       groupId: 'g-1',
-      sectionId: 's-1',
       type: 'single',
       data: { text: 'Что такое СИЗ?' },
       explanation: null,
       order: 0,
       group: { id: 'g-1', name: 'Основы' },
-      section: { id: 's-1', title: 'Основы охраны труда' },
       options: [
-        { id: 'o-1', text: 'Средства защиты', isCorrect: true, order: 0, targetType: 'next', targetSectionId: null },
+        {
+          id: 'o-1',
+          text: 'Средства защиты',
+          isCorrect: true,
+          order: 0,
+          branchAction: 'next',
+          branchNextId: null,
+        },
         {
           id: 'o-2',
           text: 'Служба знаний',
           isCorrect: false,
           order: 1,
-          targetType: 'section',
-          targetSectionId: 's-1',
+          branchAction: 'next',
+          branchNextId: 'q-2',
         },
       ],
       pairs: [],
@@ -2107,7 +2120,6 @@ try {
   seed(useTestStore, {
     blockId: 'block-test',
     groups: [{ id: 'g-1', name: 'Основы', order: 0 }],
-    sections: [{ id: 's-1', title: 'Основы охраны труда', result: null, order: 0, questionsCount: 1 }],
     settings: { shuffleQuestions: true, shuffleOptions: false, branching: true, result: null },
     questions: sampleQuestions,
     loading: false,
@@ -2131,8 +2143,15 @@ try {
       testEdit.includes('Режим ветвления'),
   );
   check(
-    'test (edit): группы в настройках теста',
-    testEdit.includes('test-groups') && testEdit.includes('Основы') && testEdit.includes('Новая группа'),
+    'test (edit): в ветвлении группы скрыты, итог теста на месте',
+    !testEdit.includes('test-groups') &&
+      !testEdit.includes('Новая группа') &&
+      testEdit.includes('test-settings__result') &&
+      testEdit.includes('Итог теста'),
+  );
+  check(
+    'test (edit): в ветвлении перемешивание заблокировано',
+    testEdit.includes('switch is-disabled') && testEdit.includes('В ветвлении порядок задаёт схема'),
   );
   check('test (edit): четыре карточки вопросов', (testEdit.match(/class="question-card[ "]/g) ?? []).length === 4);
   check(
@@ -2160,15 +2179,17 @@ try {
   check(
     'test (edit): логика перехода по вариантам',
     testEdit.includes('Логика перехода') &&
-      testEdit.includes('Перейти к следующему вопросу') &&
-      testEdit.includes('Перейти к разделу «Основы охраны труда»') &&
-      testEdit.includes('value="section:s-1"'),
+      testEdit.includes('Следующий по порядку') &&
+      testEdit.includes('Завершить (итог)') &&
+      /value="question:q-2"[^>]*selected/.test(testEdit) &&
+      testEdit.includes('Вопрос 2: Какие СИЗ обязательны?') &&
+      testEdit.includes('→ Вопрос 2'),
   );
   check(
-    'test (edit): раздел ветвления между вопросами',
-    testEdit.includes('test-section-card') &&
-      testEdit.includes('Итоговый комментарий этого пути') &&
-      testEdit.includes('Добавить раздел'),
+    'test (edit): разделов ветвления больше нет',
+    !testEdit.includes('test-section-card') &&
+      !testEdit.includes('Добавить раздел') &&
+      testEdit.includes('Ветвление'),
   );
   check('test (edit): варианты с отметкой верного', testEdit.includes('type="radio"') && testEdit.includes('Средства защиты'));
   check('test (edit): лимит вариантов и счётчик', testEdit.includes('Добавить вариант') && testEdit.includes('из 12'));
@@ -2635,7 +2656,6 @@ try {
   const resultsData = testRunUtils.computeResults({
     questions: sampleQuestions,
     run: resultsRun,
-    sections: [{ id: 's-1', title: 'Основы охраны труда', result: null, order: 0 }],
     settings: { shuffleQuestions: false, shuffleOptions: false, branching: false, result: docWith('Общий итог') },
   });
   const resultsHtml = render(ReaderResults, '/block/block-test', {
@@ -2675,7 +2695,6 @@ try {
         'q-3': { matches: { 'p-1': 'p-2', 'p-2': 'p-1' }, verdict: 'answered' },
       },
     },
-    sections: [{ id: 's-1', title: 'Основы охраны труда', result: null, order: 0 }],
     settings: { shuffleQuestions: false, shuffleOptions: false, branching: true, result: docWith('Итог пути') },
   });
   const branchResultsHtml = render(ReaderResults, '/block/block-test', {
@@ -2713,12 +2732,9 @@ try {
     branchResultsHtml.includes('test-results__comment') && branchResultsHtml.includes('Итог пути'),
   );
 
-  // Итог пути: раздел с описанием становится заголовком экрана результатов и
-  // показывается до разбора ответов.
-  const branchSections = [
-    { id: 's-1', title: 'Комплект «Стандарт»', result: docWith('Вам подходит базовый комплект.'), order: 0 },
-  ];
-  const branchSectionResults = testRunUtils.computeResults({
+  // Итог ветвления один на весь тест: комментарий из настроек теста
+  // показывается сразу под шапкой, до разбора ответов.
+  const branchCommentResults = testRunUtils.computeResults({
     questions: sampleQuestions,
     run: {
       ...resultsRun,
@@ -2727,23 +2743,28 @@ try {
         'q-1': { selected: ['o-2'], verdict: 'answered' },
       },
     },
-    sections: branchSections,
-    settings: { shuffleQuestions: false, shuffleOptions: false, branching: true, result: docWith('Общий итог') },
+    settings: {
+      shuffleQuestions: false,
+      shuffleOptions: false,
+      branching: true,
+      result: docWith('Вам подходит базовый комплект.'),
+    },
   });
-  const branchSectionHtml = render(ReaderResults, '/block/block-test', {
+  const branchCommentHtml = render(ReaderResults, '/block/block-test', {
     block: testBlockData,
-    results: branchSectionResults,
+    results: branchCommentResults,
     nextBlock: null,
     onRestart: testNoop,
   });
   check(
-    'test (results): итог ветки — заголовок раздела и его описание',
-    branchSectionResults.resultTitle === 'Комплект «Стандарт»' &&
-      branchSectionHtml.includes('Ваш результат') &&
-      branchSectionHtml.includes('Комплект «Стандарт»') &&
-      branchSectionHtml.includes('Вам подходит базовый комплект.') &&
-      branchSectionHtml.indexOf('Вам подходит базовый комплект.') < branchSectionHtml.indexOf('Разбор ответов') &&
-      !branchSectionHtml.includes('Общий итог'),
+    'test (results): общий итог ветвления идёт до разбора ответов',
+    branchCommentResults.result !== null &&
+      branchCommentResults.resultTitle === undefined &&
+      branchCommentHtml.includes('Ваш результат') &&
+      branchCommentHtml.includes('Вам подходит базовый комплект.') &&
+      branchCommentHtml.indexOf('Вам подходит базовый комплект.') <
+        branchCommentHtml.indexOf('Разбор ответов') &&
+      !branchCommentHtml.includes('Комплект «Стандарт»'),
   );
 
   const reconciled = testRunUtils.reconcileRun(
@@ -2811,19 +2832,19 @@ try {
       testRunUtils.gradeAnswer(sampleQuestions[1], { selected: ['o-3', 'o-4'] }).verdict === 'correct' &&
       testRunUtils.gradeAnswer(sampleQuestions[3], { know: true }).verdict === 'correct',
   );
-  // Путь ветвления: цель варианта, защита от циклов, «Отправить форму» и
+  // Путь ветвления: цель варианта, защита от циклов, «Завершить (итог)» и
   // перестройка пути при смене ответа.
   const branchQuestions = [
     {
       ...sampleQuestions[0],
       options: [
-        { id: 'o-1', text: 'Дальше по порядку', isCorrect: false, targetType: 'next', targetSectionId: null },
-        { id: 'o-2', text: 'В раздел Б', isCorrect: false, targetType: 'section', targetSectionId: 's-2' },
-        { id: 'o-3', text: 'К итогу', isCorrect: false, targetType: 'submit', targetSectionId: null },
+        { id: 'o-1', text: 'Дальше по порядку', isCorrect: false, branchAction: 'next', branchNextId: null },
+        { id: 'o-2', text: 'К вопросу 3', isCorrect: false, branchAction: 'next', branchNextId: 'q-3' },
+        { id: 'o-3', text: 'К итогу', isCorrect: false, branchAction: 'finish', branchNextId: null },
       ],
     },
-    { ...sampleQuestions[1], id: 'q-2', sectionId: 's-1', options: [] },
-    { ...sampleQuestions[2], id: 'q-3', sectionId: 's-2', pairs: [] },
+    { ...sampleQuestions[1], id: 'q-2', options: [] },
+    { ...sampleQuestions[2], id: 'q-3', pairs: [] },
   ];
   const branchRunBase = {
     sequence: ['q-1', 'q-2', 'q-3'],
@@ -2834,7 +2855,7 @@ try {
   };
 
   check(
-    'test (utils): ветвление ведёт в раздел, повтор пути пропускает, «Отправить форму» — итог',
+    'test (utils): ветвление ведёт к вопросу, повтор пути пропускает, «Завершить» — итог',
     testRunUtils.branchNextId({
       run: branchRunBase,
       question: branchQuestions[0],
@@ -2922,7 +2943,7 @@ try {
       !globalsCss.includes('.test-flashcard__action-label'),
   );
 
-  // Логика режима редактора: раскладка разделов, перетаскивание и переходы.
+  // Логика режима редактора: схема ветвления, перетаскивание и переходы.
   check(
     'editor (utils): перетаскивание переносит вопрос',
     dragReorder(['a', 'b', 'c'], 'c', 'a')?.join('') === 'cab',
@@ -2930,44 +2951,73 @@ try {
   check('editor (utils): перетаскивание на себя — без изменений', dragReorder(['a', 'b'], 'a', 'a') === null);
   check(
     'editor (utils): значение цели перехода',
-    optionTargetValue({ targetType: 'section', targetSectionId: 's-1' }) === 'section:s-1' &&
-      optionTargetValue({ targetType: 'submit' }) === 'submit' &&
+    optionTargetValue({ branchAction: 'finish', branchNextId: null }) === 'finish' &&
+      optionTargetValue({ branchAction: 'next', branchNextId: 'q-2' }) === 'question:q-2' &&
       optionTargetValue({}) === 'next',
   );
   check(
     'editor (utils): разбор цели перехода',
-    parseTargetValue('submit').targetType === 'submit' &&
-      parseTargetValue('section:s-1').targetSectionId === 's-1' &&
-      parseTargetValue('section:').targetType === 'next',
+    parseTargetValue('finish').branchAction === 'finish' &&
+      parseTargetValue('finish').branchNextId === null &&
+      parseTargetValue('question:q-2').branchAction === 'next' &&
+      parseTargetValue('question:q-2').branchNextId === 'q-2' &&
+      parseTargetValue('question:').branchNextId === null &&
+      parseTargetValue('question:').branchAction === 'next',
   );
   check(
-    'editor (utils): удалённый раздел превращается в «следующий вопрос»',
+    'editor (utils): удалённый вопрос превращается в «следующий по порядку»',
     sanitizeTargets(
       [
-        { text: 'A', targetType: 'section', targetSectionId: 'gone' },
-        { text: 'B', targetType: 'submit', targetSectionId: null },
+        { text: 'A', branchAction: 'next', branchNextId: 'gone' },
+        { text: 'B', branchAction: 'finish', branchNextId: null },
+        { text: 'C', branchAction: 'next', branchNextId: 'q-2' },
+        { text: 'D', branchAction: 'next', branchNextId: 'q-1' },
       ],
-      [],
+      branchQuestions,
+      'q-1',
     )
-      .map((option) => option.targetType)
-      .join(',') === 'next,submit',
+      .map((option) => `${option.branchAction}:${option.branchNextId ?? ''}`)
+      .join(',') === 'next:,finish:,next:q-2,next:',
   );
 
-  const editorRows = buildEditorRows(
+  const switchedOption = setOptionTarget(
     [
-      { id: 'r-1', order: 0, sectionId: 'sec-1' },
-      { id: 'r-2', order: 1, sectionId: null },
+      { text: 'A', branchAction: 'next', branchNextId: null },
+      { text: 'B', branchAction: 'finish', branchNextId: null },
     ],
-    [
-      { id: 'sec-1', order: 0, title: 'Раздел' },
-      { id: 'sec-2', order: 1, title: 'Пустой' },
-    ],
+    0,
+    'question:q-3',
   );
   check(
-    'editor (utils): раздел стоит перед своим вопросом, пустой — в конце',
-    editorRows.map((row) => row.kind).join(',') === 'section,question,question,section' &&
-      editorRows[0].section.id === 'sec-1' &&
-      editorRows[3].section.id === 'sec-2',
+    'editor (utils): список целей и подпись перехода у варианта',
+    switchedOption[0].branchAction === 'next' &&
+      switchedOption[0].branchNextId === 'q-3' &&
+      switchedOption[1].branchAction === 'finish' &&
+      targetChoices(branchQuestions, 'q-1')
+        .map((item) => item.id)
+        .join(',') === 'q-2,q-3' &&
+      targetChoices(branchQuestions, 'q-1')[0].label === 'Вопрос 2: Какие СИЗ обязательны?' &&
+      optionTargetBadge({ branchAction: 'finish' }, branchQuestions) === '→ Итог' &&
+      optionTargetBadge({ branchAction: 'next', branchNextId: 'q-3' }, branchQuestions) === '→ Вопрос 3' &&
+      optionTargetBadge({ branchAction: 'next', branchNextId: null }, branchQuestions) === null &&
+      optionTargetBadge({ branchAction: 'next', branchNextId: 'gone' }, branchQuestions) === null,
+  );
+  check(
+    'editor (utils): несовместимые с ветвлением вопросы — списком',
+    incompatibleBranchQuestions(sampleQuestions)
+      .map((item) => item.number)
+      .join(',') === '3,4' &&
+      incompatibleBranchQuestions(sampleQuestions)[0].question.type === 'match' &&
+      incompatibleBranchQuestions(sampleQuestions)[1].question.type === 'card' &&
+      incompatibleBranchQuestions([sampleQuestions[0], sampleQuestions[1]]).length === 0,
+  );
+  check(
+    'test (css): заблокированные тумблеры, итог теста и ветки вариантов',
+    globalsCss.includes('.switch.is-disabled {') &&
+      globalsCss.includes('.test-settings__result {') &&
+      globalsCss.includes('.branch-row__badge {') &&
+      !globalsCss.includes('.test-section-card') &&
+      !globalsCss.includes('.test-section-add'),
   );
 
   check(
@@ -3117,7 +3167,6 @@ try {
   seed(useTestStore, {
     blockId: 'block-test',
     groups: [],
-    sections: [],
     settings: { shuffleQuestions: false, shuffleOptions: false, branching: false, result: null },
     questions: [],
     loading: false,

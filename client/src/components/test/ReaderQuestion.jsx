@@ -378,7 +378,6 @@ export default function ReaderQuestion({
         </span>
 
         {question.group?.name && <span className="test-question__group">{question.group.name}</span>}
-        {question.section?.title && <span className="test-question__group">{question.section.title}</span>}
 
         {graded && resolved && (
           <span className={`test-question__verdict is-${answer.verdict}`}>

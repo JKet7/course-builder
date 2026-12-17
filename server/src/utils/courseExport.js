@@ -65,6 +65,7 @@ export const COURSE_EXPORT_SELECT = {
       questions: {
         orderBy: { order: 'asc' },
         select: {
+          id: true,
           type: true,
           data: true,
           explanation: true,
@@ -72,7 +73,7 @@ export const COURSE_EXPORT_SELECT = {
           sectionId: true,
           options: {
             orderBy: { order: 'asc' },
-            select: { text: true, isCorrect: true, targetType: true, targetSectionId: true },
+            select: { text: true, isCorrect: true, branchNextId: true, branchAction: true },
           },
           pairs: { orderBy: { order: 'asc' }, select: { left: true, right: true } },
         },
@@ -209,19 +210,24 @@ export function buildBlockManifest(block, resolveImage) {
   }
 
   if (block.type === 'test') {
+    const settings = block.testSettings;
+    const branching = Boolean(settings?.branching);
     const groupIndexes = new Map(block.groups.map((group, index) => [group.id, index]));
-    const sectionIndexes = new Map((block.sections ?? []).map((section, index) => [section.id, index]));
+    // В ветвлении разделов нет — порядок задаёт схема переходов.
+    const sections = branching ? [] : (block.sections ?? []);
+    const sectionIndexes = new Map(sections.map((section, index) => [section.id, index]));
+    // Переходы вариантов хранятся как индекс вопроса в блоке (как группы).
+    const questionIndexes = new Map(block.questions.map((question, index) => [question.id, index]));
 
     result.groups = block.groups.map((group) => ({ name: group.name }));
 
-    if ((block.sections ?? []).length > 0) {
-      result.sections = block.sections.map((section) => ({
+    if (sections.length > 0) {
+      result.sections = sections.map((section) => ({
         title: section.title,
         ...(section.result ? { result: section.result } : {}),
       }));
     }
 
-    const settings = block.testSettings;
     if (settings) {
       const serialized = {
         shuffleQuestions: Boolean(settings.shuffleQuestions),
@@ -251,17 +257,18 @@ export function buildBlockManifest(block, resolveImage) {
 
       if (question.explanation) item.explanation = question.explanation;
       if (question.options.length > 0) {
-        item.options = question.options.map(({ text, isCorrect, targetType, targetSectionId }) => {
+        item.options = question.options.map(({ text, isCorrect, branchAction, branchNextId }) => {
           const option = { text, isCorrect };
 
-          if (targetType === 'section') {
-            const index = targetSectionId ? sectionIndexes.get(targetSectionId) : undefined;
-            if (index !== undefined) {
-              option.targetType = 'section';
-              option.targetSectionIndex = index;
-            }
-          } else if (targetType === 'submit') {
-            option.targetType = 'submit';
+          if (branchAction === 'finish') {
+            option.branchAction = 'finish';
+            return option;
+          }
+
+          const index = branchNextId ? questionIndexes.get(branchNextId) : undefined;
+          if (index !== undefined) {
+            option.branchAction = 'next';
+            option.branchNextIndex = index;
           }
 
           return option;

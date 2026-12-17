@@ -81,14 +81,13 @@ function remapCover(coverImage, fileIds) {
   return target ? target.path : coverImage;
 }
 
-const optionsCreate = (options, sectionIds = []) =>
+const optionsCreate = (options) =>
   options.map((option, index) => ({
     text: option.text,
     isCorrect: option.isCorrect,
     order: index,
-    targetType: option.targetType ?? 'next',
-    targetSectionId:
-      option.targetType === 'section' && sectionIds[option.targetIndex] ? sectionIds[option.targetIndex] : null,
+    branchAction: option.branchAction === 'finish' ? 'finish' : 'next',
+    branchNextId: null,
   }));
 
 const pairsCreate = (pairs) =>
@@ -144,32 +143,40 @@ export async function createBlockRecord(tx, courseId, block, order, fileIds) {
       groupIds.push(createdGroup.id);
     }
 
+    const branching = Boolean(block.settings?.branching);
     const sectionIds = [];
 
-    for (const [sectionIndex, section] of block.sections.entries()) {
-      const createdSection = await tx.testSection.create({
-        data: {
-          blockId: created.id,
-          title: section.title,
-          result: section.result ?? null,
-          order: sectionIndex,
-        },
-        select: { id: true },
-      });
-      sectionIds.push(createdSection.id);
+    // В ветвлении разделы не используются: из архива они игнорируются.
+    if (!branching) {
+      for (const [sectionIndex, section] of block.sections.entries()) {
+        const createdSection = await tx.testSection.create({
+          data: {
+            blockId: created.id,
+            title: section.title,
+            result: section.result ?? null,
+            order: sectionIndex,
+          },
+          select: { id: true },
+        });
+        sectionIds.push(createdSection.id);
+      }
     }
 
     if (block.settings) {
       await tx.testSettings.create({
         data: {
           blockId: created.id,
-          shuffleQuestions: Boolean(block.settings.shuffleQuestions),
-          shuffleOptions: Boolean(block.settings.shuffleOptions),
-          branching: Boolean(block.settings.branching),
+          // В ветвлении порядок задаёт схема — перемешивание выключено.
+          shuffleQuestions: !branching && Boolean(block.settings.shuffleQuestions),
+          shuffleOptions: !branching && Boolean(block.settings.shuffleOptions),
+          branching,
           result: block.settings.result ?? null,
         },
       });
     }
+
+    const questionIds = [];
+    const pendingTransitions = [];
 
     for (const [questionIndex, question] of block.questions.entries()) {
       const data =
@@ -185,20 +192,46 @@ export async function createBlockRecord(tx, courseId, block, order, fileIds) {
             }
           : question.data;
 
-      await tx.testQuestion.create({
+      const createdQuestion = await tx.testQuestion.create({
         data: {
           blockId: created.id,
           groupId: question.groupIndex === null ? null : groupIds[question.groupIndex],
-          sectionId: question.sectionIndex === null ? null : sectionIds[question.sectionIndex],
+          sectionId: branching || question.sectionIndex === null ? null : (sectionIds[question.sectionIndex] ?? null),
           order: questionIndex,
           type: question.type,
           data,
           explanation: question.explanation,
           options:
-            question.options.length > 0 ? { create: optionsCreate(question.options, sectionIds) } : undefined,
+            question.options.length > 0 ? { create: optionsCreate(question.options) } : undefined,
           pairs: question.pairs.length > 0 ? { create: pairsCreate(question.pairs) } : undefined,
         },
+        select: {
+          id: true,
+          options: { select: { id: true }, orderBy: { order: 'asc' } },
+        },
       });
+
+      questionIds.push(createdQuestion.id);
+      pendingTransitions.push({ source: question.options, created: createdQuestion.options });
+    }
+
+    // Переходы вариантов ссылаются на id вопросов — они известны только после
+    // создания всех вопросов блока, поэтому второй проход.
+    for (const { source, created: createdOptions } of pendingTransitions) {
+      for (const [optionIndex, option] of source.entries()) {
+        if (option.branchAction !== 'next' || option.branchNextIndex === null || option.branchNextIndex === undefined) {
+          continue;
+        }
+
+        const targetId = questionIds[option.branchNextIndex];
+        const createdOption = createdOptions[optionIndex];
+        if (!targetId || !createdOption) continue;
+
+        await tx.testOption.update({
+          where: { id: createdOption.id },
+          data: { branchNextId: targetId },
+        });
+      }
     }
   }
 

@@ -6,7 +6,6 @@ import { movedIds } from '../utils/helpers.js';
 const EMPTY = {
   blockId: null,
   groups: [],
-  sections: [],
   settings: DEFAULT_SETTINGS,
   questions: [],
   loading: false,
@@ -18,37 +17,36 @@ const EMPTY = {
 
 
 /**
- * Группы, разделы, настройки и вопросы блока «Тест» (Шаг 11 + ветвление).
+ * Группы, настройки и вопросы блока «Тест» (Шаг 11 + ветвление).
  * Счётчики вопросов в группах компонент считает сам по списку questions,
- * поэтому стор не хранит отдельные counters.
+ * поэтому стор не хранит отдельные counters. Разделов в ветвлении нет:
+ * схему задают переходы вариантов на вопросы блока (`branchNextId`).
  */
 export const useTestStore = create((set, get) => ({
   ...EMPTY,
 
-  /** GET /test-groups + /test-sections + /test-settings + /questions */
+  /** GET /test-groups + /test-settings + /questions */
   fetchAll: async (blockId) => {
     set({ loading: true, error: null, errorKind: null });
 
     try {
       // Сначала один дешёвый запрос: живы ли API и база (см. checkApi).
-      // Иначе при перезапуске сервера все четыре запроса ниже падают и
+      // Иначе при перезапуске сервера все три запроса ниже падают и
       // повторяются — консоль браузера заполняется красными «503».
       await checkApi();
 
-      const [groupsRes, sectionsRes, settingsRes, questionsRes] = await Promise.all([
+      const [groupsRes, settingsRes, questionsRes] = await Promise.all([
         api.get('/test-groups', { params: { blockId } }),
-        api.get('/test-sections', { params: { blockId } }),
         api.get('/test-settings', { params: { blockId } }),
         api.get('/questions', { params: { blockId } }),
       ]);
 
       const groups = groupsRes.data.groups ?? [];
-      const sections = sectionsRes.data.sections ?? [];
       const settings = { ...DEFAULT_SETTINGS, ...(settingsRes.data.settings ?? {}) };
       const questions = questionsRes.data.questions ?? [];
 
-      set({ blockId, groups, sections, settings, questions, loading: false, loaded: true, error: null, errorKind: null });
-      return { groups, sections, settings, questions };
+      set({ blockId, groups, settings, questions, loading: false, loaded: true, error: null, errorKind: null });
+      return { groups, settings, questions };
     } catch (error) {
       set({
         ...EMPTY,
@@ -124,67 +122,6 @@ export const useTestStore = create((set, get) => ({
     return ids ? get().reorderGroups(blockId, ids) : Promise.resolve({ ok: false });
   },
 
-  /** POST /test-sections */
-  addSection: async (blockId, title = 'Новый раздел') => {
-    try {
-      const { data } = await api.post('/test-sections', { blockId, title });
-      set({ sections: [...get().sections, data.section] });
-      return { ok: true, section: data.section };
-    } catch (error) {
-      return { ok: false, message: getErrorMessage(error, 'Не удалось добавить раздел') };
-    }
-  },
-
-  /** PUT /test-sections/:id — название и итоговый комментарий */
-  updateSection: async (sectionId, patch) => {
-    try {
-      const { data } = await api.put(`/test-sections/${sectionId}`, patch);
-      set({ sections: get().sections.map((section) => (section.id === sectionId ? data.section : section)) });
-      return { ok: true, section: data.section };
-    } catch (error) {
-      return { ok: false, message: getErrorMessage(error, 'Не удалось сохранить раздел') };
-    }
-  },
-
-  /** DELETE /test-sections/:id — вопросы и переходы остаются без раздела */
-  deleteSection: async (sectionId) => {
-    try {
-      await api.delete(`/test-sections/${sectionId}`);
-      set({
-        sections: get().sections.filter((section) => section.id !== sectionId),
-        questions: get().questions.map((question) => ({
-          ...question,
-          sectionId: question.sectionId === sectionId ? null : question.sectionId,
-          section: question.sectionId === sectionId ? null : question.section,
-          options: (question.options ?? []).map((option) =>
-            option.targetSectionId === sectionId
-              ? { ...option, targetType: 'next', targetSectionId: null }
-              : option,
-          ),
-        })),
-      });
-      return { ok: true };
-    } catch (error) {
-      return { ok: false, message: getErrorMessage(error, 'Не удалось удалить раздел') };
-    }
-  },
-
-  /** PUT /test-sections/reorder */
-  reorderSections: async (blockId, orderedIds) => {
-    try {
-      const { data } = await api.put('/test-sections/reorder', { blockId, orderedIds });
-      set({ sections: data.sections });
-      return { ok: true, sections: data.sections };
-    } catch (error) {
-      return { ok: false, message: getErrorMessage(error, 'Не удалось изменить порядок разделов') };
-    }
-  },
-
-  moveSection: (blockId, sectionId, delta) => {
-    const ids = movedIds(get().sections.map((section) => section.id), sectionId, delta);
-    return ids ? get().reorderSections(blockId, ids) : Promise.resolve({ ok: false });
-  },
-
   /** PUT /test-settings — тумблеры перемешивания и режим ветвления */
   saveSettings: async (blockId, patch) => {
     const next = { ...get().settings, ...patch };
@@ -240,11 +177,22 @@ export const useTestStore = create((set, get) => ({
     }
   },
 
-  /** DELETE /questions/:id */
+  /** DELETE /questions/:id — входящие переходы на удалённый вопрос снимаются */
   deleteQuestion: async (questionId) => {
     try {
       await api.delete(`/questions/${questionId}`);
-      set({ questions: get().questions.filter((question) => question.id !== questionId) });
+      set({
+        questions: get()
+          .questions.filter((question) => question.id !== questionId)
+          .map((question) => ({
+            ...question,
+            options: (question.options ?? []).map((option) =>
+              option.branchNextId === questionId
+                ? { ...option, branchAction: 'next', branchNextId: null }
+                : option,
+            ),
+          })),
+      });
       return { ok: true };
     } catch (error) {
       return { ok: false, message: getErrorMessage(error, 'Не удалось удалить вопрос') };

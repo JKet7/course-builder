@@ -126,9 +126,8 @@ model TestSection {
   result  Json?
   order   Int     @default(0)
 
-  block         Block          @relation(fields: [blockId], references: [id], onDelete: Cascade)
-  questions     TestQuestion[]
-  optionTargets TestOption[]   @relation("OptionTarget")
+  block     Block          @relation(fields: [blockId], references: [id], onDelete: Cascade)
+  questions TestQuestion[]
 
   @@index([blockId])
   @@index([blockId, order])
@@ -168,20 +167,20 @@ model TestQuestion {
 }
 
 model TestOption {
-  id              String  @id @default(cuid())
-  questionId      String
-  text            String
-  isCorrect       Boolean @default(false)
-  order           Int     @default(0)
-  // Логика перехода: next — следующий вопрос, section — раздел, submit — завершить
-  targetType      String  @default("next")
-  targetSectionId String?
+  id           String  @id @default(cuid())
+  questionId   String
+  text         String
+  isCorrect    Boolean @default(false)
+  order        Int     @default(0)
+  // Логика перехода (режим ветвления): вопрос этого же блока или итог.
+  // branchAction: next — следующий по порядку, finish — завершение (итог).
+  branchNextId String? // id вопроса того же блока (TestQuestion)
+  branchAction String  @default("next")
 
-  question      TestQuestion @relation(fields: [questionId], references: [id], onDelete: Cascade)
-  targetSection TestSection? @relation("OptionTarget", fields: [targetSectionId], references: [id], onDelete: SetNull)
+  question TestQuestion @relation(fields: [questionId], references: [id], onDelete: Cascade)
 
   @@index([questionId])
-  @@index([targetSectionId])
+  @@index([branchNextId])
 }
 
 model TestPair {

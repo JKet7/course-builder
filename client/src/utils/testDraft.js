@@ -7,18 +7,17 @@ import { QUESTION_LIMITS } from './helpers.js';
 
 const QUESTION_TYPE_VALUES = ['single', 'multiple', 'match', 'card'];
 
-const TARGET_TYPE_VALUES = ['next', 'section', 'submit'];
-
-/** Цель перехода варианта: раздел сохраняется только вместе с его id. */
+/**
+ * Переход варианта (режим ветвления — конструктор схем): «следующий по
+ * порядку», вопрос этого блока или итог. Совпадает с BRANCH_ACTIONS сервера.
+ */
 const optionTarget = (option) => {
-  const targetType = TARGET_TYPE_VALUES.includes(option?.targetType) ? option.targetType : 'next';
+  if (option?.branchAction === 'finish') return { branchAction: 'finish', branchNextId: null };
 
-  if (targetType === 'submit') return { targetType: 'submit', targetSectionId: null };
-  if (targetType === 'section' && option?.targetSectionId) {
-    return { targetType: 'section', targetSectionId: option.targetSectionId };
-  }
+  const branchNextId = String(option?.branchNextId ?? '').trim();
+  if (branchNextId) return { branchAction: 'next', branchNextId };
 
-  return { targetType: 'next', targetSectionId: null };
+  return { branchAction: 'next', branchNextId: null };
 };
 
 const emptyOptions = () => [

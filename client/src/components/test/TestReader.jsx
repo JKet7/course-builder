@@ -59,7 +59,6 @@ import { writeEditorState } from '../../utils/testEditorMemory.js';
 export default function TestReader({ block }) {
   const storeBlockId = useTestStore((state) => state.blockId);
   const questions = useTestStore((state) => state.questions);
-  const sections = useTestStore((state) => state.sections);
   const settings = useTestStore((state) => state.settings);
   const loading = useTestStore((state) => state.loading);
   const loaded = useTestStore((state) => state.loaded);
@@ -73,7 +72,7 @@ export default function TestReader({ block }) {
 
   const sameBlock = storeBlockId === block.id;
   const storeQuestions = sameBlock ? questions : [];
-  const ordered = useMemo(() => orderedQuestions(storeQuestions, sections), [storeQuestions, sections]);
+  const ordered = useMemo(() => orderedQuestions(storeQuestions), [storeQuestions]);
 
   const courseId = block.courseId ?? block.course?.id ?? null;
 
@@ -250,15 +249,15 @@ export default function TestReader({ block }) {
   const goTo = (questionId) => {
     setConfirmFinish(false);
     setBranchNotice(false);
-    setRun((previous) => (previous ? { ...previous, currentId: questionId } : previous));
+    setRun((previous) => (previous ? { ...previous, currentId: questionId, restarted: false } : previous));
     scrollTop();
   };
 
   /**
    * «Дальше». В ветвлении эта же кнопка фиксирует ответ (оценки нет) и выбирает
-   * следующий вопрос по варианту; когда цель — «Отправить форму» или вопросы
-   * кончились, показывается итоговая страница. В тесте с оценкой ответ уже
-   * зафиксирован кнопкой «Готово», поэтому шаг — просто следующий вопрос.
+   * переход варианта: вопрос блока, «следующий по порядку» или итог
+   * (`branchAction: 'finish'`). В тесте с оценкой ответ уже зафиксирован
+   * кнопкой «Готово», поэтому шаг — просто следующий вопрос.
    */
   const goNext = () => {
     if (!activeRun || !currentQuestion) return;
@@ -275,12 +274,6 @@ export default function TestReader({ block }) {
 
         // Ответ записывается в попытку; при смене ответа путь уже обрезан.
         const withAnswer = branchAnswer(previous, currentQuestion, value);
-        const targetId = branchNextId({
-          run: withAnswer,
-          question: currentQuestion,
-          questions: ordered,
-          settings,
-        });
 
         // Шаг вперёд снова обрезает путь до текущего вопроса: возврат назад мог
         // оставить «хвост» из уже пройденных вопросов.
@@ -291,7 +284,9 @@ export default function TestReader({ block }) {
         const picks = { ...withAnswer.picks };
         delete picks[id];
 
-        const next = { ...withAnswer, picks, path: walked };
+        const next = { ...withAnswer, picks, path: walked, restarted: false };
+        const targetId = branchNextId({ run: next, question: currentQuestion, questions: ordered, settings });
+
         if (!targetId) return finishRun(next);
 
         return { ...next, path: [...walked, targetId], currentId: targetId };
@@ -477,7 +472,7 @@ export default function TestReader({ block }) {
   }
 
   if (activeRun.finished) {
-    const results = computeResults({ questions: ordered, run: activeRun, sections, settings });
+    const results = computeResults({ questions: ordered, run: activeRun, settings });
 
     return (
       <section className="test-block test-reader">
@@ -566,6 +561,12 @@ export default function TestReader({ block }) {
           {branchNotice && (
             <p className="test-run__notice" role="status">
               Ответ изменён — следующие вопросы ветки начнутся заново.
+            </p>
+          )}
+
+          {activeRun.restarted && (
+            <p className="test-run__notice" role="status">
+              Схема теста изменилась — ветка начата заново, прошлые ответы сброшены.
             </p>
           )}
 

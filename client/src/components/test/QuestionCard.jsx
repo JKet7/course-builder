@@ -9,7 +9,7 @@ import { getQuestionType, getQuestionTypeLabel, QUESTION_LIMITS } from '../../ut
 import { toDraft, toPayload, validateDraft } from '../../utils/testDraft.js';
 import { sanitizeTargets, setOptionTarget } from '../../utils/testEditor.js';
 
-const emptyOption = (isCorrect = false) => ({ text: '', isCorrect, targetType: 'next', targetSectionId: null });
+const emptyOption = (isCorrect = false) => ({ text: '', isCorrect, branchAction: 'next', branchNextId: null });
 const emptyPair = () => ({ left: '', right: '' });
 
 /*
@@ -168,12 +168,14 @@ function PairRow({ pair, index, isDragging, onChange, onRemove, onDragStart, onD
  * Тип и группа меняются в правой панели, здесь — текст, варианты, пары,
  * стороны карточки и пояснение на розовом фоне. Изменения уходят
  * автосохранением (700 мс), только если черновик валиден.
+ * `blockQuestions` — вопросы этого блока: по ним проверяются переходы
+ * вариантов в режиме ветвления.
  */
 export default function QuestionCard({
   question,
   index,
   groups = [],
-  sections = [],
+  blockQuestions = [],
   settings = {},
   active = false,
   linked = false,
@@ -184,7 +186,6 @@ export default function QuestionCard({
   onSave,
   onDuplicate,
   onDelete,
-  onSectionChange,
   onDragStart,
   onDragEnd,
 }) {
@@ -254,7 +255,7 @@ export default function QuestionCard({
     }
 
     setError(null);
-    queue(toPayload({ ...next, options: sanitizeTargets(next.options, sections) }));
+    queue(toPayload({ ...next, options: sanitizeTargets(next.options, blockQuestions, question.id) }));
   };
 
   const changeType = (type) => {
@@ -355,7 +356,6 @@ export default function QuestionCard({
         </span>
 
         {question.group && <span className="question-card__group">{question.group.name}</span>}
-        {question.section && <span className="question-card__group">{question.section.title}</span>}
 
         <span className="question-card__spacer" />
 
@@ -527,11 +527,10 @@ export default function QuestionCard({
           question={question}
           draft={draft}
           groups={groups}
-          sections={sections}
+          blockQuestions={blockQuestions}
           settings={settings}
           onTypeChange={changeType}
           onGroupChange={(groupId) => apply({ groupId })}
-          onSectionChange={onSectionChange}
           onTargetChange={(optionIndex, value) =>
             apply({ options: setOptionTarget(draft.options, optionIndex, value) })
           }

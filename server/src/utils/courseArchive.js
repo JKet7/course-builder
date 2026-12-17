@@ -303,7 +303,16 @@ function checkSideImageRef(value, knownFiles) {
   return null;
 }
 
-function normalizeQuestionItem(item, label, groupCount, sectionCount, knownFiles, counters) {
+function normalizeQuestionItem(
+  item,
+  label,
+  groupCount,
+  sectionCount,
+  questionCount,
+  questionIndex,
+  knownFiles,
+  counters,
+) {
   if (!isPlainObject(item)) return fail(`${label}: ожидается объект`);
 
   const limitError = bump(counters, 'questions', ARCHIVE_LIMITS.questions, 'Вопросы');
@@ -352,21 +361,32 @@ function normalizeQuestionItem(item, label, groupCount, sectionCount, knownFiles
   const options = [];
 
   for (const [index, option] of normalized.options.entries()) {
-    const targetIndex = option.targetSectionIndex;
+    if (option.branchAction === 'finish') {
+      options.push({ text: option.text, isCorrect: option.isCorrect, branchAction: 'finish' });
+      continue;
+    }
 
-    if (option.targetType === 'section') {
-      if (!Number.isInteger(targetIndex) || targetIndex < 0 || targetIndex >= sectionCount) {
-        return fail(`${label}.options[${index}].targetSectionIndex: в блоке нет раздела с таким индексом`);
+    let targetIndex = null;
+
+    if (option.branchNextIndex !== undefined) {
+      const next = Number(option.branchNextIndex);
+
+      if (!Number.isInteger(next) || next < 0 || next >= questionCount) {
+        return fail(`${label}.options[${index}].branchNextIndex: в блоке нет вопроса с таким индексом`);
       }
 
-      options.push({ text: option.text, isCorrect: option.isCorrect, targetType: 'section', targetIndex });
-      continue;
+      if (next === questionIndex) {
+        return fail(`${label}.options[${index}].branchNextIndex: вариант не может вести на этот же вопрос`);
+      }
+
+      targetIndex = next;
     }
 
     options.push({
       text: option.text,
       isCorrect: option.isCorrect,
-      targetType: option.targetType === 'submit' ? 'submit' : 'next',
+      branchAction: 'next',
+      branchNextIndex: targetIndex,
     });
   }
 
@@ -553,6 +573,8 @@ function normalizeBlock(block, label, knownFiles, counters) {
         `${label}.questions[${index}]`,
         result.groups.length,
         result.sections.length,
+        list.length,
+        index,
         knownFiles,
         counters,
       );

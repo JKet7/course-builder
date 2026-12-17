@@ -1,6 +1,8 @@
 import { useState } from 'react';
 import Button from '../ui/Button.jsx';
 import Icon from '../ui/Icon.jsx';
+import TiptapEditor from '../editor/TiptapEditor.jsx';
+import useAutoSave, { SAVE_STATUS_LABELS } from '../content/useAutoSave.js';
 
 /** Тумблеры теста: перемешивание и ветвление. */
 const TOGGLES = [
@@ -17,27 +19,25 @@ const TOGGLES = [
   {
     key: 'branching',
     label: 'Режим ветвления',
-    hint: 'Дальнейший путь зависит от ответов: разделы, переходы и итоги',
+    hint: 'У каждого варианта ответа задаётся следующий вопрос. Доступны только вопросы с вариантами ответа',
   },
 ];
 
+/** В ветвлении порядок задаёт схема — перемешивание недоступно. */
+const SHUFFLE_LOCK_HINT = 'В ветвлении порядок задаёт схема';
+
 /**
- * Панель базовых настроек режима редактора: тумблеры теста, группы,
- * разделы ветвления и импорт/экспорт CSV.
+ * Панель базовых настроек режима редактора: тумблеры теста, группы
+ * (в линейном режиме), итоговый комментарий ветвления и импорт/экспорт CSV.
  */
 export default function TestSettingsPanel({
   settings = {},
   groups = [],
-  sections = [],
   counts = {},
-  sectionsEnabled = false,
   onSettings,
   onAddGroup,
   onRenameGroup,
   onDeleteGroup,
-  onAddSection,
-  onRenameSection,
-  onDeleteSection,
   onExport,
   onImport,
   canExport = false,
@@ -46,8 +46,10 @@ export default function TestSettingsPanel({
   const [newGroup, setNewGroup] = useState('');
   const [editingGroupId, setEditingGroupId] = useState(null);
   const [groupDraft, setGroupDraft] = useState('');
-  const [editingSectionId, setEditingSectionId] = useState(null);
-  const [sectionDraft, setSectionDraft] = useState('');
+
+  const branching = Boolean(settings.branching);
+  // Итоговый комментарий ветвления сохраняется тем же автосохранением.
+  const { status, queue } = useAutoSave((result) => onSettings({ result }));
 
   const handleAddGroup = (event) => {
     event.preventDefault();
@@ -67,17 +69,6 @@ export default function TestSettingsPanel({
     const name = groupDraft.trim();
     if (editingGroupId && name) onRenameGroup(editingGroupId, name);
     setEditingGroupId(null);
-  };
-
-  const startSectionEdit = (section) => {
-    setEditingSectionId(section.id);
-    setSectionDraft(section.title);
-  };
-
-  const commitSectionEdit = () => {
-    const title = sectionDraft.trim();
-    if (editingSectionId && title) onRenameSection(editingSectionId, title);
-    setEditingSectionId(null);
   };
 
   return (
@@ -114,159 +105,118 @@ export default function TestSettingsPanel({
             </div>
 
             <div className="switch-list">
-              {TOGGLES.map((item) => (
-                <label className="switch" key={item.key}>
-                  <input
-                    type="checkbox"
-                    className="switch__input"
-                    checked={Boolean(settings[item.key])}
-                    onChange={(event) => onSettings({ [item.key]: event.target.checked })}
-                  />
-                  <span className="switch__track" aria-hidden="true" />
-                  <span className="switch__text">
-                    <span className="switch__label">{item.label}</span>
-                    <span className="switch__hint">{item.hint}</span>
-                  </span>
-                </label>
-              ))}
-            </div>
-          </div>
+              {TOGGLES.map((item) => {
+                // Перемешивание ломает схему ветвления — тумблеры заблокированы.
+                const shuffleLocked = branching && item.key !== 'branching';
 
-          <div className="test-settings__block">
-            <div className="test-settings__block-head">
-              <h3 className="test-settings__subtitle">Группы</h3>
-              <span className="test-settings__count">{groups.length}</span>
-            </div>
-
-            <ul className="test-groups">
-              {groups.map((group) => (
-                <li className="test-group" key={group.id}>
-                  {editingGroupId === group.id ? (
+                return (
+                  <label className={shuffleLocked ? 'switch is-disabled' : 'switch'} key={item.key}>
                     <input
-                      className="input input--sm test-group__edit"
-                      value={groupDraft}
-                      autoFocus
-                      aria-label="Название группы"
-                      onChange={(event) => setGroupDraft(event.target.value)}
-                      onBlur={commitGroupEdit}
-                      onKeyDown={(event) => {
-                        if (event.key === 'Enter') {
-                          event.preventDefault();
-                          commitGroupEdit();
-                        }
-                        if (event.key === 'Escape') setEditingGroupId(null);
-                      }}
+                      type="checkbox"
+                      className="switch__input"
+                      checked={shuffleLocked ? false : Boolean(settings[item.key])}
+                      disabled={shuffleLocked}
+                      onChange={(event) => onSettings({ [item.key]: event.target.checked })}
                     />
-                  ) : (
-                    <>
-                      <Icon name="layers" size={14} />
-                      <span className="test-group__name">{group.name}</span>
-                      <span className="test-group__count">{counts[group.id] ?? 0}</span>
-                    </>
-                  )}
-
-                  {editingGroupId !== group.id && (
-                    <span className="test-group__actions">
-                      <button
-                        type="button"
-                        className="icon-btn"
-                        aria-label={`Переименовать группу «${group.name}»`}
-                        onClick={() => startGroupEdit(group)}
-                      >
-                        <Icon name="pencil" size={13} />
-                      </button>
-                      <button
-                        type="button"
-                        className="icon-btn icon-btn--danger"
-                        aria-label={`Удалить группу «${group.name}»`}
-                        onClick={() => onDeleteGroup(group)}
-                      >
-                        <Icon name="trash" size={13} />
-                      </button>
+                    <span className="switch__track" aria-hidden="true" />
+                    <span className="switch__text">
+                      <span className="switch__label">{item.label}</span>
+                      <span className="switch__hint">{shuffleLocked ? SHUFFLE_LOCK_HINT : item.hint}</span>
                     </span>
-                  )}
-                </li>
-              ))}
+                  </label>
+                );
+              })}
+            </div>
 
-              {groups.length === 0 && <li className="test-group test-group--empty">Групп пока нет</li>}
-            </ul>
-
-            <form className="test-groups__add" onSubmit={handleAddGroup}>
-              <input
-                className="input input--sm"
-                value={newGroup}
-                placeholder="Новая группа"
-                aria-label="Название новой группы"
-                onChange={(event) => setNewGroup(event.target.value)}
-              />
-              <Button type="submit" variant="ghost" size="sm" aria-label="Добавить группу">
-                <Icon name="plus" size={16} />
-              </Button>
-            </form>
+            {branching && (
+              <label className="content-field test-settings__result">
+                <span className="test-settings__result-head">
+                  <span className="content-field__label">Итог теста</span>
+                  <span className={`content-editor__status content-editor__status--${status}`} role="status">
+                    {SAVE_STATUS_LABELS[status]}
+                  </span>
+                </span>
+                <TiptapEditor
+                  value={settings.result ?? null}
+                  placeholder="Что увидит читатель, когда путь закончится…"
+                  onChange={(doc) => queue(doc)}
+                />
+              </label>
+            )}
           </div>
 
-          {sectionsEnabled && (
+          {!branching && (
             <div className="test-settings__block">
               <div className="test-settings__block-head">
-                <h3 className="test-settings__subtitle">Разделы ветвления</h3>
-                <span className="test-settings__count">{sections.length}</span>
+                <h3 className="test-settings__subtitle">Группы</h3>
+                <span className="test-settings__count">{groups.length}</span>
               </div>
 
-              <ul className="test-sections">
-                {sections.map((section) => (
-                  <li className="test-section-row" key={section.id}>
-                    {editingSectionId === section.id ? (
+              <ul className="test-groups">
+                {groups.map((group) => (
+                  <li className="test-group" key={group.id}>
+                    {editingGroupId === group.id ? (
                       <input
-                        className="input input--sm"
-                        value={sectionDraft}
+                        className="input input--sm test-group__edit"
+                        value={groupDraft}
                         autoFocus
-                        aria-label="Название раздела"
-                        onChange={(event) => setSectionDraft(event.target.value)}
-                        onBlur={commitSectionEdit}
+                        aria-label="Название группы"
+                        onChange={(event) => setGroupDraft(event.target.value)}
+                        onBlur={commitGroupEdit}
                         onKeyDown={(event) => {
                           if (event.key === 'Enter') {
                             event.preventDefault();
-                            commitSectionEdit();
+                            commitGroupEdit();
                           }
-                          if (event.key === 'Escape') setEditingSectionId(null);
+                          if (event.key === 'Escape') setEditingGroupId(null);
                         }}
                       />
                     ) : (
-                      <span className="test-section-row__name">{section.title}</span>
+                      <>
+                        <Icon name="layers" size={14} />
+                        <span className="test-group__name">{group.name}</span>
+                        <span className="test-group__count">{counts[group.id] ?? 0}</span>
+                      </>
                     )}
 
-                    <span className="test-section-row__actions">
-                      <button
-                        type="button"
-                        className="icon-btn"
-                        aria-label={`Переименовать раздел «${section.title}»`}
-                        onClick={() => startSectionEdit(section)}
-                      >
-                        <Icon name="pencil" size={13} />
-                      </button>
-                      <button
-                        type="button"
-                        className="icon-btn icon-btn--danger"
-                        aria-label={`Удалить раздел «${section.title}»`}
-                        onClick={() => onDeleteSection(section)}
-                      >
-                        <Icon name="trash" size={13} />
-                      </button>
-                    </span>
+                    {editingGroupId !== group.id && (
+                      <span className="test-group__actions">
+                        <button
+                          type="button"
+                          className="icon-btn"
+                          aria-label={`Переименовать группу «${group.name}»`}
+                          onClick={() => startGroupEdit(group)}
+                        >
+                          <Icon name="pencil" size={13} />
+                        </button>
+                        <button
+                          type="button"
+                          className="icon-btn icon-btn--danger"
+                          aria-label={`Удалить группу «${group.name}»`}
+                          onClick={() => onDeleteGroup(group)}
+                        >
+                          <Icon name="trash" size={13} />
+                        </button>
+                      </span>
+                    )}
                   </li>
                 ))}
 
-                {sections.length === 0 && (
-                  <li className="test-section-row test-section-row--empty">
-                    Раздел — точка ветвления: к нему ведут переходы вариантов ответа.
-                  </li>
-                )}
+                {groups.length === 0 && <li className="test-group test-group--empty">Групп пока нет</li>}
               </ul>
 
-              <Button variant="ghost" size="sm" onClick={() => onAddSection(null)}>
-                <Icon name="plus" size={14} />
-                Добавить раздел
-              </Button>
+              <form className="test-groups__add" onSubmit={handleAddGroup}>
+                <input
+                  className="input input--sm"
+                  value={newGroup}
+                  placeholder="Новая группа"
+                  aria-label="Название новой группы"
+                  onChange={(event) => setNewGroup(event.target.value)}
+                />
+                <Button type="submit" variant="ghost" size="sm" aria-label="Добавить группу">
+                  <Icon name="plus" size={16} />
+                </Button>
+              </form>
             </div>
           )}
         </div>

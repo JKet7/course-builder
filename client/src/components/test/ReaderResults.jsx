@@ -23,15 +23,13 @@ function scoreTone(percent) {
  * время, статистика по группам, раскрывающаяся детализация по каждому вопросу,
  * итоговый комментарий автора и переходы. В режиме ветвления оценки нет:
  * правильные ответы не показываются, проценты и группы не считаются, зато
- * первым блоком идёт итог пройденного пути — заголовок раздела и его описание.
+ * первым блоком идёт общий итог — комментарий из настроек теста.
  */
 export default function ReaderResults({ block, results, nextBlock, onRestart }) {
   const graded = results.graded !== false;
   const tone = graded ? scoreTone(results.percent) : 'neutral';
   const unanswered = Math.max(0, results.total - results.answered);
   const courseId = block.courseId ?? block.course?.id ?? null;
-  // Ветвление: итог — раздел, в котором закончился путь, и его описание.
-  const resultTitle = graded ? null : results.resultTitle;
 
   const resultBlock = results.result ? (
     <section className="test-results__comment">
@@ -53,7 +51,7 @@ export default function ReaderResults({ block, results, nextBlock, onRestart }) 
 
         <div className="test-results__hero-body">
           <span className="test-results__eyebrow">{graded ? 'Тест завершён' : 'Ваш результат'}</span>
-          <h2 className="test-results__title">{resultTitle ?? block.title}</h2>
+          <h2 className="test-results__title">{block.title}</h2>
           <p className="test-results__hint">
             {graded
               ? `Верно ${results.correct} из ${results.answered} отвеченных · время ${formatDuration(results.elapsed)}`
@@ -87,7 +85,7 @@ export default function ReaderResults({ block, results, nextBlock, onRestart }) 
         </div>
       </section>
 
-      {/* В ветвлении итог пути показывается сразу под шапкой — это главное на экране. */}
+      {/* В ветвлении итоговый комментарий показывается сразу под шапкой — это главное на экране. */}
       {!graded && resultBlock}
 
       {graded && results.groups.length > 0 && (

@@ -37,8 +37,13 @@ async function resolveGroup(res, blockId, groupId) {
   return { ok: true, groupId: group.id };
 }
 
-/** Раздел вопроса должен существовать и принадлежать тому же блоку. */
+/**
+ * Раздел вопроса должен существовать и принадлежать тому же блоку.
+ * В режиме ветвления разделов нет — привязка всегда снимается.
+ */
 async function resolveSection(res, blockId, sectionId) {
+  if (await isBranching(blockId)) return { ok: true, sectionId: null };
+
   if (sectionId === undefined || sectionId === null || sectionId === '') {
     return { ok: true, sectionId: null };
   }
@@ -61,12 +66,27 @@ async function resolveSection(res, blockId, sectionId) {
   return { ok: true, sectionId: section.id };
 }
 
-/** Цели перехода вариантов: «в раздел» — только раздел этого блока. */
-async function validateTargets(res, blockId, options) {
+/** Типы вопросов, совместимые с режимом ветвления: только с вариантами ответа. */
+const BRANCH_TYPES = ['single', 'multiple'];
+
+/** Включён ли в блоке режим ветвления. */
+async function isBranching(blockId) {
+  const settings = await prisma.testSettings.findUnique({
+    where: { blockId },
+    select: { branching: true },
+  });
+  return Boolean(settings?.branching);
+}
+
+/** Переходы вариантов: цель — вопрос этого же блока (кроме самого вопроса). */
+async function validateTargets(res, blockId, options, selfId = null) {
   if (options.length === 0) return { ok: true, options };
 
-  const sections = await prisma.testSection.findMany({ where: { blockId }, select: { id: true } });
-  const result = resolveOptionTargets(options, new Set(sections.map((section) => section.id)));
+  const questions = await prisma.testQuestion.findMany({ where: { blockId }, select: { id: true } });
+  const result = resolveOptionTargets(options, {
+    knownIds: new Set(questions.map((question) => question.id)),
+    selfId,
+  });
 
   if (!result.ok) {
     validationError(res, result.message);
@@ -81,8 +101,8 @@ const optionsCreate = (options) =>
     text: option.text,
     isCorrect: option.isCorrect,
     order: index,
-    targetType: option.targetType ?? 'next',
-    targetSectionId: option.targetType === 'section' ? option.targetSectionId ?? null : null,
+    branchAction: option.branchAction === 'finish' ? 'finish' : 'next',
+    branchNextId: option.branchAction === 'finish' ? null : option.branchNextId ?? null,
   }));
 
 const pairsCreate = (pairs) =>
@@ -122,6 +142,13 @@ export async function createQuestion(req, res) {
 
   const normalized = normalizeQuestion(req.body.type, req.body);
   if (!normalized.ok) return validationError(res, normalized.message);
+
+  if (!BRANCH_TYPES.includes(normalized.type) && (await isBranching(block.id))) {
+    return validationError(
+      res,
+      'В режиме ветвления доступны только вопросы «Один ответ» и «Несколько ответов»',
+    );
+  }
 
   const group = await resolveGroup(res, block.id, req.body.groupId);
   if (!group.ok) return undefined;
@@ -164,8 +191,9 @@ export async function updateQuestion(req, res) {
   if (!existing) return notFound(res);
 
   const body = req.body;
+  const nextType = body.type ?? existing.type;
 
-  const normalized = normalizeQuestion(body.type ?? existing.type, {
+  const normalized = normalizeQuestion(nextType, {
     data: body.data !== undefined ? body.data : existing.data,
     options: body.options !== undefined ? body.options : existing.options,
     pairs: body.pairs !== undefined ? body.pairs : existing.pairs,
@@ -173,6 +201,13 @@ export async function updateQuestion(req, res) {
   });
 
   if (!normalized.ok) return validationError(res, normalized.message);
+
+  if (!BRANCH_TYPES.includes(normalized.type) && (await isBranching(existing.blockId))) {
+    return validationError(
+      res,
+      'В режиме ветвления доступны только вопросы «Один ответ» и «Несколько ответов»',
+    );
+  }
 
   let groupId = existing.groupId ?? null;
   if (body.groupId !== undefined) {
@@ -186,9 +221,12 @@ export async function updateQuestion(req, res) {
     const section = await resolveSection(res, existing.blockId, body.sectionId);
     if (!section.ok) return undefined;
     sectionId = section.sectionId;
+  } else if (sectionId && (await isBranching(existing.blockId))) {
+    // В ветвлении разделов нет — старая привязка снимается.
+    sectionId = null;
   }
 
-  const targets = await validateTargets(res, existing.blockId, normalized.options);
+  const targets = await validateTargets(res, existing.blockId, normalized.options, existing.id);
   if (!targets.ok) return undefined;
 
   const prepared = { ...normalized, options: targets.options };
@@ -216,7 +254,14 @@ export async function updateQuestion(req, res) {
 /** DELETE /api/questions/:id — варианты и пары удаляются каскадом */
 export async function deleteQuestion(req, res) {
   try {
-    await prisma.testQuestion.delete({ where: { id: req.params.id } });
+    await prisma.$transaction(async (tx) => {
+      // Переходы на удалённый вопрос становятся «следующий по порядку».
+      await tx.testOption.updateMany({
+        where: { branchNextId: req.params.id },
+        data: { branchNextId: null, branchAction: 'next' },
+      });
+      await tx.testQuestion.delete({ where: { id: req.params.id } });
+    });
   } catch (error) {
     if (error.code === 'P2025') return notFound(res);
     throw error;
@@ -258,8 +303,8 @@ export async function duplicateQuestion(req, res) {
                   text: option.text,
                   isCorrect: option.isCorrect,
                   order: index,
-                  targetType: option.targetType,
-                  targetSectionId: option.targetSectionId,
+                  branchAction: option.branchAction,
+                  branchNextId: option.branchNextId,
                 })),
               }
             : undefined,
