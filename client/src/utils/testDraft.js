@@ -94,8 +94,12 @@ export function toPayload(draft) {
   };
 }
 
-/** Проверка перед автосохранением: не отправляем заведомо неполный вопрос. */
-export function validateDraft(draft) {
+/**
+ * Проверка перед автосохранением: не отправляем заведомо неполный вопрос.
+ * В режиме ветвления верных вариантов нет — варианты только выбирают переход,
+ * поэтому требование «ровно один верный» / «хотя бы один верный» не действует.
+ */
+export function validateDraft(draft, { branching = false } = {}) {
   if (draft.type === 'card') {
     const hasText = Boolean(draft.front.trim() || draft.back.trim());
     const hasImage = Boolean(String(draft.frontImage ?? '').trim() || String(draft.backImage ?? '').trim());
@@ -129,6 +133,9 @@ export function validateDraft(draft) {
   if (options.length < 2) {
     return { ok: false, message: 'Нужно минимум два варианта ответа' };
   }
+
+  // Ветвление: правильных вариантов нет — их наличие не требуется.
+  if (branching) return { ok: true };
 
   const correct = options.filter((option) => option.isCorrect).length;
 

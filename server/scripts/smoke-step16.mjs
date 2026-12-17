@@ -7,7 +7,8 @@
  * (на себя — нельзя, на удалённый — сбрасывается), у варианта хранится итог
  * пути (finishComment — Tiptap JSON, отдаётся в GET, копируется при дублировании
  * и едет через архив), архив ветвящегося теста не хранит разделы и не создаёт
- * их при импорте, линейный режим не изменился.
+ * их при импорте, в ветвлении нет правильных вариантов (вопрос без верного
+ * сохраняется, параметр времени не пишется), линейный режим не изменился.
  */
 import 'dotenv/config';
 import fs from 'node:fs';
@@ -229,6 +230,19 @@ check(
   branchOn.body?.settings,
 );
 
+// Таймера в ветвлении нет: параметр времени не сохраняется (и не применяется).
+const withTime = await putSettings({ blockId: block.id, branching: true, timeLimit: 600 });
+const timeSaved = await getSettings(block.id);
+const timeKeys = (settings) => Object.keys(settings ?? {}).filter((key) => /time|timer/i.test(key));
+check(
+  'ветвление: параметр времени не сохраняется',
+  withTime.status === 200 &&
+    timeSaved.status === 200 &&
+    timeKeys(withTime.body?.settings).length === 0 &&
+    timeKeys(timeSaved.body?.settings).length === 0,
+  timeSaved.body?.settings,
+);
+
 const afterBranch = await listQuestions(block.id);
 const clearedIds = (afterBranch.body?.questions ?? []).map((question) => question.sectionId);
 check(
@@ -250,6 +264,43 @@ check(
   q4.status === 201 && q4.body?.question?.sectionId === null,
   q4.body?.question?.sectionId,
 );
+
+// ===== ветвление: правильных вариантов нет =====
+const noCorrectOptions = [
+  { text: 'Первый', isCorrect: false },
+  { text: 'Второй', isCorrect: false },
+];
+const branchNoCorrect = await createQuestion(block.id, {
+  type: 'single',
+  data: { text: 'Вопрос без верного' },
+  options: noCorrectOptions,
+});
+check(
+  'ветвление: вопрос «Один ответ» без верного варианта -> 201',
+  branchNoCorrect.status === 201 &&
+    branchNoCorrect.body?.question?.options?.length === 2 &&
+    branchNoCorrect.body.question.options.every((option) => option.isCorrect === false),
+  branchNoCorrect.body,
+);
+
+const branchMultipleNoCorrect = await createQuestion(block.id, {
+  type: 'multiple',
+  data: { text: 'Несколько ответов без верного' },
+  options: noCorrectOptions,
+});
+check(
+  'ветвление: вопрос «Несколько ответов» без верного варианта -> 201',
+  branchMultipleNoCorrect.status === 201 &&
+    branchMultipleNoCorrect.body?.question?.options?.every((option) => option.isCorrect === false),
+  branchMultipleNoCorrect.body,
+);
+
+if (branchNoCorrect.body?.question?.id) {
+  await req(`/api/questions/${branchNoCorrect.body.question.id}`, { method: 'DELETE', token });
+}
+if (branchMultipleNoCorrect.body?.question?.id) {
+  await req(`/api/questions/${branchMultipleNoCorrect.body.question.id}`, { method: 'DELETE', token });
+}
 
 const q1Id = q1.body?.question?.id;
 const q2Id = q2.body?.question?.id;
@@ -290,6 +341,19 @@ check(
   selfLink.status === 400 &&
     /не может вести на этот же вопрос/.test(selfLink.body?.errors?.question ?? ''),
   selfLink.body,
+);
+
+// Ветвление: у существующего вопроса isCorrect не важен — сохраняем как есть.
+const noCorrectUpdate = await updateQ1([
+  { text: 'Первый', isCorrect: false, branchAction: 'next', branchNextId: q2Id },
+  { text: 'Второй', isCorrect: false, branchAction: 'finish' },
+]);
+check(
+  'ветвление: сохранение вопроса без верного варианта -> 200',
+  noCorrectUpdate.status === 200 &&
+    noCorrectUpdate.body?.question?.options?.length === 2 &&
+    noCorrectUpdate.body.question.options.every((option) => option.isCorrect === false),
+  noCorrectUpdate.body,
 );
 
 const matchInBranch = await createQuestion(block.id, MATCH_BODY);
@@ -438,12 +502,18 @@ check(
   brokenImport.body,
 );
 
-// Подменяем архив: разделы и перемешивание в нём есть, но тест ветвящийся.
+// Подменяем архив: разделы и перемешивание в нём есть, но тест ветвящийся;
+// верных вариантов в ветвлении тоже нет — импорт должен пройти.
 const tampered = repack(exported.buffer, (draft) => {
   const draftTest = manifestTest(draft);
   draftTest.sections = [{ title: 'Раздел из архива', result: textDoc('Итог раздела') }];
   draftTest.questions[0].sectionIndex = 0;
   draftTest.settings.shuffleQuestions = true;
+  draftTest.questions.forEach((question) => {
+    (question.options ?? []).forEach((option) => {
+      option.isCorrect = false;
+    });
+  });
 });
 
 const imported = await sendArchive(tampered, { token });
@@ -491,6 +561,12 @@ check(
     importedList[0]?.options?.[0]?.finishComment === null,
   importedList[0]?.options,
 );
+check(
+  'импорт: вопрос ветвления без верных вариантов принят',
+  importedList.length === 2 &&
+    importedList.every((question) => question.options.every((option) => option.isCorrect === false)),
+  importedList.map((question) => question.options),
+);
 
 // ===== линейный тест: разделы в архиве и при импорте =====
 const linearCourse = await createCourse(`${TEST_PREFIX} линейный`);
@@ -517,6 +593,18 @@ check(
     linearSettings.body?.settings?.shuffleOptions === true &&
     linearSettings.body?.settings?.branching === false,
   { sectionId: linearQuestion.body?.question?.sectionId, settings: linearSettings.body?.settings },
+);
+
+// Линейный тест: правильный ответ обязателен, как и раньше.
+const linearNoCorrect = await createQuestion(linearBlock.id, {
+  type: 'single',
+  data: { text: 'Линейный вопрос без верного' },
+  options: noCorrectOptions,
+});
+check(
+  'линейный режим: вопрос «Один ответ» без верного варианта -> 400',
+  linearNoCorrect.status === 400 && /ровно один/.test(linearNoCorrect.body?.errors?.question ?? ''),
+  linearNoCorrect.body,
 );
 
 const linearExport = await download(`/api/courses/${linearCourse.id}/export`, token);
@@ -556,6 +644,20 @@ check(
     sections: linearImportedSections.body?.sections,
     settings: linearImportedSettings.body?.settings,
   },
+);
+
+// Линейный архив без верных вариантов: правило «ровно один верный» осталось.
+const linearTampered = repack(linearExport.buffer, (draft) => {
+  const draftTest = manifestTest(draft);
+  (draftTest.questions[0].options ?? []).forEach((option) => {
+    option.isCorrect = false;
+  });
+});
+const linearBrokenImport = await sendArchive(linearTampered, { token });
+check(
+  'импорт: линейный вопрос без верного варианта -> 400',
+  linearBrokenImport.status === 400 && /Один ответ/.test(linearBrokenImport.body?.message ?? ''),
+  linearBrokenImport.body,
 );
 
 // ===== выключение ветвления возвращает разделы =====

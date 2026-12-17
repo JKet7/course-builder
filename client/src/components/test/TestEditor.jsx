@@ -416,11 +416,6 @@ export default function TestEditor({ block }) {
             </span>
           )}
         </div>
-
-        <span className="test-editor__hint">
-          <Icon name="grip" size={14} />
-          Карточки можно перетаскивать
-        </span>
       </div>
 
       {actionError && (

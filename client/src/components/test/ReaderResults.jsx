@@ -22,7 +22,7 @@ function scoreTone(percent) {
  * Итоги попытки: процент (в тесте с оценкой) или число отвеченных вопросов,
  * время, статистика по группам, раскрывающаяся детализация по каждому вопросу,
  * итоговый комментарий автора и переходы. В режиме ветвления оценки нет:
- * правильные ответы не показываются, проценты и группы не считаются, зато
+ * правильные ответы не показываются, проценты, группы и время не считаются, зато
  * первым блоком идёт итог — текст варианта, которым закончился путь
  * (`resultSource: 'option'`) или общий итог из настроек теста. Если итога нет
  * совсем — остаётся «Тест завершён» и разбор пройденных вопросов.
@@ -60,7 +60,7 @@ export default function ReaderResults({ block, results, nextBlock, onRestart }) 
           <p className="test-results__hint">
             {graded
               ? `Верно ${results.correct} из ${results.answered} отвеченных · время ${formatDuration(results.elapsed)}`
-              : `Отвечено ${results.answered} из ${results.total} · время ${formatDuration(results.elapsed)}`}
+              : `Отвечено ${results.answered} из ${results.total}`}
           </p>
 
           <div className="test-results__facts">

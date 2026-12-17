@@ -70,8 +70,13 @@ export const QUESTION_SELECT = {
 
 const trimText = (value) => String(value ?? '').trim();
 
-/** Варианты ответа: от 2 до 12 непустых, у single ровно один верный. */
-export function normalizeOptions(raw, type) {
+/**
+ * Варианты ответа: от 2 до 12 непустых, у single ровно один верный.
+ * В режиме ветвления (`branching: true`) верных вариантов нет — варианты только
+ * выбирают переход, поэтому «ровно один верный» / «хотя бы один верный» не
+ * проверяется, а `isCorrect` сохраняется как пришёл.
+ */
+export function normalizeOptions(raw, type, { branching = false } = {}) {
   const list = Array.isArray(raw) ? raw.slice(0, QUESTION_LIMITS.options) : [];
   const options = [];
 
@@ -107,6 +112,9 @@ export function normalizeOptions(raw, type) {
   if (options.length < 2) {
     return { ok: false, message: 'Нужно минимум два непустых варианта ответа' };
   }
+
+  // Ветвление: правильных вариантов нет — их наличие не требуется.
+  if (branching) return { ok: true, options };
 
   const correct = options.filter((option) => option.isCorrect).length;
 
@@ -148,9 +156,10 @@ export function normalizePairs(raw) {
 /**
  * Проверка и нормализация вопроса.
  * payload: { data: { text } | { front, back }, options?, pairs?, explanation? }
+ * `branching` — вопрос сохраняется в ветвящемся тесте (правильных вариантов нет).
  * Возвращает { ok: true, type, data, options, pairs, explanation } | { ok: false, message }.
  */
-export function normalizeQuestion(type, payload = {}) {
+export function normalizeQuestion(type, payload = {}, { branching = false } = {}) {
   if (!QUESTION_TYPES.includes(type)) {
     return { ok: false, message: `Тип вопроса: допустимые значения — ${QUESTION_TYPES.join(', ')}` };
   }
@@ -194,7 +203,7 @@ export function normalizeQuestion(type, payload = {}) {
     return { ok: true, type, data: { text }, options: [], pairs: pairs.pairs, explanation };
   }
 
-  const options = normalizeOptions(payload.options, type);
+  const options = normalizeOptions(payload.options, type, { branching });
   if (!options.ok) return options;
 
   return { ok: true, type, data: { text }, options: options.options, pairs: [], explanation };

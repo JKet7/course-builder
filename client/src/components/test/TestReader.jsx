@@ -30,6 +30,7 @@ import {
   resumeRun,
   runProgress,
   toggleFlag as toggleRunFlag,
+  usesTimer,
   writeRun,
 } from '../../utils/testRun.js';
 import { useOptionalSearchParams } from '../../utils/router.js';
@@ -49,7 +50,8 @@ import { writeEditorState } from '../../utils/testEditorMemory.js';
  * а следующий зависит от выбранного варианта. Ответ фиксирует «Дальше» — до
  * выбора кнопка неактивна. «Назад» возвращает по пройденному пути (`run.path`);
  * смена ответа на предыдущем вопросе пересобирает ветку и предупреждает об этом.
- * Шапка показывает только номер текущего вопроса: длина пути заранее неизвестна.
+ * Шапка показывает только номер текущего вопроса: длина пути заранее неизвестна,
+ * а таймера в ветвлении нет вовсе — ни в шапке, ни в попытке (`usesTimer`).
  *
  * Попытка (порядок вопросов и вариантов, ответы, черновики, метки, путь, таймер)
  * хранится в localStorage и переживает перезагрузку. Каждый вход в читателя
@@ -126,7 +128,9 @@ export default function TestReader({ block }) {
   }, [courseId, blocksCourseId, fetchBlocks]);
 
   // Таймер идёт, только пока тест не завершён и не поставлен на паузу.
-  const isRunning = Boolean(activeRun && activeRun.running && !activeRun.finished);
+  // В ветвлении таймера нет: отсчёт не запускается, паузы и «Пауза/Продолжить» тоже.
+  const timed = usesTimer(settings);
+  const isRunning = timed && Boolean(activeRun && activeRun.running && !activeRun.finished);
 
   useEffect(() => {
     if (!isRunning) return undefined;
@@ -165,8 +169,8 @@ export default function TestReader({ block }) {
   useEffect(() => {
     if (!activeRun || resumed.current) return;
     resumed.current = true;
-    if (!activeRun.finished && !activeRun.running) setRun((previous) => resumeRun(previous));
-  }, [activeRun]);
+    if (timed && !activeRun.finished && !activeRun.running) setRun((previous) => resumeRun(previous));
+  }, [activeRun, timed]);
 
   // Текущий вопрос запоминаем для редактора: переключение откроет эту карточку.
   useEffect(() => {
@@ -486,16 +490,19 @@ export default function TestReader({ block }) {
   return (
     <section className="test-block test-reader">
       <header className="test-run__head">
-        <div className="test-run__heading">
-          <span className={`test-run__timer${isRunning ? '' : ' is-paused'}`}>
-            <span>Время</span>
-            <strong>{formatDuration(elapsed)}</strong>
-          </span>
+        {/* В ветвлении таймера нет: в шапке только номер вопроса. */}
+        {timed && (
+          <div className="test-run__heading">
+            <span className={`test-run__timer${isRunning ? '' : ' is-paused'}`}>
+              <span>Время</span>
+              <strong>{formatDuration(elapsed)}</strong>
+            </span>
 
-          <Button variant="ghost" size="sm" onClick={togglePause}>
-            {isRunning ? 'Пауза' : 'Продолжить'}
-          </Button>
-        </div>
+            <Button variant="ghost" size="sm" onClick={togglePause}>
+              {isRunning ? 'Пауза' : 'Продолжить'}
+            </Button>
+          </div>
+        )}
 
         {branching ? (
           <p className="test-run__step">
@@ -528,7 +535,7 @@ export default function TestReader({ block }) {
         )}
       </header>
 
-      {!isRunning && (
+      {timed && !isRunning && (
         <div className="test-run__paused" role="status">
           <div>
             <strong>Тест на паузе</strong>

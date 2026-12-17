@@ -2014,6 +2014,12 @@ try {
     ],
   });
   check('draft: single без верного невалиден', validateDraft(draftWithoutCorrect).ok === false);
+  check(
+    'draft: в ветвлении вопрос без верного варианта валиден',
+    validateDraft(draftWithoutCorrect, { branching: true }).ok === true &&
+      validateDraft({ ...draftWithoutCorrect, type: 'multiple' }, { branching: true }).ok === true &&
+      validateDraft({ ...draftWithoutCorrect, type: 'multiple' }, { branching: false }).ok === false,
+  );
 
   const draftValid = toDraft({
     type: 'multiple',
@@ -2184,6 +2190,10 @@ try {
       /data-question-id="[^"]+"[^>]*draggable="true"/.test(testEdit),
   );
   check(
+    'test (edit): плашки «Карточки можно перетаскивать» нет',
+    !testEdit.includes('Карточки можно перетаскивать') && !testEdit.includes('test-editor__hint'),
+  );
+  check(
     'test (edit): настройки вопроса открывает шестерёнка',
     (testEdit.match(/data-settings-toggle/g) ?? []).length === 4 &&
       testEdit.includes('aria-expanded="true"') &&
@@ -2228,7 +2238,15 @@ try {
       !testEdit.includes('Добавить раздел') &&
       testEdit.includes('Ветвление'),
   );
-  check('test (edit): варианты с отметкой верного', testEdit.includes('type="radio"') && testEdit.includes('Средства защиты'));
+  check(
+    'test (edit): в ветвлении отметок верного нет, заголовок без «(один верный)»',
+    testEdit.includes('Варианты ответа') &&
+      !testEdit.includes('option-row__mark') &&
+      !testEdit.includes('type="radio"') &&
+      !testEdit.includes('Вариант 1 верный') &&
+      !testEdit.includes('(один верный)') &&
+      !testEdit.includes('(несколько верных)'),
+  );
   check('test (edit): лимит вариантов и счётчик', testEdit.includes('Добавить вариант') && testEdit.includes('из 12'));
   check(
     'test (edit): пары сопоставления с перетаскиванием',
@@ -2272,6 +2290,16 @@ try {
       !linearEdit.includes('Переход для варианта') &&
       !linearEdit.includes('option-row__finish') &&
       !linearEdit.includes('Итог, который увидит читатель'),
+  );
+  check(
+    'test (edit): в линейном тесте отметка верного и заголовок «(один верный)»',
+    linearEdit.includes('option-row__mark') &&
+      linearEdit.includes('type="radio"') &&
+      linearEdit.includes('Вариант 1 верный') &&
+      linearEdit.includes('Средства защиты') &&
+      linearEdit.includes('(один верный)') &&
+      linearEdit.includes('(несколько верных)') &&
+      !linearEdit.includes('Карточки можно перетаскивать'),
   );
 
   seed(useUiStore, { uiMode: 'view' });
@@ -2355,6 +2383,18 @@ try {
       !branchView.includes('Вопрос 1 из') &&
       !branchView.includes('role="progressbar"') &&
       !branchView.includes('test-question__submit'),
+  );
+  check(
+    'test (view): при ветвлении таймера и паузы нет, в линейном — есть',
+    !branchView.includes('test-run__timer') &&
+      !branchView.includes('test-run__heading') &&
+      !branchView.includes('>Пауза<') &&
+      !branchView.includes('test-run__paused') &&
+      !branchView.includes('Время') &&
+      branchView.includes('test-run__head') &&
+      testView.includes('test-run__timer') &&
+      testView.includes('Время') &&
+      testView.includes('>Пауза<'),
   );
   check(
     'test (view): при ветвлении «Дальше» ждёт ответа, флажка нет',
@@ -2781,6 +2821,13 @@ try {
       !branchResultsHtml.includes('%'),
   );
   check(
+    'test (results): при ветвлении время не показывается',
+    branchResults.elapsed === 0 &&
+      !branchResultsHtml.includes('время') &&
+      !branchResultsHtml.includes('01:15') &&
+      resultsHtml.includes('время 01:15'),
+  );
+  check(
     'test (results): при ветвлении комментарий пути сохраняется',
     branchResultsHtml.includes('test-results__comment') && branchResultsHtml.includes('Итог пути'),
   );
@@ -2999,6 +3046,46 @@ try {
       testRunUtils.isResolved({ verdict: 'answered' }) &&
       testRunUtils.runProgress({ sequence: ['q-1', 'q-2'], answers: { 'q-1': { verdict: 'answered' } } }).percent === 50 &&
       testRunUtils.matchProgress(sampleQuestions[2], { 'p-1': 'p-2' }).matched === 1,
+  );
+
+  // Таймер: в линейном тесте он идёт и пишется в попытку, в ветвлении его нет
+  // вовсе — ни отсчёта, ни полей времени в localStorage.
+  const timedRun = testRunUtils.createRun('block-test', sampleQuestions, {});
+  const untimedRun = testRunUtils.createRun('block-test', sampleQuestions, { branching: true });
+  const timedToBranch = testRunUtils.reconcileRun(timedRun, sampleQuestions, { branching: true });
+  const branchToTimed = testRunUtils.reconcileRun(untimedRun, sampleQuestions, { branching: false });
+  const finishedUntimed = testRunUtils.finishRun(untimedRun);
+
+  check(
+    'test (utils): в ветвлении таймер не пишется в попытку',
+    !testRunUtils.usesTimer({ branching: true }) &&
+      testRunUtils.usesTimer({ branching: false }) &&
+      typeof timedRun.startedAt === 'number' &&
+      timedRun.running === true &&
+      timedRun.elapsed === 0 &&
+      untimedRun.startedAt === undefined &&
+      untimedRun.elapsed === undefined &&
+      untimedRun.running === undefined &&
+      untimedRun.runningSince === undefined &&
+      testRunUtils.elapsedSeconds(untimedRun) === 0 &&
+      !('elapsed' in JSON.parse(JSON.stringify(untimedRun))),
+  );
+  check(
+    'test (utils): ветвление снимает таймер линейной попытки, линейный режим запускает его заново',
+    timedToBranch.startedAt === undefined &&
+      timedToBranch.elapsed === undefined &&
+      timedToBranch.running === undefined &&
+      timedToBranch.runningSince === undefined &&
+      testRunUtils.elapsedSeconds(timedToBranch) === 0 &&
+      testRunUtils.withoutTimer(timedRun).startedAt === undefined &&
+      typeof branchToTimed.startedAt === 'number' &&
+      branchToTimed.elapsed === 0 &&
+      branchToTimed.running === true &&
+      testRunUtils.pauseRun(untimedRun) === untimedRun &&
+      testRunUtils.resumeRun(untimedRun) === untimedRun &&
+      finishedUntimed.finished === true &&
+      finishedUntimed.running === undefined &&
+      finishedUntimed.finishedAt > 0,
   );
   check(
     'test (utils): «Готово» активно после выбора и проверяет ответ',
@@ -3268,6 +3355,7 @@ try {
       globalsCss.includes('.option-row__badge {') &&
       globalsCss.includes('.option-row__finish {') &&
       globalsCss.includes('.option-hint {') &&
+      !globalsCss.includes('.test-editor__hint') &&
       !globalsCss.includes('.branch-row__badge') &&
       !globalsCss.includes('.branch-list {') &&
       !globalsCss.includes('.test-section-card') &&

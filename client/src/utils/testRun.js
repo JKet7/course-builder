@@ -4,7 +4,8 @@
  *
  * Состояние попытки хранится в localStorage (`course-builder:test:<blockId>`):
  * прогресс, таймер и отметки «Вернуться позже» (`run.flags`) переживают
- * перезагрузку страницы, как чек-листы теории. Путь ветвления (`run.path`)
+ * перезагрузку страницы, как чек-листы теории. В ветвлении таймера нет — поля
+ * времени в попытку не пишутся (см. `usesTimer`). Путь ветвления (`run.path`)
  * хранит вопросы в порядке прохождения: навигации в этом режиме нет, поэтому
  * «Назад» ведёт только по пройденному пути.
  *
@@ -39,6 +40,47 @@ export const ANSWERED_VERDICT = 'answered';
  */
 export function isGraded(settings) {
   return !settings?.branching;
+}
+
+/**
+ * Идёт ли в тесте отсчёт времени. В режиме ветвления таймера нет: длина пути
+ * зависит от ответов, читатель ничем не ограничен по времени, а поля времени
+ * не пишутся ни в шапку, ни в попытку (`localStorage`).
+ */
+export function usesTimer(settings) {
+  return !settings?.branching;
+}
+
+/** Поля таймера в попытке: в ветвлении их не должно быть вовсе. */
+const TIMER_FIELDS = ['startedAt', 'elapsed', 'running', 'runningSince'];
+
+/** Попытка без таймера (ветвление): поля времени удаляются. */
+export function withoutTimer(run) {
+  if (!run) return run;
+
+  const next = { ...run };
+  for (const field of TIMER_FIELDS) delete next[field];
+  return next;
+}
+
+/**
+ * Таймер попытки по настройкам теста: в ветвлении поля времени убираются
+ * (попытка, начатая в линейном тесте, отсчёт не продолжает), а при возврате
+ * в линейный режим отсчёт начинается заново — времени в такой попытке нет.
+ */
+function applyTimer(run, settings) {
+  if (!run) return run;
+  if (!usesTimer(settings)) return withoutTimer(run);
+  if (typeof run.startedAt === 'number') return run;
+
+  const now = Date.now();
+  return {
+    ...run,
+    startedAt: now,
+    elapsed: 0,
+    running: !run.finished,
+    runningSince: run.finished ? null : now,
+  };
 }
 
 /** Секунды → «ММ:СС» (для длинных тестов — «ЧЧ:ММ:СС»). */
@@ -422,7 +464,7 @@ export function correctLabel(question) {
 /**
  * Итоги попытки: процент (когда тест с оценкой), время, статистика по группам
  * и детализация. В режиме ветвления оценки нет — считаются только вопросы
- * пройденного пути, а правильные ответы не показываются.
+ * пройденного пути, правильные ответы не показываются, а времени нет (`elapsed: 0`).
  * Процент считается по отвеченным вопросам: при ветвлении путь у всех разный.
  *
  * Итог ветвления зависит от последнего ответа: приоритет — итог варианта
@@ -502,7 +544,8 @@ export function computeResults({ questions, run, settings }) {
     correct: graded ? correct : null,
     wrong: graded ? answered - correct : null,
     percent: graded && answered > 0 ? Math.round((correct / answered) * 100) : null,
-    elapsed: elapsedSeconds(run),
+    // В ветвлении таймера нет — и время в итогах не показывается.
+    elapsed: graded ? elapsedSeconds(run) : 0,
     groups: list,
     details,
     result: comment,
@@ -614,17 +657,22 @@ export function reconcileRun(run, questions, settings = DEFAULT_SETTINGS) {
   // и помечаем попытку (`restarted`): читатель увидит, что ответы сброшены.
   const started = Object.keys(answers).length > 0 || path.length > 1;
   if (settings.branching && started && !branchPathValid(next, questions, settings)) {
-    return {
-      ...next,
-      path: sequence.length > 0 ? [sequence[0]] : [],
-      currentId: sequence[0] ?? null,
-      answers: {},
-      picks: {},
-      restarted: true,
-    };
+    return applyTimer(
+      {
+        ...next,
+        path: sequence.length > 0 ? [sequence[0]] : [],
+        currentId: sequence[0] ?? null,
+        answers: {},
+        picks: {},
+        restarted: true,
+      },
+      settings,
+    );
   }
 
-  return next;
+  // Таймер по настройкам: в ветвлении поля времени снимаются (попытка из
+  // линейного теста отсчёт не продолжает), в линейном — начинается заново.
+  return applyTimer(next, settings);
 }
 
 /** Новая попытка: порядок вопросов и вариантов фиксируется сразу. */
@@ -647,7 +695,7 @@ export function createRun(blockId, questions, settings = DEFAULT_SETTINGS, rando
     pairOrder[question.id] = shuffle((question.pairs ?? []).map((pair) => pair.id), random);
   }
 
-  return {
+  const run = {
     version: TEST_RUN_VERSION,
     blockId,
     sequence,
@@ -660,24 +708,28 @@ export function createRun(blockId, questions, settings = DEFAULT_SETTINGS, rando
     picks: {},
     flags: {},
     links: {},
-    startedAt: Date.now(),
-    elapsed: 0,
-    running: true,
-    runningSince: Date.now(),
     finished: false,
     finishedAt: null,
   };
+
+  // В ветвлении таймера нет: поля времени в попытку не пишутся.
+  if (!usesTimer(settings)) return run;
+
+  return { ...run, startedAt: Date.now(), elapsed: 0, running: true, runningSince: Date.now() };
 }
 
 /** Пауза таймера: текущий отрезок переносится в накопленное время. */
 export function pauseRun(run, now = Date.now()) {
   if (!run) return run;
+  // В ветвлении таймера нет — останавливать нечего.
+  if (typeof run.startedAt !== 'number') return run;
   return { ...run, elapsed: elapsedSeconds(run, now), running: false, runningSince: null };
 }
 
 /** Возобновление таймера после загрузки страницы или возврата из редактора. */
 export function resumeRun(run, now = Date.now()) {
   if (!run || run.finished) return run;
+  if (typeof run.startedAt !== 'number') return run;
   return { ...run, elapsed: elapsedSeconds(run, now), running: true, runningSince: now };
 }
 

@@ -312,18 +312,24 @@ function normalizeQuestionItem(
   questionIndex,
   knownFiles,
   counters,
+  branching = false,
 ) {
   if (!isPlainObject(item)) return fail(`${label}: ожидается объект`);
 
   const limitError = bump(counters, 'questions', ARCHIVE_LIMITS.questions, 'Вопросы');
   if (limitError) return fail(limitError);
 
-  const normalized = normalizeQuestion(item.type, {
-    data: item.data,
-    options: item.options,
-    pairs: item.pairs,
-    explanation: item.explanation,
-  });
+  // Ветвящийся тест: верных вариантов нет, их наличие не проверяется.
+  const normalized = normalizeQuestion(
+    item.type,
+    {
+      data: item.data,
+      options: item.options,
+      pairs: item.pairs,
+      explanation: item.explanation,
+    },
+    { branching },
+  );
 
   if (!normalized.ok) return fail(`${label}: ${normalized.message}`);
 
@@ -570,6 +576,7 @@ function normalizeBlock(block, label, knownFiles, counters) {
     result.settings = settings.settings;
 
     const list = Array.isArray(block.questions) ? block.questions : [];
+    const branching = Boolean(result.settings?.branching);
 
     for (const [index, question] of list.entries()) {
       const normalized = normalizeQuestionItem(
@@ -581,6 +588,7 @@ function normalizeBlock(block, label, knownFiles, counters) {
         index,
         knownFiles,
         counters,
+        branching,
       );
       if (!normalized.ok) return normalized;
       result.questions.push(normalized.question);

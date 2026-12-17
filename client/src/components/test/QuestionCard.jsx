@@ -93,11 +93,11 @@ function CardSide({ label, text, image, placeholder, onChange, onError }) {
 }
 
 /**
- * Строка варианта ответа: отметка верного (радио — один, чекбокс — несколько),
- * текст, а в режиме ветвления — селектор перехода прямо в строке (справа от
- * текста, перед корзиной). Если вариант ведёт в «Итог», под строкой
- * раскрывается поле итога, который увидит читатель (тот же Tiptap блока,
- * панель инструментов общая).
+ * Строка варианта ответа: в линейном тесте — отметка верного (радио — один,
+ * чекбокс — несколько) и текст, в режиме ветвления отметки верного нет, зато
+ * справа от текста стоит селектор перехода (перед корзиной). Если вариант ведёт
+ * в «Итог», под строкой раскрывается поле итога, который увидит читатель (тот же
+ * Tiptap блока, панель инструментов общая).
  */
 function OptionRow({
   option,
@@ -118,14 +118,17 @@ function OptionRow({
   return (
     <li className="option-row">
       <div className="option-row__line">
-        <label className="option-row__mark">
-          <input
-            type={type === 'single' ? 'radio' : 'checkbox'}
-            checked={option.isCorrect}
-            aria-label={`Вариант ${index + 1} верный`}
-            onChange={(event) => onChange({ ...option, isCorrect: event.target.checked })}
-          />
-        </label>
+        {/* В ветвлении верных вариантов нет: отметка правильности скрыта. */}
+        {!branching && (
+          <label className="option-row__mark">
+            <input
+              type={type === 'single' ? 'radio' : 'checkbox'}
+              checked={option.isCorrect}
+              aria-label={`Вариант ${index + 1} верный`}
+              onChange={(event) => onChange({ ...option, isCorrect: event.target.checked })}
+            />
+          </label>
+        )}
 
         <input
           className="input input--sm option-row__text"
@@ -240,6 +243,7 @@ function PairRow({ pair, index, isDragging, onChange, onRemove, onDragStart, onD
  * автосохранением (700 мс), только если черновик валиден.
  * В режиме ветвления переход варианта выбирается прямо в его строке (справа
  * от текста), а у варианта «Итог» под строкой раскрывается поле итога пути.
+ * Там же нет и выбора правильного ответа: варианты только выбирают ветку.
  * `blockQuestions` — вопросы этого блока: по ним строятся пункты перехода.
  */
 export default function QuestionCard({
@@ -263,6 +267,7 @@ export default function QuestionCard({
   const [draft, setDraft] = useState(() => toDraft(question));
   const [error, setError] = useState(null);
   const [pairDrag, setPairDrag] = useState(null);
+  const branching = Boolean(settings.branching);
 
   const { status, queue } = useAutoSave((payload) => onSave(question.id, payload));
 
@@ -319,7 +324,7 @@ export default function QuestionCard({
     const next = { ...draft, ...patch };
     setDraft(next);
 
-    const check = validateDraft(next);
+    const check = validateDraft(next, { branching });
     if (!check.ok) {
       setError(check.message);
       return;
@@ -338,14 +343,16 @@ export default function QuestionCard({
     if (type !== 'card' && draft.type === 'card') patch.text = draft.front;
 
     if ((type === 'single' || type === 'multiple') && draft.options.length < 2) {
-      patch.options = [emptyOption(true), emptyOption()];
+      // В ветвлении верного варианта нет — по умолчанию отметку не ставим.
+      patch.options = [emptyOption(!branching), emptyOption()];
     }
 
     if (type === 'match' && draft.pairs.every((pair) => !pair.left && !pair.right)) {
       patch.pairs = [emptyPair(), emptyPair()];
     }
 
-    if (type === 'single') {
+    // «Один ответ»: ровно одна отметка верного. В ветвлении отметок нет.
+    if (type === 'single' && !branching) {
       const options = patch.options ?? draft.options;
       const correctIndex = Math.max(0, options.findIndex((option) => option.isCorrect));
       patch.options = options.map((option, optionIndex) => ({ ...option, isCorrect: optionIndex === correctIndex }));
@@ -369,7 +376,7 @@ export default function QuestionCard({
 
     apply({
       options:
-        draft.type === 'single' && value.isCorrect
+        draft.type === 'single' && !branching && value.isCorrect
           ? options.map((item, index) => ({ ...item, isCorrect: index === optionIndex }))
           : options,
     });
@@ -399,7 +406,6 @@ export default function QuestionCard({
   };
 
   const meta = getQuestionType(draft.type);
-  const branching = Boolean(settings.branching);
   // Пункты селектора перехода: вопросы этого блока, кроме самого вопроса.
   const choices = branching ? targetChoices(blockQuestions, question.id) : [];
   const cardClass = [
@@ -495,7 +501,10 @@ export default function QuestionCard({
         {(draft.type === 'single' || draft.type === 'multiple') && (
           <div className="content-field">
             <span className="content-field__label">
-              Варианты ответа {draft.type === 'single' ? '(один верный)' : '(несколько верных)'}
+              {/* В ветвлении верного варианта нет — подписи «(один верный)» тоже. */}
+              {branching
+                ? 'Варианты ответа'
+                : `Варианты ответа ${draft.type === 'single' ? '(один верный)' : '(несколько верных)'}`}
             </span>
 
             <ul className="option-list">

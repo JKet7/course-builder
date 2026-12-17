@@ -141,10 +141,12 @@ export async function createQuestion(req, res) {
   const block = await loadBlockOfType(res, req.body.blockId, 'test');
   if (!block) return undefined;
 
-  const normalized = normalizeQuestion(req.body.type, req.body);
+  // В ветвлении правильных вариантов нет — «ровно один верный» не требуем.
+  const branching = await isBranching(block.id);
+  const normalized = normalizeQuestion(req.body.type, req.body, { branching });
   if (!normalized.ok) return validationError(res, normalized.message);
 
-  if (!BRANCH_TYPES.includes(normalized.type) && (await isBranching(block.id))) {
+  if (!BRANCH_TYPES.includes(normalized.type) && branching) {
     return validationError(
       res,
       'В режиме ветвления доступны только вопросы «Один ответ» и «Несколько ответов»',
@@ -194,16 +196,22 @@ export async function updateQuestion(req, res) {
   const body = req.body;
   const nextType = body.type ?? existing.type;
 
-  const normalized = normalizeQuestion(nextType, {
-    data: body.data !== undefined ? body.data : existing.data,
-    options: body.options !== undefined ? body.options : existing.options,
-    pairs: body.pairs !== undefined ? body.pairs : existing.pairs,
-    explanation: body.explanation !== undefined ? body.explanation : existing.explanation,
-  });
+  // В ветвлении правильных вариантов нет — «ровно один верный» не требуем.
+  const branching = await isBranching(existing.blockId);
+  const normalized = normalizeQuestion(
+    nextType,
+    {
+      data: body.data !== undefined ? body.data : existing.data,
+      options: body.options !== undefined ? body.options : existing.options,
+      pairs: body.pairs !== undefined ? body.pairs : existing.pairs,
+      explanation: body.explanation !== undefined ? body.explanation : existing.explanation,
+    },
+    { branching },
+  );
 
   if (!normalized.ok) return validationError(res, normalized.message);
 
-  if (!BRANCH_TYPES.includes(normalized.type) && (await isBranching(existing.blockId))) {
+  if (!BRANCH_TYPES.includes(normalized.type) && branching) {
     return validationError(
       res,
       'В режиме ветвления доступны только вопросы «Один ответ» и «Несколько ответов»',
@@ -222,7 +230,7 @@ export async function updateQuestion(req, res) {
     const section = await resolveSection(res, existing.blockId, body.sectionId);
     if (!section.ok) return undefined;
     sectionId = section.sectionId;
-  } else if (sectionId && (await isBranching(existing.blockId))) {
+  } else if (sectionId && branching) {
     // В ветвлении разделов нет — старая привязка снимается.
     sectionId = null;
   }
