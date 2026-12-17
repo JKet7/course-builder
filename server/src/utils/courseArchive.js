@@ -361,8 +361,11 @@ function normalizeQuestionItem(
   const options = [];
 
   for (const [index, option] of normalized.options.entries()) {
+    // Итог варианта (Tiptap JSON) проверен в normalizeQuestion — переносим как есть.
+    const finishComment = option.finishComment ? { finishComment: option.finishComment } : {};
+
     if (option.branchAction === 'finish') {
-      options.push({ text: option.text, isCorrect: option.isCorrect, branchAction: 'finish' });
+      options.push({ text: option.text, isCorrect: option.isCorrect, branchAction: 'finish', ...finishComment });
       continue;
     }
 
@@ -387,6 +390,7 @@ function normalizeQuestionItem(
       isCorrect: option.isCorrect,
       branchAction: 'next',
       branchNextIndex: targetIndex,
+      ...finishComment,
     });
   }
 

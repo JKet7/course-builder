@@ -4,8 +4,10 @@
  *
  * Проверяется: ветвление включается только без вопросов match/card, перемешивание
  * и разделы в нём отключены, переходы вариантов ведут на вопрос этого же блока
- * (на себя — нельзя, на удалённый — сбрасывается), архив ветвящегося теста не
- * хранит разделы и не создаёт их при импорте, линейный режим не изменился.
+ * (на себя — нельзя, на удалённый — сбрасывается), у варианта хранится итог
+ * пути (finishComment — Tiptap JSON, отдаётся в GET, копируется при дублировании
+ * и едет через архив), архив ветвящегося теста не хранит разделы и не создаёт
+ * их при импорте, линейный режим не изменился.
  */
 import 'dotenv/config';
 import fs from 'node:fs';
@@ -309,6 +311,61 @@ check(
   cardInBranch.body,
 );
 
+// ===== итог варианта (finishComment): хранится у варианта всегда =====
+const textOf = (doc) => doc?.content?.[0]?.content?.[0]?.text;
+const withComments = await updateQ1([
+  {
+    text: 'К вопросу 4',
+    isCorrect: true,
+    branchAction: 'next',
+    branchNextId: q4Id,
+    finishComment: textDoc('Итог на всякий случай'),
+  },
+  { text: 'К итогу', isCorrect: false, branchAction: 'finish', finishComment: textDoc('Вам подходит базовый комплект.') },
+]);
+const commentOptions = withComments.body?.question?.options ?? [];
+check(
+  'итог варианта: finishComment сохранён у next и у finish',
+  withComments.status === 200 &&
+    commentOptions.length === 2 &&
+    commentOptions[0].branchNextId === q4Id &&
+    textOf(commentOptions[0].finishComment) === 'Итог на всякий случай' &&
+    commentOptions[1].branchAction === 'finish' &&
+    textOf(commentOptions[1].finishComment) === 'Вам подходит базовый комплект.',
+  commentOptions,
+);
+
+const commentsRead = await listQuestions(block.id);
+const q1WithComments = (commentsRead.body?.questions ?? []).find((question) => question.id === q1Id);
+check(
+  'итог варианта: GET /api/questions отдаёт finishComment',
+  textOf(q1WithComments?.options?.[0]?.finishComment) === 'Итог на всякий случай' &&
+    textOf(q1WithComments?.options?.[1]?.finishComment) === 'Вам подходит базовый комплект.',
+  q1WithComments?.options,
+);
+
+const badComment = await updateQ1([
+  { text: 'К итогу', isCorrect: true, branchAction: 'finish', finishComment: { type: 'text', text: 'мусор' } },
+  { text: 'Нет', isCorrect: false },
+]);
+check(
+  'итог варианта: не Tiptap-документ -> 400 с номером варианта',
+  badComment.status === 400 && /^Итог варианта 1:/.test(badComment.body?.errors?.question ?? ''),
+  badComment.body,
+);
+
+const duplicate = await req(`/api/questions/${q1Id}/duplicate`, { method: 'POST', token });
+check(
+  'дублирование вопроса: finishComment копируется',
+  duplicate.status === 201 &&
+    textOf(duplicate.body?.question?.options?.[0]?.finishComment) === 'Итог на всякий случай' &&
+    textOf(duplicate.body?.question?.options?.[1]?.finishComment) === 'Вам подходит базовый комплект.',
+  duplicate.body?.question?.options,
+);
+if (duplicate.body?.question?.id) {
+  await req(`/api/questions/${duplicate.body.question.id}`, { method: 'DELETE', token });
+}
+
 await updateQ1([
   { text: 'К вопросу 2', isCorrect: true, branchAction: 'next', branchNextId: q2Id },
   { text: 'К итогу', isCorrect: false, branchAction: 'finish' },
@@ -327,11 +384,13 @@ check(
 
 const finalLink = await updateQ1([
   { text: 'К вопросу 4', isCorrect: true, branchAction: 'next', branchNextId: q4Id },
-  { text: 'К итогу', isCorrect: false, branchAction: 'finish' },
+  { text: 'К итогу', isCorrect: false, branchAction: 'finish', finishComment: textDoc('Вам подходит базовый комплект.') },
 ]);
 check(
-  'переход к вопросу 4 сохранён',
-  finalLink.status === 200 && finalLink.body?.question?.options?.[0]?.branchNextId === q4Id,
+  'переход к вопросу 4 сохранён, у итога есть текст',
+  finalLink.status === 200 &&
+    finalLink.body?.question?.options?.[0]?.branchNextId === q4Id &&
+    textOf(finalLink.body?.question?.options?.[1]?.finishComment) === 'Вам подходит базовый комплект.',
   finalLink.body?.question?.options,
 );
 
@@ -360,6 +419,23 @@ check(
     testManifest?.questions?.[0]?.options?.[1]?.branchAction === 'finish' &&
     testManifest?.questions?.[0]?.options?.[1]?.branchNextIndex === undefined,
   testManifest?.questions?.[0]?.options,
+);
+check(
+  'архив: итог варианта сохранён',
+  textOf(testManifest?.questions?.[0]?.options?.[1]?.finishComment) === 'Вам подходит базовый комплект.' &&
+    testManifest?.questions?.[0]?.options?.[0]?.finishComment === undefined,
+  testManifest?.questions?.[0]?.options,
+);
+
+// Подменяем архив: у итога варианта не Tiptap-документ — импорт должен отказать.
+const brokenArchive = repack(exported.buffer, (draft) => {
+  manifestTest(draft).questions[0].options[1].finishComment = { type: 'text', text: 'мусор' };
+});
+const brokenImport = await sendArchive(brokenArchive, { token });
+check(
+  'импорт: битый finishComment -> 400',
+  brokenImport.status === 400 && /Итог варианта 2/.test(brokenImport.body?.message ?? ''),
+  brokenImport.body,
 );
 
 // Подменяем архив: разделы и перемешивание в нём есть, но тест ветвящийся.
@@ -408,6 +484,12 @@ check(
     importedList[0]?.options?.[1]?.branchAction === 'finish' &&
     importedList[0]?.options?.[1]?.branchNextId === null,
   { count: importedList.length, options: importedList[0]?.options, second: importedList[1]?.id },
+);
+check(
+  'импорт: итог варианта восстановлен из архива',
+  textOf(importedList[0]?.options?.[1]?.finishComment) === 'Вам подходит базовый комплект.' &&
+    importedList[0]?.options?.[0]?.finishComment === null,
+  importedList[0]?.options,
 );
 
 // ===== линейный тест: разделы в архиве и при импорте =====

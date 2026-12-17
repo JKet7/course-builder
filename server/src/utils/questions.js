@@ -25,6 +25,7 @@ const OPTION_SELECT = {
   order: true,
   branchNextId: true,
   branchAction: true,
+  finishComment: true,
 };
 
 /** Поля TestSection, которые отдаём клиенту. */
@@ -72,24 +73,36 @@ const trimText = (value) => String(value ?? '').trim();
 /** Варианты ответа: от 2 до 12 непустых, у single ровно один верный. */
 export function normalizeOptions(raw, type) {
   const list = Array.isArray(raw) ? raw.slice(0, QUESTION_LIMITS.options) : [];
+  const options = [];
 
-  const options = list
-    .map((item) => {
-      const branchAction = item?.branchAction === 'finish' ? 'finish' : 'next';
-      const option = { text: trimText(item?.text), isCorrect: Boolean(item?.isCorrect), branchAction };
+  for (const [index, item] of list.entries()) {
+    const text = trimText(item?.text);
+    if (text === '') continue;
 
-      if (branchAction === 'next') {
-        const nextId = trimText(item?.branchNextId);
-        if (nextId) option.branchNextId = nextId;
-        // Индекс вопроса — только для архива курса (см. utils/courseArchive.js).
-        if (Number.isInteger(item?.branchNextIndex)) {
-          option.branchNextIndex = item.branchNextIndex;
-        }
+    const branchAction = item?.branchAction === 'finish' ? 'finish' : 'next';
+    const option = { text, isCorrect: Boolean(item?.isCorrect), branchAction };
+
+    if (branchAction === 'next') {
+      const nextId = trimText(item?.branchNextId);
+      if (nextId) option.branchNextId = nextId;
+      // Индекс вопроса — только для архива курса (см. utils/courseArchive.js).
+      if (Number.isInteger(item?.branchNextIndex)) {
+        option.branchNextIndex = item.branchNextIndex;
       }
+    }
 
-      return option;
-    })
-    .filter((item) => item.text !== '');
+    // Итог варианта (ветвление, Tiptap JSON) храним всегда, даже если вариант
+    // сейчас ведёт не в «Завершить»: при возврате итога текст не теряется.
+    if (item?.finishComment !== undefined && item?.finishComment !== null && item?.finishComment !== '') {
+      const parsed = normalizeDoc(item.finishComment);
+      if (!parsed.ok) {
+        return { ok: false, message: `Итог варианта ${index + 1}: ${parsed.message}` };
+      }
+      option.finishComment = parsed.doc;
+    }
+
+    options.push(option);
+  }
 
   if (options.length < 2) {
     return { ok: false, message: 'Нужно минимум два непустых варианта ответа' };
@@ -195,18 +208,25 @@ export function normalizeQuestion(type, payload = {}) {
  * Возвращает { ok: true, options } | { ok: false, message }.
  */
 export function resolveOptionTargets(options, { knownIds = new Set(), selfId = null } = {}) {
+  // Итог варианта переезжает вместе с ним: меняется только цель перехода.
+  const withComment = (option, target) => {
+    const resolved = { text: option.text, isCorrect: option.isCorrect, ...target };
+    if (option.finishComment) resolved.finishComment = option.finishComment;
+    return resolved;
+  };
+
   const resolved = [];
 
   for (const option of options) {
     if (option.branchAction === 'finish') {
-      resolved.push({ text: option.text, isCorrect: option.isCorrect, branchAction: 'finish', branchNextId: null });
+      resolved.push(withComment(option, { branchAction: 'finish', branchNextId: null }));
       continue;
     }
 
     const target = trimText(option.branchNextId);
 
     if (!target) {
-      resolved.push({ text: option.text, isCorrect: option.isCorrect, branchAction: 'next', branchNextId: null });
+      resolved.push(withComment(option, { branchAction: 'next', branchNextId: null }));
       continue;
     }
 
@@ -215,16 +235,11 @@ export function resolveOptionTargets(options, { knownIds = new Set(), selfId = n
     }
 
     if (!knownIds.has(target)) {
-      resolved.push({ text: option.text, isCorrect: option.isCorrect, branchAction: 'next', branchNextId: null });
+      resolved.push(withComment(option, { branchAction: 'next', branchNextId: null }));
       continue;
     }
 
-    resolved.push({
-      text: option.text,
-      isCorrect: option.isCorrect,
-      branchAction: 'next',
-      branchNextId: target,
-    });
+    resolved.push(withComment(option, { branchAction: 'next', branchNextId: target }));
   }
 
   return { ok: true, options: resolved };

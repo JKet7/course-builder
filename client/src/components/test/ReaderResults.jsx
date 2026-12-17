@@ -23,16 +23,19 @@ function scoreTone(percent) {
  * время, статистика по группам, раскрывающаяся детализация по каждому вопросу,
  * итоговый комментарий автора и переходы. В режиме ветвления оценки нет:
  * правильные ответы не показываются, проценты и группы не считаются, зато
- * первым блоком идёт общий итог — комментарий из настроек теста.
+ * первым блоком идёт итог — текст варианта, которым закончился путь
+ * (`resultSource: 'option'`) или общий итог из настроек теста. Если итога нет
+ * совсем — остаётся «Тест завершён» и разбор пройденных вопросов.
  */
 export default function ReaderResults({ block, results, nextBlock, onRestart }) {
   const graded = results.graded !== false;
   const tone = graded ? scoreTone(results.percent) : 'neutral';
   const unanswered = Math.max(0, results.total - results.answered);
   const courseId = block.courseId ?? block.course?.id ?? null;
+  const optionResult = results.resultSource === 'option';
 
   const resultBlock = results.result ? (
-    <section className="test-results__comment">
+    <section className={`test-results__comment${optionResult ? ' is-option' : ''}`}>
       <span className="test-results__label">{graded ? 'Комментарий' : 'Итог'}</span>
       <TiptapContent doc={results.result} />
     </section>
@@ -50,7 +53,9 @@ export default function ReaderResults({ block, results, nextBlock, onRestart }) 
         </div>
 
         <div className="test-results__hero-body">
-          <span className="test-results__eyebrow">{graded ? 'Тест завершён' : 'Ваш результат'}</span>
+          <span className="test-results__eyebrow">
+            {graded || !results.result ? 'Тест завершён' : 'Ваш результат'}
+          </span>
           <h2 className="test-results__title">{block.title}</h2>
           <p className="test-results__hint">
             {graded

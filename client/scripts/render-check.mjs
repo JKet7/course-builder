@@ -1956,11 +1956,15 @@ try {
   const { useMemoStore } = await vite.ssrLoadModule('/src/store/memoStore.js');
   const { useGlossaryStore } = await vite.ssrLoadModule('/src/store/glossaryStore.js');
   const { parseCsv, csvToQuestions, csvToTerms } = await vite.ssrLoadModule('/src/utils/csv.js');
-  const { toDraft, validateDraft, createQuestionPayload } = await vite.ssrLoadModule('/src/utils/testDraft.js');
+  const { toDraft, toPayload, validateDraft, createQuestionPayload } = await vite.ssrLoadModule(
+    '/src/utils/testDraft.js',
+  );
   const {
     optionTargetValue,
+    optionTargetChoice,
     parseTargetValue,
     setOptionTarget,
+    setOptionFinishComment,
     dragReorder,
     sanitizeTargets,
     targetChoices,
@@ -2068,6 +2072,15 @@ try {
           order: 1,
           branchAction: 'next',
           branchNextId: 'q-2',
+        },
+        {
+          id: 'o-6',
+          text: 'К итогу',
+          isCorrect: false,
+          order: 2,
+          branchAction: 'finish',
+          branchNextId: null,
+          finishComment: docWith('Итог варианта: базовый комплект.'),
         },
       ],
       pairs: [],
@@ -2177,13 +2190,37 @@ try {
       testEdit.includes('aria-expanded="false"'),
   );
   check(
-    'test (edit): логика перехода по вариантам',
-    testEdit.includes('Логика перехода') &&
+    'test (edit): селектор перехода — прямо в строке варианта',
+    testEdit.includes('option-row__line') &&
+      // У q-1 три варианта и у q-2 три — селектор у каждого
+      (testEdit.match(/class="tool-select option-row__target"/g) ?? []).length === 6 &&
       testEdit.includes('Следующий по порядку') &&
-      testEdit.includes('Завершить (итог)') &&
+      testEdit.includes('>Итог<') &&
       /value="question:q-2"[^>]*selected/.test(testEdit) &&
       testEdit.includes('Вопрос 2: Какие СИЗ обязательны?') &&
-      testEdit.includes('→ Вопрос 2'),
+      testEdit.includes('→ Вопрос 2') &&
+      testEdit.includes('→ Итог'),
+  );
+  check(
+    'test (edit): в боковой панели нет дублирующего селектора перехода',
+    !testEdit.includes('Логика перехода') &&
+      !testEdit.includes('branch-list') &&
+      !testEdit.includes('branch-row') &&
+      !testEdit.includes('question-settings__branch') &&
+      // Селектор перехода ровно один на вариант — всего шесть, все в строках
+      (testEdit.match(/aria-label="Переход для варианта \d+"/g) ?? []).length === 6,
+  );
+  check(
+    'test (edit): у варианта «Итог» под строкой — поле итога',
+    testEdit.includes('option-row__finish') &&
+      testEdit.includes('Итог, который увидит читатель') &&
+      testEdit.includes('option-row__finish-editor') &&
+      // Поле только у одного из трёх вариантов q-1
+      (testEdit.match(/class="option-row__finish"/g) ?? []).length === 1,
+  );
+  check(
+    'test (edit): подсказка о нескольких ответах и переходе',
+    testEdit.includes('При нескольких ответах переход берётся по первому выбранному варианту.'),
   );
   check(
     'test (edit): разделов ветвления больше нет',
@@ -2220,6 +2257,21 @@ try {
   check(
     'test (edit): нет фильтра групп читателя',
     !testEdit.includes('group-item__count') && !testEdit.includes('Все вопросы') && !testEdit.includes('test-layout'),
+  );
+
+  // Линейный тест: селектора перехода и поля итога варианта в строках нет.
+  seed(useTestStore, {
+    settings: { shuffleQuestions: true, shuffleOptions: false, branching: false, result: null },
+  });
+  const linearEdit = render(TestBlock, '/block/block-test', { block: testBlockData });
+  check(
+    'test (edit): в линейном тесте селектора перехода нет',
+    linearEdit.includes('option-row__line') &&
+      !linearEdit.includes('option-row__target') &&
+      !linearEdit.includes('Следующий по порядку') &&
+      !linearEdit.includes('Переход для варианта') &&
+      !linearEdit.includes('option-row__finish') &&
+      !linearEdit.includes('Итог, который увидит читатель'),
   );
 
   seed(useUiStore, { uiMode: 'view' });
@@ -2319,7 +2371,8 @@ try {
   const testNoop = () => {};
 
   const singleHtml = render(ReaderQuestion, '/block/block-test', {
-    question: sampleQuestions[0],
+    // Два варианта из трёх: проверяются радио-отметка и порядок из попытки.
+    question: { ...sampleQuestions[0], options: sampleQuestions[0].options.slice(0, 2) },
     index: 0,
     total: 2,
     answer: null,
@@ -2767,6 +2820,135 @@ try {
       !branchCommentHtml.includes('Комплект «Стандарт»'),
   );
 
+  // Итог зависит от последнего ответа: текст варианта «Завершить» важнее
+  // общего итога настроек, пустой итог варианта уступает общему итогу.
+  const finishCommentDoc = docWith('Вам подходит базовый комплект.');
+  const finishQuestions = [
+    {
+      ...sampleQuestions[0],
+      options: [
+        {
+          id: 'o-1',
+          text: 'К итогу',
+          isCorrect: true,
+          branchAction: 'finish',
+          branchNextId: null,
+          finishComment: finishCommentDoc,
+        },
+        { id: 'o-2', text: 'Следующий вопрос', isCorrect: false, branchAction: 'next', branchNextId: null },
+        { id: 'o-3', text: 'К итогу без текста', isCorrect: false, branchAction: 'finish', branchNextId: null },
+      ],
+    },
+    sampleQuestions[1],
+  ];
+  const finishRun = {
+    ...resultsRun,
+    sequence: ['q-1', 'q-2'],
+    path: ['q-1'],
+    answers: { 'q-1': { selected: ['o-1'], verdict: 'answered' } },
+  };
+  const finishResults = testRunUtils.computeResults({
+    questions: finishQuestions,
+    run: finishRun,
+    settings: { branching: true, result: docWith('Общий итог настроек') },
+  });
+  const finishHtml = render(ReaderResults, '/block/block-test', {
+    block: testBlockData,
+    results: finishResults,
+    nextBlock: null,
+    onRestart: testNoop,
+  });
+  check(
+    'test (results): итог варианта важнее общего итога теста',
+    finishResults.resultSource === 'option' &&
+      finishResults.result === finishCommentDoc &&
+      finishHtml.includes('test-results__comment is-option') &&
+      finishHtml.includes('Вам подходит базовый комплект.') &&
+      !finishHtml.includes('Общий итог настроек') &&
+      finishHtml.indexOf('Вам подходит базовый комплект.') < finishHtml.indexOf('Разбор ответов') &&
+      finishHtml.includes('Пройти заново'),
+  );
+
+  const bareRun = { ...finishRun, answers: { 'q-1': { selected: ['o-3'], verdict: 'answered' } } };
+  const fallbackResults = testRunUtils.computeResults({
+    questions: finishQuestions,
+    run: bareRun,
+    settings: { branching: true, result: docWith('Общий итог настроек') },
+  });
+  check(
+    'test (results): пустой итог варианта уступает общему итогу',
+    fallbackResults.resultSource === 'settings' &&
+      JSON.stringify(fallbackResults.result).includes('Общий итог настроек'),
+  );
+
+  const bareFinishResults = testRunUtils.computeResults({
+    questions: finishQuestions,
+    run: bareRun,
+    settings: { branching: true, result: null },
+  });
+  const bareFinishHtml = render(ReaderResults, '/block/block-test', {
+    block: testBlockData,
+    results: bareFinishResults,
+    nextBlock: null,
+    onRestart: testNoop,
+  });
+  check(
+    'test (results): без итога варианта и настроек — «Тест завершён»',
+    bareFinishResults.result === null &&
+      bareFinishResults.resultSource === null &&
+      !bareFinishHtml.includes('test-results__comment') &&
+      bareFinishHtml.includes('Тест завершён') &&
+      bareFinishHtml.includes('Разбор ответов') &&
+      !bareFinishHtml.includes('Ваш результат'),
+  );
+
+  const multiQuestion = {
+    ...sampleQuestions[1],
+    type: 'multiple',
+    options: [
+      { id: 'm-1', text: 'К вопросу', isCorrect: false, branchAction: 'next', branchNextId: 'q-2' },
+      {
+        id: 'm-2',
+        text: 'Итог первый',
+        isCorrect: false,
+        branchAction: 'finish',
+        branchNextId: null,
+        finishComment: docWith('Итог первого'),
+      },
+      {
+        id: 'm-3',
+        text: 'Итог второй',
+        isCorrect: true,
+        branchAction: 'finish',
+        branchNextId: null,
+        finishComment: docWith('Итог второго'),
+      },
+    ],
+  };
+  const multiRun = {
+    ...resultsRun,
+    sequence: ['q-2', 'q-1'],
+    path: ['q-2'],
+    answers: { 'q-2': { selected: ['m-3', 'm-2'], verdict: 'answered' } },
+  };
+  const multiResults = testRunUtils.computeResults({
+    questions: [sampleQuestions[0], multiQuestion],
+    run: multiRun,
+    settings: { branching: true, result: null },
+  });
+  const multiNextOption = testRunUtils.finishOption({
+    run: { ...multiRun, answers: { 'q-2': { selected: ['m-1', 'm-3'], verdict: 'answered' } } },
+    questions: [sampleQuestions[0], multiQuestion],
+    settings: { branching: true },
+  });
+  check(
+    'test (results): при нескольких ответах итог берёт первый выбранный вариант',
+    multiResults.resultSource === 'option' &&
+      JSON.stringify(multiResults.result).includes('Итог первого') &&
+      !JSON.stringify(multiResults.result).includes('Итог второго') &&
+      multiNextOption === null,
+  );
+
   const reconciled = testRunUtils.reconcileRun(
     {
       blockId: 'block-test',
@@ -2791,7 +2973,7 @@ try {
       reconciled.picks['q-gone'] === undefined &&
       reconciled.flags['q-gone'] === undefined &&
       reconciled.flags['q-2'] === true &&
-      reconciled.optionOrder['q-1'].join(',') === 'o-2,o-1' &&
+      reconciled.optionOrder['q-1'].join(',') === 'o-2,o-1,o-6' &&
       reconciled.optionOrder['q-gone'] === undefined &&
       reconciled.pairOrder['q-3'].join(',') === 'p-2,p-1',
   );
@@ -2906,6 +3088,28 @@ try {
       testRunUtils.branchPath({ sequence: [], path: [] }).length === 0 &&
       testRunUtils.createRun('block-test', sampleQuestions, { branching: true }).path.join(',') === 'q-1',
   );
+  const chosenSource = {
+    options: [
+      { id: 'a', branchAction: 'next', branchNextId: null },
+      { id: 'b', branchAction: 'finish', branchNextId: null },
+    ],
+  };
+  check(
+    'test (utils): выбранный вариант маршрута и пустой итог',
+    testRunUtils.chosenOption(chosenSource, { selected: ['b', 'a'] }).id === 'a' &&
+      testRunUtils.chosenOption(chosenSource, { selected: ['a', 'b'] }, ['b', 'a']).id === 'b' &&
+      testRunUtils.chosenOption(chosenSource, { selected: [] }) === null &&
+      testRunUtils.finishOption({ run: branchRunBase, questions: branchQuestions, settings: { branching: false } }) ===
+        null &&
+      testRunUtils.finishOption({
+        run: { ...branchRunBase, answers: { 'q-1': { selected: ['o-3'], verdict: 'answered' } } },
+        questions: branchQuestions,
+        settings: { branching: true },
+      })?.text === 'К итогу' &&
+      !testRunUtils.hasDocText(null) &&
+      !testRunUtils.hasDocText({ type: 'doc', content: [{ type: 'paragraph' }] }) &&
+      testRunUtils.hasDocText(docWith('Текст')),
+  );
 
   // Стили флажка и треугольника в сетке навигации.
   check(
@@ -2964,20 +3168,30 @@ try {
       parseTargetValue('question:').branchNextId === null &&
       parseTargetValue('question:').branchAction === 'next',
   );
+  const sanitizedOptions = sanitizeTargets(
+    [
+      { text: 'A', branchAction: 'next', branchNextId: 'gone' },
+      { text: 'B', branchAction: 'finish', branchNextId: null, finishComment: docWith('Итог B') },
+      { text: 'C', branchAction: 'next', branchNextId: 'q-2', finishComment: docWith('Итог C') },
+      { text: 'D', branchAction: 'next', branchNextId: 'q-1' },
+    ],
+    branchQuestions,
+    'q-1',
+  );
   check(
     'editor (utils): удалённый вопрос превращается в «следующий по порядку»',
-    sanitizeTargets(
-      [
-        { text: 'A', branchAction: 'next', branchNextId: 'gone' },
-        { text: 'B', branchAction: 'finish', branchNextId: null },
-        { text: 'C', branchAction: 'next', branchNextId: 'q-2' },
-        { text: 'D', branchAction: 'next', branchNextId: 'q-1' },
-      ],
-      branchQuestions,
-      'q-1',
-    )
-      .map((option) => `${option.branchAction}:${option.branchNextId ?? ''}`)
-      .join(',') === 'next:,finish:,next:q-2,next:',
+    sanitizedOptions.map((option) => `${option.branchAction}:${option.branchNextId ?? ''}`).join(',') ===
+      'next:,finish:,next:q-2,next:',
+  );
+  check(
+    'editor (utils): итог варианта переживает смену и сброс перехода',
+    JSON.stringify(sanitizedOptions[1].finishComment).includes('Итог B') &&
+      JSON.stringify(sanitizedOptions[2].finishComment).includes('Итог C') &&
+      setOptionTarget(sanitizedOptions, 1, 'next')[1].finishComment?.content?.[0]?.content?.[0]?.text === 'Итог B' &&
+      setOptionTarget(sanitizedOptions, 1, 'finish')[1].finishComment?.content?.[0]?.content?.[0]?.text === 'Итог B' &&
+      setOptionFinishComment(sanitizedOptions, 0, docWith('Новый итог'))[0].finishComment?.content?.[0]?.content?.[0]
+        ?.text === 'Новый итог' &&
+      sanitizedOptions[0].finishComment === undefined,
   );
 
   const switchedOption = setOptionTarget(
@@ -3003,6 +3217,39 @@ try {
       optionTargetBadge({ branchAction: 'next', branchNextId: 'gone' }, branchQuestions) === null,
   );
   check(
+    'editor (utils): селектор перехода не показывает удалённый вопрос',
+    optionTargetChoice({ branchAction: 'finish' }, branchQuestions, 'q-1') === 'finish' &&
+      optionTargetChoice({ branchAction: 'next', branchNextId: 'q-3' }, branchQuestions, 'q-1') === 'question:q-3' &&
+      optionTargetChoice({ branchAction: 'next', branchNextId: 'gone' }, branchQuestions, 'q-1') === 'next' &&
+      optionTargetChoice({ branchAction: 'next', branchNextId: null }, branchQuestions, 'q-1') === 'next',
+  );
+  check(
+    'editor (utils): черновик и тело запроса сохраняют итог варианта',
+    (() => {
+      const draft = toDraft({
+        type: 'single',
+        data: { text: 'Вопрос' },
+        options: [
+          { text: 'К итогу', isCorrect: true, branchAction: 'finish', branchNextId: null, finishComment: docWith('Итог пути') },
+          { text: 'Дальше', isCorrect: false, branchAction: 'next', branchNextId: 'q-2' },
+        ],
+      });
+      const payload = toPayload(draft);
+      const fresh = toDraft({ type: 'single', data: { text: 'Без итога' }, options: [] });
+
+      return (
+        draft.options[0].finishComment?.content?.[0]?.content?.[0]?.text === 'Итог пути' &&
+        draft.options[1].finishComment === null &&
+        payload.options[0].branchAction === 'finish' &&
+        payload.options[0].finishComment?.content?.[0]?.content?.[0]?.text === 'Итог пути' &&
+        payload.options[1].branchAction === 'next' &&
+        payload.options[1].branchNextId === 'q-2' &&
+        payload.options[1].finishComment === null &&
+        fresh.options.every((option) => option.finishComment === null)
+      );
+    })(),
+  );
+  check(
     'editor (utils): несовместимые с ветвлением вопросы — списком',
     incompatibleBranchQuestions(sampleQuestions)
       .map((item) => item.number)
@@ -3012,10 +3259,17 @@ try {
       incompatibleBranchQuestions([sampleQuestions[0], sampleQuestions[1]]).length === 0,
   );
   check(
-    'test (css): заблокированные тумблеры, итог теста и ветки вариантов',
+    'test (css): строки вариантов, селектор перехода и поле итога',
     globalsCss.includes('.switch.is-disabled {') &&
       globalsCss.includes('.test-settings__result {') &&
-      globalsCss.includes('.branch-row__badge {') &&
+      globalsCss.includes('.option-row__line {') &&
+      /\.option-row__line \{[^}]*flex-wrap: wrap;/.test(globalsCss) &&
+      globalsCss.includes('.option-row__target {') &&
+      globalsCss.includes('.option-row__badge {') &&
+      globalsCss.includes('.option-row__finish {') &&
+      globalsCss.includes('.option-hint {') &&
+      !globalsCss.includes('.branch-row__badge') &&
+      !globalsCss.includes('.branch-list {') &&
       !globalsCss.includes('.test-section-card') &&
       !globalsCss.includes('.test-section-add'),
   );

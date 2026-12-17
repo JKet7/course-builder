@@ -48,6 +48,29 @@ export function setOptionTarget(options, index, value) {
 }
 
 /**
+ * Итог варианта (ветвление): Tiptap JSON. Меняется отдельно от перехода,
+ * чтобы текст не терялся при переключении варианта на «Следующий».
+ */
+export function setOptionFinishComment(options, index, doc) {
+  return (options ?? []).map((option, optionIndex) =>
+    optionIndex === index ? { ...option, finishComment: doc ?? null } : option,
+  );
+}
+
+/**
+ * Значение селектора перехода для списка: переход на удалённый вопрос
+ * показываем как «следующий по порядку», чтобы список не врал.
+ */
+export function optionTargetChoice(option, questions = [], selfId = null) {
+  const value = optionTargetValue(option);
+  if (!value.startsWith('question:')) return value;
+
+  const id = value.slice('question:'.length);
+  const known = (questions ?? []).some((question) => question.id === id && question.id !== selfId);
+  return known ? value : 'next';
+}
+
+/**
  * Переходы, ведущие на удалённый вопрос или на сам вопрос, становятся
  * «следующий по порядку». Иначе автосохранение упало бы с ошибкой валидации.
  * `questions` — вопросы этого блока, `selfId` — сам вопрос.

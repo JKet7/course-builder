@@ -88,6 +88,7 @@ const optionsCreate = (options) =>
     order: index,
     branchAction: option.branchAction === 'finish' ? 'finish' : 'next',
     branchNextId: null,
+    finishComment: option.finishComment ?? null,
   }));
 
 const pairsCreate = (pairs) =>

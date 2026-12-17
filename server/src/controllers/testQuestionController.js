@@ -103,6 +103,7 @@ const optionsCreate = (options) =>
     order: index,
     branchAction: option.branchAction === 'finish' ? 'finish' : 'next',
     branchNextId: option.branchAction === 'finish' ? null : option.branchNextId ?? null,
+    finishComment: option.finishComment ?? null,
   }));
 
 const pairsCreate = (pairs) =>
@@ -305,6 +306,7 @@ export async function duplicateQuestion(req, res) {
                   order: index,
                   branchAction: option.branchAction,
                   branchNextId: option.branchNextId,
+                  finishComment: option.finishComment ?? null,
                 })),
               }
             : undefined,

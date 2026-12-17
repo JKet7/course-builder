@@ -4688,55 +4688,6 @@ input.slide-head__title {
   color: var(--color-text-muted);
 }
 
-.question-settings__branch {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.branch-list {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.branch-row {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  padding: 8px;
-  background: var(--color-surface-alt);
-  border-radius: 8px;
-}
-
-.branch-row__head {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 8px;
-  min-width: 0;
-}
-
-.branch-row__text {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  font-size: 12px;
-  font-weight: 600;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.branch-row__badge {
-  flex: none;
-  font-size: 11px;
-  color: var(--color-primary);
-  white-space: nowrap;
-}
-
 .question-settings__actions {
   display: flex;
   flex-wrap: wrap;
@@ -4785,17 +4736,76 @@ input.slide-head__title {
   list-style: none;
 }
 
-.option-row,
+/* Вариант: строка (отметка, текст, переход, корзина) и поле итога под ней */
+.option-row {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.option-row__line,
 .pair-row {
   display: flex;
   align-items: center;
   gap: 6px;
 }
 
-.option-row .input,
+/* Узкий экран: селектор перехода переносится под текст в пределах строки */
+.option-row__line {
+  flex-wrap: wrap;
+}
+
+.option-row__line .input,
 .pair-row .input {
   flex: 1;
   min-width: 0;
+}
+
+.option-row__text {
+  flex: 1 1 180px;
+}
+
+/* Ветвление: селектор перехода справа от текста варианта и бейдж рядом */
+.option-row__target {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 230px;
+}
+
+.option-row__badge {
+  flex: none;
+  padding: 2px 6px;
+  font-size: 11px;
+  color: var(--color-primary);
+  white-space: nowrap;
+  background: color-mix(in srgb, var(--color-primary) 10%, transparent);
+  border-radius: 999px;
+}
+
+/* Итог варианта «Итог» — поле под строкой, в пределах строки варианта */
+.option-row__finish {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 10px;
+  background: var(--color-surface-alt);
+  border-radius: 8px;
+}
+
+.option-row__finish-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--color-text-muted);
+}
+
+.option-row__finish-editor .tiptap {
+  min-height: 54px;
+}
+
+.option-hint {
+  margin: 0;
+  font-size: 12px;
+  color: var(--color-text-muted);
 }
 
 .option-row__mark {

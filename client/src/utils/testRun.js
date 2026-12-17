@@ -11,7 +11,11 @@
  * Ветвление — конструктор схем: у каждого варианта ответа задан переход
  * (`branchAction: 'next' | 'finish'`, `branchNextId` — вопрос этого блока).
  * Разделов в ветвлении нет: маршрут ведёт либо на вопрос, либо к итогу.
+ * Итог тоже задаётся вариантом: `finishComment` (Tiptap JSON) показывается,
+ * когда путь закончился вариантом «Завершить»; если он пуст — общий итог
+ * из настроек теста (`settings.result`).
  */
+import { docToText } from './helpers.js';
 
 export const TEST_RUN_VERSION = 1;
 
@@ -204,6 +208,27 @@ export function runProgress(run) {
 }
 
 /**
+ * Выбранный вариант, который задаёт маршрут: первый по порядку отображения
+ * (при перемешанных вариантах — по порядку попытки). При нескольких ответах
+ * маршрут и итог берутся именно у него. null — выбора нет.
+ */
+export function chosenOption(question, answer, optionOrder = null) {
+  const selected = new Set(answer?.selected ?? []);
+  if (selected.size === 0) return null;
+
+  const options = [...(question?.options ?? [])];
+  const order = Array.isArray(optionOrder) && optionOrder.length > 0
+    ? optionOrder
+    : options.map((option) => option.id);
+  const position = (id) => {
+    const index = order.indexOf(id);
+    return index === -1 ? order.length : index;
+  };
+
+  return options.sort((a, b) => position(a.id) - position(b.id)).find((option) => selected.has(option.id)) ?? null;
+}
+
+/**
  * Переход выбранного варианта (ветвление). В обычном режиме — всегда
  * «следующий вопрос».
  *
@@ -215,25 +240,37 @@ export function runProgress(run) {
 export function resolveTarget(question, answer, settings, optionOrder = null) {
   if (!settings?.branching) return { type: 'next' };
 
-  const selected = new Set(answer?.selected ?? []);
-  if (selected.size === 0) return { type: 'next' };
-
-  const options = [...(question.options ?? [])];
-  const order = Array.isArray(optionOrder) && optionOrder.length > 0
-    ? optionOrder
-    : options.map((option) => option.id);
-  const position = (id) => {
-    const index = order.indexOf(id);
-    return index === -1 ? order.length : index;
-  };
-
-  const chosen = options.sort((a, b) => position(a.id) - position(b.id)).find((option) => selected.has(option.id));
-
+  const chosen = chosenOption(question, answer, optionOrder);
   if (!chosen) return { type: 'next' };
+
   if (chosen.branchAction === 'finish') return { type: 'finish' };
   if (chosen.branchNextId) return { type: 'question', questionId: chosen.branchNextId };
 
   return { type: 'next' };
+}
+
+/** Есть ли в Tiptap-документе текст (пустой абзац итогом не считается). */
+export function hasDocText(doc) {
+  if (!doc || typeof doc !== 'object') return false;
+  return docToText(doc) !== '';
+}
+
+/**
+ * Вариант, которым закончился путь ветвления: последний вопрос пути отвечен
+ * вариантом «Завершить» (`branchAction: 'finish'`). У такого варианта может
+ * быть свой итог (`finishComment`). null — путь закончился сам собой
+ * (вопросы кончились) или тест не ветвящийся.
+ */
+export function finishOption({ run, questions, settings }) {
+  if (!settings?.branching) return null;
+
+  const path = branchPath(run);
+  const lastId = path[path.length - 1];
+  const question = (questions ?? []).find((item) => item.id === lastId);
+  if (!question) return null;
+
+  const option = chosenOption(question, run?.answers?.[lastId], run?.optionOrder?.[lastId]);
+  return option?.branchAction === 'finish' ? option : null;
 }
 
 /**
@@ -387,8 +424,10 @@ export function correctLabel(question) {
  * и детализация. В режиме ветвления оценки нет — считаются только вопросы
  * пройденного пути, а правильные ответы не показываются.
  * Процент считается по отвеченным вопросам: при ветвлении путь у всех разный.
- * Итог в ветвлении — общий комментарий теста (`settings.result`): схема
- * заканчивается на «Завершить (итог)», отдельного итога у ветки нет.
+ *
+ * Итог ветвления зависит от последнего ответа: приоритет — итог варианта
+ * «Завершить» (`finishComment`) → общий итог настроек теста (`settings.result`)
+ * → пусто. `resultSource` говорит, откуда взялся итог: 'option' | 'settings' | null.
  */
 export function computeResults({ questions, run, settings }) {
   const graded = isGraded(settings);
@@ -447,6 +486,15 @@ export function computeResults({ questions, run, settings }) {
     percent: graded && group.answered > 0 ? Math.round((group.correct / group.answered) * 100) : null,
   }));
 
+  // Итог ветвления: сначала итог варианта, которым закончился путь, затем
+  // общий итог настроек. Пустой документ считается незаполненным итогом.
+  const optionComment = settings?.branching
+    ? finishOption({ run, questions, settings })?.finishComment ?? null
+    : null;
+  const optionResult = hasDocText(optionComment) ? optionComment : null;
+  const settingsResult = hasDocText(settings?.result) ? settings.result : null;
+  const comment = optionResult ?? settingsResult;
+
   return {
     graded,
     total: order.length,
@@ -457,7 +505,8 @@ export function computeResults({ questions, run, settings }) {
     elapsed: elapsedSeconds(run),
     groups: list,
     details,
-    result: settings?.result ?? null,
+    result: comment,
+    resultSource: optionResult ? 'option' : settingsResult ? 'settings' : null,
   };
 }
 

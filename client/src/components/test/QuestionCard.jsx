@@ -7,9 +7,22 @@ import useAutoSave, { SAVE_STATUS_LABELS } from '../content/useAutoSave.js';
 import { uploadImage } from '../../api/files.js';
 import { getQuestionType, getQuestionTypeLabel, QUESTION_LIMITS } from '../../utils/helpers.js';
 import { toDraft, toPayload, validateDraft } from '../../utils/testDraft.js';
-import { sanitizeTargets, setOptionTarget } from '../../utils/testEditor.js';
+import {
+  optionTargetBadge,
+  optionTargetChoice,
+  sanitizeTargets,
+  setOptionFinishComment,
+  setOptionTarget,
+  targetChoices,
+} from '../../utils/testEditor.js';
 
-const emptyOption = (isCorrect = false) => ({ text: '', isCorrect, branchAction: 'next', branchNextId: null });
+const emptyOption = (isCorrect = false) => ({
+  text: '',
+  isCorrect,
+  branchAction: 'next',
+  branchNextId: null,
+  finishComment: null,
+});
 const emptyPair = () => ({ left: '', right: '' });
 
 /*
@@ -79,34 +92,91 @@ function CardSide({ label, text, image, placeholder, onChange, onError }) {
   );
 }
 
-/** Строка варианта ответа: отметка верного (радио — один, чекбокс — несколько). */
-function OptionRow({ option, index, type, onChange, onRemove }) {
+/**
+ * Строка варианта ответа: отметка верного (радио — один, чекбокс — несколько),
+ * текст, а в режиме ветвления — селектор перехода прямо в строке (справа от
+ * текста, перед корзиной). Если вариант ведёт в «Итог», под строкой
+ * раскрывается поле итога, который увидит читатель (тот же Tiptap блока,
+ * панель инструментов общая).
+ */
+function OptionRow({
+  option,
+  index,
+  type,
+  branching = false,
+  choices = [],
+  blockQuestions = [],
+  selfId = null,
+  onChange,
+  onTargetChange,
+  onFinishCommentChange,
+  onRemove,
+}) {
+  const badge = branching ? optionTargetBadge(option, blockQuestions) : null;
+  const finishing = branching && option.branchAction === 'finish';
+
   return (
     <li className="option-row">
-      <label className="option-row__mark">
+      <div className="option-row__line">
+        <label className="option-row__mark">
+          <input
+            type={type === 'single' ? 'radio' : 'checkbox'}
+            checked={option.isCorrect}
+            aria-label={`Вариант ${index + 1} верный`}
+            onChange={(event) => onChange({ ...option, isCorrect: event.target.checked })}
+          />
+        </label>
+
         <input
-          type={type === 'single' ? 'radio' : 'checkbox'}
-          checked={option.isCorrect}
-          aria-label={`Вариант ${index + 1} верный`}
-          onChange={(event) => onChange({ ...option, isCorrect: event.target.checked })}
+          className="input input--sm option-row__text"
+          value={option.text}
+          placeholder={`Вариант ${index + 1}`}
+          onChange={(event) => onChange({ ...option, text: event.target.value })}
         />
-      </label>
 
-      <input
-        className="input input--sm"
-        value={option.text}
-        placeholder={`Вариант ${index + 1}`}
-        onChange={(event) => onChange({ ...option, text: event.target.value })}
-      />
+        {branching && (
+          <>
+            <select
+              className="tool-select option-row__target"
+              aria-label={`Переход для варианта ${index + 1}`}
+              value={optionTargetChoice(option, blockQuestions, selfId)}
+              onChange={(event) => onTargetChange(event.target.value)}
+            >
+              <option value="next">Следующий по порядку</option>
+              <option value="finish">Итог</option>
+              {choices.map((choice) => (
+                <option key={choice.id} value={`question:${choice.id}`}>
+                  {choice.label}
+                </option>
+              ))}
+            </select>
 
-      <button
-        type="button"
-        className="icon-btn icon-btn--danger"
-        aria-label={`Удалить вариант ${index + 1}`}
-        onClick={onRemove}
-      >
-        <Icon name="trash" size={14} />
-      </button>
+            {badge && <span className="option-row__badge">{badge}</span>}
+          </>
+        )}
+
+        <button
+          type="button"
+          className="icon-btn icon-btn--danger"
+          aria-label={`Удалить вариант ${index + 1}`}
+          onClick={onRemove}
+        >
+          <Icon name="trash" size={14} />
+        </button>
+      </div>
+
+      {finishing && (
+        <div className="option-row__finish">
+          <span className="option-row__finish-label">Итог, который увидит читатель</span>
+          <div className="option-row__finish-editor">
+            <TiptapEditor
+              value={option.finishComment ?? null}
+              placeholder="Что увидит читатель, когда путь закончится на этом варианте…"
+              onChange={(doc) => onFinishCommentChange(doc)}
+            />
+          </div>
+        </div>
+      )}
     </li>
   );
 }
@@ -168,8 +238,9 @@ function PairRow({ pair, index, isDragging, onChange, onRemove, onDragStart, onD
  * Тип и группа меняются в правой панели, здесь — текст, варианты, пары,
  * стороны карточки и пояснение на розовом фоне. Изменения уходят
  * автосохранением (700 мс), только если черновик валиден.
- * `blockQuestions` — вопросы этого блока: по ним проверяются переходы
- * вариантов в режиме ветвления.
+ * В режиме ветвления переход варианта выбирается прямо в его строке (справа
+ * от текста), а у варианта «Итог» под строкой раскрывается поле итога пути.
+ * `blockQuestions` — вопросы этого блока: по ним строятся пункты перехода.
  */
 export default function QuestionCard({
   question,
@@ -328,6 +399,9 @@ export default function QuestionCard({
   };
 
   const meta = getQuestionType(draft.type);
+  const branching = Boolean(settings.branching);
+  // Пункты селектора перехода: вопросы этого блока, кроме самого вопроса.
+  const choices = branching ? targetChoices(blockQuestions, question.id) : [];
   const cardClass = [
     'question-card',
     active ? 'is-active' : '',
@@ -431,11 +505,29 @@ export default function QuestionCard({
                   option={option}
                   index={optionIndex}
                   type={draft.type}
+                  branching={branching}
+                  choices={choices}
+                  blockQuestions={blockQuestions}
+                  selfId={question.id}
                   onChange={(value) => changeOption(optionIndex, value)}
+                  onTargetChange={(value) =>
+                    apply({ options: setOptionTarget(draft.options, optionIndex, value) })
+                  }
+                  onFinishCommentChange={(doc) =>
+                    apply({ options: setOptionFinishComment(draft.options, optionIndex, doc) })
+                  }
                   onRemove={() => removeOption(optionIndex)}
                 />
               ))}
             </ul>
+
+            {branching && draft.type === 'multiple' && (
+              <p className="option-hint">При нескольких ответах переход берётся по первому выбранному варианту.</p>
+            )}
+
+            {branching && choices.length === 0 && (
+              <p className="option-hint">В блоке пока нет других вопросов — вариант может вести только к итогу.</p>
+            )}
 
             <div className="option-controls">
               <Button
@@ -524,16 +616,11 @@ export default function QuestionCard({
 
       {active && (
         <QuestionSettingsPanel
-          question={question}
           draft={draft}
           groups={groups}
-          blockQuestions={blockQuestions}
           settings={settings}
           onTypeChange={changeType}
           onGroupChange={(groupId) => apply({ groupId })}
-          onTargetChange={(optionIndex, value) =>
-            apply({ options: setOptionTarget(draft.options, optionIndex, value) })
-          }
           onDuplicate={onDuplicate}
           onDelete={onDelete}
           onClose={onDeactivate}

@@ -73,7 +73,7 @@ export const COURSE_EXPORT_SELECT = {
           sectionId: true,
           options: {
             orderBy: { order: 'asc' },
-            select: { text: true, isCorrect: true, branchNextId: true, branchAction: true },
+            select: { text: true, isCorrect: true, branchNextId: true, branchAction: true, finishComment: true },
           },
           pairs: { orderBy: { order: 'asc' }, select: { left: true, right: true } },
         },
@@ -257,8 +257,12 @@ export function buildBlockManifest(block, resolveImage) {
 
       if (question.explanation) item.explanation = question.explanation;
       if (question.options.length > 0) {
-        item.options = question.options.map(({ text, isCorrect, branchAction, branchNextId }) => {
+        item.options = question.options.map(({ text, isCorrect, branchAction, branchNextId, finishComment }) => {
           const option = { text, isCorrect };
+
+          // Итог варианта (ветвление) храним в архиве всегда: при смене перехода
+          // в импортированном курсе текст не потеряется.
+          if (finishComment) option.finishComment = finishComment;
 
           if (branchAction === 'finish') {
             option.branchAction = 'finish';

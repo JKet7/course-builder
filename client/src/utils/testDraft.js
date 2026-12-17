@@ -21,8 +21,8 @@ const optionTarget = (option) => {
 };
 
 const emptyOptions = () => [
-  { text: '', isCorrect: true, ...optionTarget() },
-  { text: '', isCorrect: false, ...optionTarget() },
+  { text: '', isCorrect: true, ...optionTarget(), finishComment: null },
+  { text: '', isCorrect: false, ...optionTarget(), finishComment: null },
 ];
 
 const emptyPairs = () => [
@@ -39,6 +39,8 @@ export function toDraft(question) {
     text: option.text ?? '',
     isCorrect: Boolean(option.isCorrect),
     ...optionTarget(option),
+    // Итог пути (ветвление): Tiptap JSON, хранится у варианта всегда.
+    finishComment: option.finishComment ?? null,
   }));
 
   const pairs = (question?.pairs ?? []).map((pair) => ({
@@ -74,7 +76,17 @@ export function toPayload(draft) {
           backImage: draft.backImage ?? '',
         }
       : { text: draft.text },
-    options: draft.type === 'single' || draft.type === 'multiple' ? draft.options : [],
+    // В ветвлении у варианта едут и переход, и итог пути (finishComment).
+    options:
+      draft.type === 'single' || draft.type === 'multiple'
+        ? draft.options.map((option) => ({
+            text: option.text,
+            isCorrect: Boolean(option.isCorrect),
+            branchAction: option.branchAction === 'finish' ? 'finish' : 'next',
+            branchNextId: option.branchNextId ?? null,
+            finishComment: option.finishComment ?? null,
+          }))
+        : [],
     pairs: draft.type === 'match' ? draft.pairs : [],
     // У карточки объяснения нет: обе стороны показываются сразу.
     explanation: isCard ? null : draft.explanation ?? null,

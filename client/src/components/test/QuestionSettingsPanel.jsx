@@ -1,50 +1,31 @@
 import Button from '../ui/Button.jsx';
 import Icon from '../ui/Icon.jsx';
 import { getQuestionTypeLabel, QUESTION_TYPES } from '../../utils/helpers.js';
-import {
-  BRANCH_QUESTION_TYPES,
-  optionTargetBadge,
-  optionTargetValue,
-  targetChoices,
-} from '../../utils/testEditor.js';
+import { BRANCH_QUESTION_TYPES } from '../../utils/testEditor.js';
 
 /**
  * Правая панель настроек вопроса (Context Panel) режима редактора.
  * Выезжает поверх списка при выборе карточки: тип, группа (в линейном
- * режиме), переходы вариантов в режиме ветвления и действия
- * «Дублировать» / «Удалить».
+ * режиме) и действия «Дублировать» / «Удалить». Переходы вариантов в
+ * ветвлении живут в строках вариантов — дублировать их здесь не нужно.
  */
 export default function QuestionSettingsPanel({
-  question,
   draft,
   groups = [],
-  blockQuestions = [],
   settings = {},
   onTypeChange,
   onGroupChange,
-  onTargetChange,
   onDuplicate,
   onDelete,
   onClose,
 }) {
   const branching = Boolean(settings.branching);
   const withOptions = draft.type === 'single' || draft.type === 'multiple';
-  const options = withOptions ? draft.options : [];
   // В ветвлении маршрут задают только варианты ответа — остальные типы скрыты.
   const typeChoices = branching
     ? QUESTION_TYPES.filter((item) => BRANCH_QUESTION_TYPES.includes(item.type))
     : QUESTION_TYPES;
   const currentTypeHidden = !typeChoices.some((item) => item.type === draft.type);
-
-  const choices = targetChoices(blockQuestions, question.id);
-  const knownIds = new Set(choices.map((choice) => choice.id));
-
-  // Вопрос могли удалить: такой переход показываем как «следующий по порядку».
-  const targetValue = (option) => {
-    const value = optionTargetValue(option);
-    if (value.startsWith('question:') && !knownIds.has(value.slice('question:'.length))) return 'next';
-    return value;
-  };
 
   return (
     <aside
@@ -93,63 +74,10 @@ export default function QuestionSettingsPanel({
         </label>
       )}
 
-      {branching ? (
-        withOptions ? (
-          <div className="question-settings__branch">
-            <span className="content-field__label">Логика перехода</span>
-            <p className="question-settings__hint">
-              Куда ведёт читателя каждый вариант ответа.
-              {draft.type === 'multiple' &&
-                ' Если выбрано несколько вариантов, маршрут задаёт первый выбранный по порядку.'}
-            </p>
-
-            <ul className="branch-list">
-              {options.map((option, index) => {
-                const badge = optionTargetBadge(option, blockQuestions);
-
-                return (
-                  <li className="branch-row" key={index}>
-                    <span className="branch-row__head">
-                      <span className="branch-row__text" title={option.text}>
-                        {option.text.trim() || `Вариант ${index + 1}`}
-                      </span>
-                      {badge && <span className="branch-row__badge">{badge}</span>}
-                    </span>
-
-                    <select
-                      className="tool-select"
-                      aria-label={`Переход для варианта ${index + 1}`}
-                      value={targetValue(option)}
-                      onChange={(event) => onTargetChange(index, event.target.value)}
-                    >
-                      <option value="next">Следующий по порядку</option>
-                      <option value="finish">Завершить (итог)</option>
-                      {choices.map((choice) => (
-                        <option key={choice.id} value={`question:${choice.id}`}>
-                          {choice.label}
-                        </option>
-                      ))}
-                    </select>
-                  </li>
-                );
-              })}
-            </ul>
-
-            {choices.length === 0 && (
-              <p className="question-settings__hint">
-                В блоке пока нет других вопросов — вариант может вести только к итогу.
-              </p>
-            )}
-          </div>
-        ) : (
-          <p className="question-settings__hint">
-            В режиме ветвления доступны только вопросы с вариантами ответа: {getQuestionTypeLabel(draft.type)} в
-            схеме не участвует.
-          </p>
-        )
-      ) : (
+      {branching && !withOptions && (
         <p className="question-settings__hint">
-          Включите «Режим ветвления» в настройках теста, чтобы задать переходы.
+          В режиме ветвления доступны только вопросы с вариантами ответа: {getQuestionTypeLabel(draft.type)} в
+          схеме не участвует.
         </p>
       )}
 

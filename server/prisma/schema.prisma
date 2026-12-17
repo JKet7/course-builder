@@ -176,6 +176,9 @@ model TestOption {
   // branchAction: next — следующий по порядку, finish — завершение (итог).
   branchNextId String? // id вопроса того же блока (TestQuestion)
   branchAction String  @default("next")
+  // Итог пути (Tiptap JSON): показывается читателю, когда вариант ведёт в
+  // «Завершить». Храним всегда — при смене перехода текст не теряется.
+  finishComment Json?
 
   question TestQuestion @relation(fields: [questionId], references: [id], onDelete: Cascade)
 
