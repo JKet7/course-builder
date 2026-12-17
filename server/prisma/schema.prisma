@@ -62,6 +62,7 @@ model Block {
   testSettings TestSettings?
   memoSlides   MemoSlide[]
   memoCells  MemoCell[]
+  glossarySections GlossarySection[]
   terms      GlossaryTerm[]
   progress  Progress[]
 
@@ -233,15 +234,39 @@ model MemoCell {
 }
 
 // ---------------------------------------------------------------- Глоссарий
-model GlossaryTerm {
-  id         String @id @default(cuid())
-  blockId    String
-  term       String // сортировка на клиенте по term (Intl.Collator('ru')), order не нужен
-  definition Json // Tiptap JSON
+// Раздел (глоссарий) — верхний уровень блока: название и порядок. Термины
+// лежат внутри раздела со своим порядком (`order`), а по алфавиту их
+// сортирует клиент (Intl.Collator('ru')). Раньше все термины были одним
+// списком, поэтому миграция кладёт их в раздел «Раздел 1».
+model GlossarySection {
+  id      String @id @default(cuid())
+  blockId String
+  title   String
+  order   Int    @default(0)
 
-  block Block @relation(fields: [blockId], references: [id], onDelete: Cascade)
+  block Block          @relation(fields: [blockId], references: [id], onDelete: Cascade)
+  terms GlossaryTerm[]
 
   @@index([blockId])
+  @@index([blockId, order])
+}
+
+model GlossaryTerm {
+  id         String  @id @default(cuid())
+  blockId    String
+  sectionId  String
+  term       String // простой текст заголовка — для списка терминов, поиска и ссылок
+  titleDoc   Json? // Tiptap JSON форматированного заголовка (жирный, курсив, ссылки, выравнивание)
+  definition Json // тело карточки: { version: 2, contents: [...] } или старый Tiptap JSON
+  related    Json? // связанные термины: массив id терминов этого же блока
+  order      Int     @default(0) // порядок редактора (когда алфавитная сортировка выключена)
+
+  block   Block           @relation(fields: [blockId], references: [id], onDelete: Cascade)
+  section GlossarySection @relation(fields: [sectionId], references: [id], onDelete: Cascade)
+
+  @@index([blockId])
+  @@index([sectionId])
+  @@index([sectionId, order])
 }
 
 // ---------------------------------------------------------------- Темы

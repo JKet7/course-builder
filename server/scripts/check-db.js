@@ -24,6 +24,7 @@ const tables = [
   'TestPair',
   'MemoSlide',
   'MemoCell',
+  'GlossarySection',
   'GlossaryTerm',
   'Theme',
   'Progress',
