@@ -3,6 +3,10 @@
  * длительность mm:ss / h:mm:ss, детерминированная волна, белый список
  * форматов и лимит 200 МБ.
  *
+ * С этапа 5 здесь же проверяются реестр активного плеера
+ * (utils/audioPlayer.js, п. 5.3) и зеркало сервера в helpers.js: тип «Аудио»,
+ * выравнивание, умолчания и ширина колонки в ряду (п. 6.7).
+ *
  * Запуск: node scripts/audio-check.mjs
  * Отчёт: client/audio-check.json
  */
@@ -10,11 +14,13 @@ import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
 import { writeFile } from 'node:fs/promises';
 import {
+  AUDIO_DEFAULT_SPEED,
   AUDIO_EXTENSIONS,
   AUDIO_EXTENSION_MIME,
   AUDIO_LARGE_SIZE,
   AUDIO_MIME_EXTENSIONS,
   AUDIO_MIME_TYPES,
+  AUDIO_SPEEDS,
   AUDIO_WAVE_BARS,
   AUDIO_WAVE_MAX_BARS,
   AUDIO_WAVE_MIN,
@@ -30,13 +36,30 @@ import {
   audioWaveSeed,
   formatAudioDuration,
   formatAudioRemaining,
+  formatAudioSpeed,
   isAudioExtension,
   isAudioMime,
+  isAudioSpeed,
   isDirectAudioUrl,
   isLargeAudioFile,
   isUploadedAudioUrl,
+  normalizeAudioSpeed,
   validateAudioFile,
 } from '../src/utils/audio.js';
+import {
+  claimAudioPlayer,
+  hasActiveAudioPlayer,
+  isActiveAudioPlayer,
+  releaseAudioPlayer,
+} from '../src/utils/audioPlayer.js';
+import {
+  AUDIO_ALIGNS,
+  AUDIO_TITLE_LIMIT,
+  CONTENT_TYPES,
+  contentRowSpans,
+  getContentType,
+  normalizeContentData,
+} from '../src/utils/helpers.js';
 
 const results = [];
 
@@ -310,6 +333,126 @@ check('AUDIO_MIME_EXTENSIONS: каждому MIME — только его рас
   assert.deepEqual(AUDIO_MIME_EXTENSIONS['audio/mpeg'], ['.mp3']);
   assert.deepEqual(AUDIO_MIME_EXTENSIONS['audio/aac'], ['.aac', '.m4a']);
   assert.equal(audioMimeType('audio/mp3'), 'audio/mpeg');
+});
+
+// ===== Скорость воспроизведения (0.25x / 0.5x / 1x / 1.5x / 2x) =====
+
+check('AUDIO_SPEEDS: набор скоростей и 1x по умолчанию', () => {
+  assert.deepEqual(AUDIO_SPEEDS, [0.25, 0.5, 1, 1.5, 2]);
+  assert.equal(AUDIO_DEFAULT_SPEED, 1);
+  assert.ok(AUDIO_SPEEDS.includes(AUDIO_DEFAULT_SPEED));
+});
+
+check('formatAudioSpeed: подписи 0.25x / 0.5x / 1x / 1.5x / 2x', () => {
+  assert.deepEqual(AUDIO_SPEEDS.map(formatAudioSpeed), ['0.25x', '0.5x', '1x', '1.5x', '2x']);
+  assert.equal(formatAudioSpeed('1.5'), '1.5x');
+  assert.equal(formatAudioSpeed(0.25), '0.25x');
+  assert.equal(formatAudioSpeed(2), '2x');
+});
+
+check('normalizeAudioSpeed: мусор и значения вне набора — 1x', () => {
+  assert.equal(normalizeAudioSpeed('0.5'), 0.5);
+  assert.equal(normalizeAudioSpeed(1.5), 1.5);
+  assert.equal(normalizeAudioSpeed(0), 1);
+  assert.equal(normalizeAudioSpeed(-1), 1);
+  assert.equal(normalizeAudioSpeed(3), 1);
+  assert.equal(normalizeAudioSpeed(0.75), 1);
+  assert.equal(normalizeAudioSpeed('быстро'), 1);
+  assert.equal(normalizeAudioSpeed(undefined), 1);
+  assert.equal(formatAudioSpeed('быстро'), '1x');
+  assert.equal(isAudioSpeed(0.5), true);
+  assert.equal(isAudioSpeed(3), false);
+});
+
+// ===== Реестр активного плеера (п. 5.3: одна запись играет за раз) =====
+
+check('audioPlayer: старт нового плеера ставит предыдущий на паузу', () => {
+  const log = [];
+  const first = () => log.push('first');
+  const second = () => log.push('second');
+
+  claimAudioPlayer(first);
+  assert.equal(hasActiveAudioPlayer(), true);
+  assert.equal(isActiveAudioPlayer(first), true);
+
+  claimAudioPlayer(second);
+  assert.deepEqual(log, ['first']);
+  assert.equal(isActiveAudioPlayer(second), true);
+  assert.equal(isActiveAudioPlayer(first), false);
+
+  // Повторное заявление того же плеера не ставит его на паузу сам себя
+  claimAudioPlayer(second);
+  assert.deepEqual(log, ['first']);
+
+  // Освободить чужое место нельзя: реестр освобождает только владелец
+  releaseAudioPlayer(first);
+  assert.equal(isActiveAudioPlayer(second), true);
+
+  releaseAudioPlayer(second);
+  assert.equal(hasActiveAudioPlayer(), false);
+
+  // Повторное освобождение и не-функция — без ошибок
+  releaseAudioPlayer(second);
+  claimAudioPlayer(null);
+  assert.equal(hasActiveAudioPlayer(), false);
+});
+
+check('audioPlayer: сбой паузы предыдущего не мешает новому плееру', () => {
+  const broken = () => {
+    throw new Error('плеер уже размонтирован');
+  };
+  const next = () => {};
+
+  claimAudioPlayer(broken);
+  claimAudioPlayer(next);
+  assert.equal(isActiveAudioPlayer(next), true);
+
+  releaseAudioPlayer(next);
+});
+
+// ===== Зеркало сервера в helpers.js (п. 6.7) =====
+
+check('helpers: тип «Аудио» — в списке контента сразу после «Видео»', () => {
+  const types = CONTENT_TYPES.map((item) => item.type);
+  assert.equal(types.indexOf('audio'), types.indexOf('video') + 1);
+
+  const meta = getContentType('audio');
+  assert.equal(meta.label, 'Аудио');
+  assert.equal(meta.icon, 'headphones');
+});
+
+check('helpers: AUDIO_ALIGNS и AUDIO_TITLE_LIMIT совпадают с сервером', () => {
+  assert.deepEqual(AUDIO_ALIGNS.map((item) => item.value), ['left', 'center', 'right']);
+  assert.equal(AUDIO_TITLE_LIMIT, 200);
+});
+
+check('helpers: умолчания audio совпадают с defaultContentData на сервере', () => {
+  assert.deepEqual(normalizeContentData('audio', null), {
+    fileId: null,
+    url: '',
+    title: '',
+    duration: 0,
+    mimeType: '',
+    size: 0,
+    align: 'center',
+  });
+
+  assert.deepEqual(normalizeContentData('audio', { url: '/uploads/a.mp3', title: 'Запись' }), {
+    fileId: null,
+    url: '/uploads/a.mp3',
+    title: 'Запись',
+    duration: 0,
+    mimeType: '',
+    size: 0,
+    align: 'center',
+  });
+});
+
+check('helpers: аудио держит авторскую ширину колонки в ряду (как видео)', () => {
+  // Неполный ряд 33 % + 33 %: текст забирает остаток, аудио — свои 4 колонки
+  assert.deepEqual(contentRowSpans([{ type: 'audio', width: 33 }, { type: 'text', width: 33 }]), [4, 8]);
+  // Два «жёстких» блока не растягиваются вовсе
+  assert.deepEqual(contentRowSpans([{ type: 'audio', width: 33 }, { type: 'video', width: 33 }]), [4, 4]);
 });
 
 const failed = results.filter((item) => !item.ok);

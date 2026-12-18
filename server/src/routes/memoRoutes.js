@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { createCell, deleteCell, listCells, reorderCells, updateCell } from '../controllers/memoController.js';
+import { createCell, deleteCell, duplicateCell, listCells, reorderCells, updateCell } from '../controllers/memoController.js';
 import { editorOnly, requireAuth } from '../middleware/auth.js';
 import { audit } from '../middleware/audit.js';
 import { validate } from '../middleware/validate.js';
@@ -25,6 +25,7 @@ router.use(requireAuth);
 router.get('/', listCells);
 router.put('/reorder', editorOnly, validate(reorderRules), auditCell, reorderCells);
 router.post('/', editorOnly, validate(createRules), auditCell, createCell);
+router.post('/:id/duplicate', editorOnly, auditCell, duplicateCell);
 router.put('/:id', editorOnly, auditCell, updateCell);
 router.delete('/:id', editorOnly, auditCell, deleteCell);
 

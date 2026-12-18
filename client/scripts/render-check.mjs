@@ -429,6 +429,56 @@ try {
   const theoryHtml = render(TheoryBlock, '/block/block-1', { block: theoryBlock });
   check('theory: панель инструментов', theoryHtml.includes('toolbar') && theoryHtml.includes('Добавить контент'));
   check('theory: кнопки форматирования', theoryHtml.includes('Жирный') && theoryHtml.includes('Курсив') && theoryHtml.includes('Ссылка'));
+
+  // Кнопка «Цвет текста»: буква A, под ней полоска текущего цвета, справа ▾.
+  // Раньше значок был «T + A» и не читался как «цвет букв».
+  const colorButtonHtml =
+    theoryHtml.match(/<button[^>]*class="[^"]*toolbar-color-text[^"]*"[^>]*>[\s\S]*?<\/button>/)?.[0] ?? '';
+  check(
+    'тулбар: кнопка «Цвет текста» — A с полоской и ▾ (без T рядом с A)',
+    colorButtonHtml.includes('aria-label="Цвет текста"') &&
+      colorButtonHtml.includes('aria-haspopup="menu"') &&
+      colorButtonHtml.includes('toolbar-color-text__letter') &&
+      colorButtonHtml.includes('toolbar-color-text__bar') &&
+      !colorButtonHtml.includes('lucide-type'),
+    colorButtonHtml.slice(0, 180),
+  );
+  check(
+    'тулбар: кнопка выделения — своя иконка и свой класс, не «Цвет текста»',
+    theoryHtml.includes('toolbar-color-highlight') &&
+      theoryHtml.includes('aria-label="Выделение цветом"') &&
+      !colorButtonHtml.includes('aria-label="Выделение цветом"'),
+  );
+
+  const formatGroupSource = await readFile(
+    new URL('../src/components/editor/toolbar/FormatGroup.jsx', import.meta.url),
+    'utf8',
+  );
+  check(
+    'тулбар: палитра «Цвет текста» с заголовком и «Цветами системы»',
+    formatGroupSource.includes('<span className="tool-colors__title">Цвет текста</span>') &&
+      formatGroupSource.includes('<span className="tool-colors__title">Цвета системы</span>') &&
+      formatGroupSource.includes('Цвет по умолчанию'),
+  );
+  check(
+    'тулбар: выделение и цвет текста — разные кнопки (класс и иконка)',
+    formatGroupSource.includes('buttonClassName="toolbar-color-highlight"') &&
+      formatGroupSource.includes('icon="highlight"') &&
+      formatGroupSource.includes('buttonClassName="toolbar-color-text"') &&
+      formatGroupSource.includes('toolbar-color-text__glyph'),
+  );
+
+  const toolbarDropdownSource = await readFile(
+    new URL('../src/components/editor/toolbar/ToolbarDropdown.jsx', import.meta.url),
+    'utf8',
+  );
+  check(
+    'тулбар: палитра ходит по стрелкам, закрывается по Esc, aria-label не пустой',
+    toolbarDropdownSource.includes("event.key === 'ArrowDown'") &&
+      toolbarDropdownSource.includes("event.key === 'ArrowUp'") &&
+      toolbarDropdownSource.includes("event.key === 'Escape'") &&
+      toolbarDropdownSource.includes('aria-label={ariaLabel ?? (label || title || undefined)}'),
+  );
   check(
     'theory: группа списков',
     theoryHtml.includes('Многоуровневый список') &&
@@ -2266,8 +2316,11 @@ try {
   );
   check('test (edit): лимит вариантов и счётчик', testEdit.includes('Добавить вариант') && testEdit.includes('из 12'));
   check(
-    'test (edit): пары сопоставления с перетаскиванием',
-    testEdit.includes('pair-row__grip') && testEdit.includes('Головной убор') && testEdit.includes('Добавить пару'),
+    'test (edit): пары сопоставления перетаскиваются целиком, без ручки',
+    !testEdit.includes('pair-row__grip') &&
+      /class="pair-row"[^>]*\sdraggable="true"/.test(testEdit) &&
+      testEdit.includes('Головной убор') &&
+      testEdit.includes('Добавить пару'),
   );
   check(
     'test (edit): обе стороны карточки с картинками',
@@ -3965,17 +4018,31 @@ try {
         width: 100,
         data: { title: 'Проверка', columns: 1, items: [{ id: 'i1', text: 'Взять огнетушитель', checked: false }] },
       },
+      {
+        id: 'fr-audio',
+        type: 'audio',
+        width: 100,
+        data: {
+          fileId: 'file-audio-1',
+          url: '/uploads/plan-audio.mp3',
+          title: 'Озвучка инструкции',
+          duration: 65,
+          mimeType: 'audio/mpeg',
+          size: 2048,
+          align: 'center',
+        },
+      },
     ],
   };
 
   check(
     'contentBody: типы, ширины и id фрагментов сохраняются',
     contentBodyContents(richBody, 'card-1').map((item) => `${item.id}:${item.type}:${item.width}`).join(',') ===
-      'fr-text:text:50,fr-image:image:50,fr-checklist:checklist:100',
+      'fr-text:text:50,fr-image:image:50,fr-checklist:checklist:100,fr-audio:audio:100',
   );
   check(
     'contentBody: текст для поиска по всем фрагментам',
-    ['Инструкция по охране труда', 'План эвакуации', 'Взять огнетушитель'].every((text) =>
+    ['Инструкция по охране труда', 'План эвакуации', 'Взять огнетушитель', 'Озвучка инструкции'].every((text) =>
       contentBodyToText(richBody).includes(text),
     ),
   );
@@ -4010,7 +4077,8 @@ try {
     'memo (edit): фрагменты карточки — с редакторами',
     memoRichEdit.includes('content-card__head') &&
       memoRichEdit.includes('Ширина колонки') &&
-      memoRichEdit.includes('Взять огнетушитель'),
+      memoRichEdit.includes('Взять огнетушитель') &&
+      memoRichEdit.includes('audio-dropzone'),
   );
 
   seed(useUiStore, { uiMode: 'view' });
@@ -4021,6 +4089,14 @@ try {
       memoRichView.includes('src="/uploads/plan.png"') &&
       memoRichView.includes('Взять огнетушитель') &&
       !memoRichView.includes('content-card__head'),
+  );
+  check(
+    'memo (view): аудио в карточке — пузырь плеера, а не редактор',
+    memoRichView.includes('audio-bubble') &&
+      memoRichView.includes('aria-label="Скачать аудио"') &&
+      memoRichView.includes('Озвучка инструкции') &&
+      memoRichView.includes('src="/uploads/plan-audio.mp3"') &&
+      !memoRichView.includes('audio-dropzone'),
   );
 
   seed(useGlossaryStore, {
@@ -4065,6 +4141,13 @@ try {
       glossaryRichView.includes('Взять огнетушитель') &&
       !glossaryRichView.includes('Документ проверки'),
   );
+  check(
+    'glossary (view): аудио в определении — пузырь плеера',
+    glossaryRichView.includes('audio-bubble') &&
+      glossaryRichView.includes('Озвучка инструкции') &&
+      glossaryRichView.includes('src="/uploads/plan-audio.mp3"') &&
+      !glossaryRichView.includes('audio-dropzone'),
+  );
 
   seed(useUiStore, { uiMode: 'edit' });
   const glossaryRichEdit = render(GlossaryBlock, '/block/block-glossary', { block: glossaryBlockData });
@@ -4072,6 +4155,10 @@ try {
     'glossary (edit): в определении доступны все типы контента',
     CONTENT_TYPES.every((item) => glossaryRichEdit.includes(`>${item.label}<`)) &&
       glossaryRichEdit.includes('Добавить фрагмент в новый ряд'),
+  );
+  check(
+    'glossary (edit): аудио в определении — редактор с зоной загрузки',
+    glossaryRichEdit.includes('audio-dropzone') && glossaryRichEdit.includes('audio-bubble'),
   );
 
   check('glossary (view): панели инструментов нет', !glossaryView.includes('role="toolbar"'));
@@ -4085,9 +4172,15 @@ try {
     'import: не ZIP отклоняется',
     Boolean(validateArchiveFile({ name: 'course.rar', size: 1024 })),
   );
+  // Аудио (ТЗ «Аудио», этап 8): с записями архив бывает больше — потолок 250 МБ,
+  // а 50 МБ для курса без аудио проверяет сервер по манифесту.
   check(
-    'import: архив больше 50 МБ отклоняется',
-    Boolean(validateArchiveFile({ name: 'course.zip', size: 51 * 1024 * 1024 })),
+    'import: архив больше 250 МБ отклоняется',
+    Boolean(validateArchiveFile({ name: 'course.zip', size: 251 * 1024 * 1024 })),
+  );
+  check(
+    'import: архив с аудио до 250 МБ проходит проверку файла',
+    validateArchiveFile({ name: 'course.zip', size: 200 * 1024 * 1024 }) === null,
   );
 
   seed(useCourseStore, { courses: [], loading: false, loaded: true, error: null });
@@ -4180,6 +4273,21 @@ try {
                 dataVersion: 1,
                 data: { columns: 2, rows: 2, cells: [['Класс', 'Срок'], ['A', '1 год']], headerRow: true },
               },
+              {
+                id: 'pb-c5',
+                type: 'audio',
+                width: 100,
+                dataVersion: 1,
+                data: {
+                  fileId: 'pb-audio-file',
+                  url: '/uploads/pb-audio.mp3',
+                  title: 'Оповещение о пожаре',
+                  duration: 65,
+                  mimeType: 'audio/mpeg',
+                  size: 4096,
+                  align: 'left',
+                },
+              },
             ],
           },
           { id: 'pb-slide-2', title: 'Пустой слайд', order: 1, contents: [] },
@@ -4242,6 +4350,12 @@ try {
                         items: [{ id: '1', text: 'Проверить огнетушитель', checked: false }],
                       },
                     },
+                    {
+                      id: 'pb-f3',
+                      type: 'audio',
+                      width: 100,
+                      data: { url: 'https://example.org/signal.mp3', title: '', duration: 125, align: 'center' },
+                    },
                   ],
                 },
               },
@@ -4296,6 +4410,12 @@ try {
                       width: 100,
                       data: printDoc('Проводится раз в квартал'),
                     },
+                    {
+                      id: 'pb-f4',
+                      type: 'audio',
+                      width: 100,
+                      data: { url: '/uploads/fire-talk.ogg', title: 'Разбор пожара', duration: 3725, align: 'center' },
+                    },
                   ],
                 },
               },
@@ -4343,6 +4463,31 @@ try {
     printHtml.includes('https://youtu.be/abc123') && printHtml.includes('Видеоинструкция') && !printHtml.includes('<iframe'),
   );
   check('print: таблица контента', printHtml.includes('Класс') && printHtml.includes('1 год'));
+
+  // Аудио (п. 7.4 ТЗ «Аудио»): вместо плеера — строка с наушниками, подписью,
+  // длительностью и ссылкой; подписи нет — «Аудио, mm:ss».
+  const printAudio = printHtml.slice(printHtml.indexOf('print-audio'), printHtml.indexOf('print-audio') + 900);
+  check(
+    'print: аудио — строкой: наушники, подпись, длительность, ссылка',
+    printHtml.includes('class="print-audio"') &&
+      /class="print-audio"><svg[^>]*headphones/.test(printHtml) &&
+      printAudio.includes('Оповещение о пожаре') &&
+      printAudio.includes('01:05') &&
+      printAudio.includes('href="/uploads/pb-audio.mp3"'),
+    printAudio.slice(0, 300),
+  );
+  check(
+    'print: аудио — без плеера и медиаэлемента',
+    !printHtml.includes('audio-bubble') && !printHtml.includes('<audio'),
+  );
+  check(
+    'print: аудио без подписи — «Аудио, mm:ss»',
+    printHtml.includes('Аудио, 02:05') && printHtml.includes('href="https://example.org/signal.mp3"'),
+  );
+  check(
+    'print: аудио в глоссарии — подпись и длительность с часами',
+    printHtml.includes('Разбор пожара') && printHtml.includes('1:02:05') && printHtml.includes('href="/uploads/fire-talk.ogg"'),
+  );
 
   check(
     'print: вопрос, группа и варианты',
@@ -4571,6 +4716,193 @@ try {
   check('csv: предпросмотр сворачивает остаток', csvPreviewHtml.includes('…и ещё 2'));
 
 
+
+  // 11.2 Аудио (этап 6 ТЗ): редактор, пузырь-плеер, чтение без рамки и защита
+  // тела карточки от черновика без ссылки.
+  const { default: AudioEditor } = await vite.ssrLoadModule('/src/components/content/editors/AudioEditor.jsx');
+  const { default: AudioBubble } = await vite.ssrLoadModule('/src/components/content/AudioBubble.jsx');
+  const { default: AudioGrid } = await vite.ssrLoadModule('/src/components/content/ContentGrid.jsx');
+  const { contentBodyForSave } = await vite.ssrLoadModule('/src/utils/contentBody.js');
+  const { isAudioSource } = await vite.ssrLoadModule('/src/utils/audio.js');
+  const { getContentType } = await vite.ssrLoadModule('/src/utils/helpers.js');
+
+  const audioData = {
+    fileId: 'file-audio-1',
+    url: '/uploads/voice.mp3',
+    title: 'Вводный инструктаж',
+    duration: 65,
+    mimeType: 'audio/mpeg',
+    size: 12345,
+    align: 'right',
+  };
+  const audioContent = { id: 'content-audio', type: 'audio', width: 50, data: audioData };
+  const audioHtml = renderToStaticMarkup(React.createElement(ContentRenderer, { content: audioContent }));
+
+  check(
+    'audio (view): плеер-пузырь с волной и перемоткой',
+    audioHtml.includes('content-audio') &&
+      audioHtml.includes('audio-bubble__play') &&
+      audioHtml.includes('role="slider"') &&
+      audioHtml.includes('audio-bubble__bars--played'),
+    audioHtml.slice(0, 200),
+  );
+  check(
+    'audio (view): длительность и подпись записи',
+    audioHtml.includes('>01:05<') && audioHtml.includes('Вводный инструктаж'),
+  );
+  check('audio (view): файл тянется только по метаданным', audioHtml.includes('preload="metadata"'));
+  check(
+    'audio (view): кнопка «Скачать» с именем файла',
+    audioHtml.includes('aria-label="Скачать аудио"') && audioHtml.includes('download="voice.mp3"'),
+  );
+  // Скорость воспроизведения: селект 0.25x–2x в строке плеера, по умолчанию 1x
+  // (standard-набор плееров); выбранная нестандартная скорость подсвечена.
+  const audioSpeedHtml = audioHtml.slice(audioHtml.indexOf('audio-bubble__speed'));
+  check(
+    'audio (view): скорость — селект 0.25x / 0.5x / 1x / 1.5x / 2x, по умолчанию 1x',
+    audioHtml.includes('aria-label="Скорость воспроизведения"') &&
+      audioHtml.includes('<option value="1" selected="">1x</option>') &&
+      ['0.25x', '0.5x', '1.5x', '2x'].every((label) => audioSpeedHtml.includes(`>${label}</option>`)) &&
+      !audioHtml.includes('is-changed'),
+    audioSpeedHtml.slice(0, 260),
+  );
+
+  const externalAudioHtml = renderToStaticMarkup(
+    React.createElement(AudioBubble, {
+      data: { url: 'https://cdn.test/records/lesson-2.ogg', title: '', duration: 0 },
+    }),
+  );
+  check(
+    'audio (view): внешняя ссылка открывается в новой вкладке',
+    externalAudioHtml.includes('target="_blank"') &&
+      externalAudioHtml.includes('rel="noopener noreferrer"') &&
+      externalAudioHtml.includes('download="lesson-2.ogg"'),
+  );
+  check('audio (view): до метаданных время «--:--»', externalAudioHtml.includes('>--:--<'));
+
+  const emptyAudioHtml = renderToStaticMarkup(
+    React.createElement(ContentRenderer, { content: { id: 'content-audio-empty', type: 'audio', data: { url: '' } } }),
+  );
+  check(
+    'audio (view): пустое состояние без плеера',
+    emptyAudioHtml.includes('Аудио не добавлено') && !emptyAudioHtml.includes('audio-bubble__media'),
+  );
+
+  // Чтение карточки: рамки и шапки нет, выравнивание берётся из data.align.
+  const audioGridHtml = renderToStaticMarkup(
+    React.createElement(AudioGrid, { contents: [audioContent], canEdit: false }),
+  );
+  check(
+    'audio (view): карточка без рамки и шапки, выравнивание из data',
+    audioGridHtml.includes('content-card--view') &&
+      audioGridHtml.includes('content-card--audio') &&
+      audioGridHtml.includes('data-align="right"') &&
+      !audioGridHtml.includes('content-card__head'),
+  );
+
+  const audioDraftHtml = renderToStaticMarkup(
+    React.createElement(AudioEditor, {
+      content: { id: 'content-audio-draft', type: 'audio', data: undefined },
+      onChange: noop,
+    }),
+  );
+  check(
+    'audio (editor): пустой черновик — дропзон вместо плеера',
+    audioDraftHtml.includes('audio-dropzone__btn') &&
+      audioDraftHtml.includes('Перетащите аудиофайл') &&
+      !audioDraftHtml.includes('audio-bubble__play'),
+  );
+  check(
+    'audio (editor): форматы и лимит 200 МБ в подсказке',
+    audioDraftHtml.includes('MP3, WAV, M4A, AAC, OGG, Opus, FLAC, WebM — до 200 МБ'),
+  );
+  check(
+    'audio (editor): поля ссылки, подписи и выравнивания',
+    audioDraftHtml.includes('Ссылка на аудиофайл') &&
+      audioDraftHtml.includes('Подпись') &&
+      audioDraftHtml.includes('Выравнивание в колонке') &&
+      audioDraftHtml.includes('Длительность записи: --:--'),
+  );
+
+  const audioFilledHtml = renderToStaticMarkup(
+    React.createElement(AudioEditor, { content: audioContent, onChange: noop }),
+  );
+  check(
+    'audio (editor): после загрузки — предпросмотр и «Заменить аудио»',
+    audioFilledHtml.includes('audio-dropzone has-file') &&
+      audioFilledHtml.includes('audio-bubble__play') &&
+      audioFilledHtml.includes('Заменить аудио'),
+  );
+  // React 19 в SSR пишет атрибут как maxLength (HTML-имя — maxlength): принимаем оба.
+  const audioTitleLimit = audioFilledHtml.includes('maxLength="200"') || audioFilledHtml.includes('maxlength="200"');
+  check(
+    'audio (editor): значения полей из data и сохранённая длительность',
+    audioFilledHtml.includes('value="Вводный инструктаж"') &&
+      audioTitleLimit &&
+      audioFilledHtml.includes('Длительность записи: 01:05') &&
+      audioFilledHtml.includes('<option value="right" selected="">Справа</option>'),
+    `title=${audioFilledHtml.includes('value="Вводный инструктаж"')} limit=${audioTitleLimit}`,
+  );
+
+  // Встраиваемых плееров у аудио нет: ссылка на YouTube — ошибка под полем, и
+  // плеер по заведомо битому адресу не рисуется.
+  const audioBadHtml = renderToStaticMarkup(
+    React.createElement(AudioEditor, {
+      content: { id: 'content-audio-bad', type: 'audio', data: { url: 'https://youtu.be/abc123' } },
+      onChange: noop,
+    }),
+  );
+  check(
+    'audio (editor): встраиваемая ссылка отклонена, плеера нет',
+    audioBadHtml.includes('Нужна прямая ссылка на аудиофайл') && !audioBadHtml.includes('audio-bubble__play'),
+  );
+
+  // Тело карточки «Памятка»/«Глоссарий»: сервер отвечает 400 на всё тело, если
+  // в нём есть аудио с пустым url, поэтому черновик отфильтровывается при
+  // отправке, но остаётся в форме (п. 6.5 ТЗ).
+  const audioBody = {
+    version: 2,
+    contents: [
+      { id: 'f-text', type: 'text', width: 100, data: printDoc('Правило') },
+      { id: 'f-audio-draft', type: 'audio', width: 100, data: { url: '' } },
+      { id: 'f-audio-ok', type: 'audio', width: 50, data: audioData },
+    ],
+  };
+  const audioBodySaved = contentBodyForSave(audioBody);
+  check(
+    'audio (body): черновик без ссылки не уходит на сервер',
+    audioBodySaved.contents.length === 2 &&
+      audioBodySaved.contents.every((item) => item.type !== 'audio' || isAudioSource(item.data.url)),
+  );
+  check('audio (body): черновик остался в форме', audioBody.contents.length === 3);
+
+  check(
+    'audio (grid): аудио держит авторскую ширину',
+    spansOf([{ type: 'audio', width: 33 }]) === '[4]',
+    spansOf([{ type: 'audio', width: 33 }]),
+  );
+  const audioCardAt = globalsCss.indexOf('.content-card--audio {');
+  const audioCardBlock = audioCardAt === -1 ? '' : globalsCss.slice(audioCardAt, globalsCss.indexOf('}', audioCardAt));
+  check(
+    'audio (css): карточка не растягивается и не уезжает в центр ряда',
+    audioCardBlock.includes('flex-grow: 0') &&
+      !globalsCss.includes(".slide-row > .content-card--audio[data-align='center']"),
+  );
+  check(
+    'audio (css): выравнивание внутри колонки',
+    globalsCss.includes(".content-card--audio[data-align='center'] .content-audio") &&
+      globalsCss.includes(".content-card--audio[data-align='right'] .content-audio"),
+  );
+  check(
+    'audio (css): дропзон, прогресс загрузки и цвета волны из темы',
+    globalsCss.includes('.audio-dropzone__btn') &&
+      globalsCss.includes('.audio-upload__bar') &&
+      globalsCss.includes('--audio-wave-played: var(--color-primary)'),
+  );
+  check(
+    'audio (menu): пункт «Аудио» с иконкой наушников',
+    getContentType('audio').label === 'Аудио' && getContentType('audio').icon === 'headphones',
+  );
 
   // 12. Остальные маршруты не падают при рендере
   for (const path of ['/course/course-1', '/block/block-1', '/themes', '/course/print-course/print']) {

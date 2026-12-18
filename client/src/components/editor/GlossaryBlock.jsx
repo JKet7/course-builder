@@ -50,6 +50,7 @@ export default function GlossaryBlock({ block }) {
   const addTerm = useGlossaryStore((state) => state.addTerm);
   const updateTerm = useGlossaryStore((state) => state.updateTerm);
   const deleteTerm = useGlossaryStore((state) => state.deleteTerm);
+  const duplicateTerm = useGlossaryStore((state) => state.duplicateTerm);
   const reorderTerms = useGlossaryStore((state) => state.reorderTerms);
   const addSection = useGlossaryStore((state) => state.addSection);
   const renameSection = useGlossaryStore((state) => state.renameSection);
@@ -211,6 +212,30 @@ export default function GlossaryBlock({ block }) {
   // Новый порядок терминов после drag-and-drop (когда «В алфавитном порядке» выключено)
   const handleReorder = async (orderedIds) => {
     const result = await reorderTerms(block.id, activeSectionId, orderedIds);
+    if (!result.ok) setActionError(result.message);
+  };
+
+  // Автосохранение открытого термина: перед дублированием дожидаемся его
+  const termFlush = useRef(null);
+
+  /**
+   * «Дублировать» из меню «⋮»: сначала дожидаемся автосохранения определения
+   * активного термина (700 мс), иначе копия получила бы старый текст.
+   */
+  const handleDuplicateTerm = async (term) => {
+    if (!term) return;
+
+    setActionError(null);
+
+    if (term.id === activeTerm?.id) {
+      const saved = await termFlush.current?.();
+      if (saved && saved.ok === false) {
+        setActionError('Термин не сохранён — копия не создана');
+        return;
+      }
+    }
+
+    const result = await duplicateTerm(term.id);
     if (!result.ok) setActionError(result.message);
   };
 
@@ -386,6 +411,8 @@ export default function GlossaryBlock({ block }) {
             onQueryChange={setQuery}
             onAlphabeticalChange={setAlphabetical}
             onReorder={handleReorder}
+            onDuplicate={canEdit ? handleDuplicateTerm : undefined}
+            onDelete={canEdit ? (term) => setPendingDelete({ kind: 'term', item: term }) : undefined}
           />
 
           <div className="glossary__main">
@@ -399,6 +426,7 @@ export default function GlossaryBlock({ block }) {
                   related={relatedTerms}
                   sections={sections}
                   onSelectRelated={handleRelatedSelect}
+                  flushRef={termFlush}
                   highlighted={activeTerm.id === targetTermId}
                   onLinkClick={onInternalLink}
                   onSave={updateTerm}

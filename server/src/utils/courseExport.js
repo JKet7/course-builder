@@ -12,10 +12,14 @@
  * smoke-step14). Порядок сущностей задаётся массивами (orderBy в запросе),
  * `order` в манифест не попадает; у вопросов вместо `groupId` — `groupIndex`.
  *
- * Картинки берутся из server/uploads и попадают в архив под своим именем;
- * ссылки в манифесте (fileId и /uploads/...) — исходные, их заменяет импорт.
+ * Картинки и аудио берутся из server/uploads и попадают в архив под своим
+ * именем; ссылки в манифесте (fileId и /uploads/...) — исходные, их заменяет импорт.
  * Если файл из БД отсутствует на диске, архив собрать нельзя: импорт такого
  * архива вернул бы 400, поэтому экспорт честно отвечает 409.
+ *
+ * Аудио (ТЗ «Аудио», этап 8) ведёт себя как картинка, но со своими лимитами:
+ * файл до 200 МБ, отдельный счётчик `ARCHIVE_LIMITS.audio` (200) и `stats.audio`,
+ * а архив с аудио может быть больше (250 МБ / 600 МБ распакованного).
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -24,10 +28,12 @@ import {
   ARCHIVE_FORMAT,
   ARCHIVE_LIMITS,
   ARCHIVE_VERSION,
+  AUDIO_MAX_ARCHIVE_SIZE,
+  AUDIO_MAX_UNPACKED_SIZE,
   MAX_ARCHIVE_SIZE,
   MAX_UNPACKED_SIZE,
 } from './courseArchive.js';
-import { MAX_IMAGE_SIZE, UPLOADS_DIR } from './uploads.js';
+import { AUDIO_MIME_EXT, MAX_AUDIO_SIZE, MAX_IMAGE_SIZE, UPLOADS_DIR } from './uploads.js';
 
 const MB = 1024 * 1024;
 
@@ -104,8 +110,9 @@ export const COURSE_EXPORT_SELECT = {
 const isUploadPath = (value) => typeof value === 'string' && value.startsWith('/uploads/');
 
 /**
- * Ссылки на файлы в курсе: id картинок и пути /uploads/... (контент + обложки).
- * Контроллер по ним достаёт записи File из БД.
+ * Ссылки на файлы в курсе: id файлов и пути /uploads/... (контент, обложки,
+ * аудио в телах карточек памятки и глоссария). Контроллер по ним достаёт
+ * записи File из БД.
  */
 export function collectFileRefs(course) {
   const ids = new Set();
@@ -118,14 +125,32 @@ export function collectFileRefs(course) {
     if (isUploadPath(url)) paths.add(url);
   };
 
+  /** Аудиофрагменты тела карточки (памятка, глоссарий). */
+  const addBodyFiles = (body) => {
+    for (const fragment of body?.contents ?? []) {
+      if (fragment?.type === 'audio') addImage(fragment.data);
+    }
+  };
+
   for (const block of course.blocks ?? []) {
     if (isUploadPath(block.coverImage)) paths.add(block.coverImage);
 
     for (const slide of block.slides ?? []) {
       for (const content of slide.contents ?? []) {
-        if (content.type === 'image') addImage(content.data);
+        if (content.type === 'image' || content.type === 'audio') addImage(content.data);
       }
     }
+
+    // Аудио в телах карточек: запись тоже едет в архив (ТЗ «Аудио», п. 8.1).
+    for (const slide of block.memoSlides ?? []) {
+      for (const cell of slide.cells ?? []) addBodyFiles(cell?.body);
+    }
+
+    for (const section of block.glossarySections ?? []) {
+      for (const term of section.terms ?? []) addBodyFiles(term?.definition);
+    }
+
+    for (const term of block.terms ?? []) addBodyFiles(term?.definition);
 
     // Карточки теста: изображения сторон хранятся ссылками /uploads/...
     for (const question of block.questions ?? []) {
@@ -138,6 +163,50 @@ export function collectFileRefs(course) {
   }
 
   return { ids, paths };
+}
+
+/**
+ * Сколько в курсе аудиофрагментов: слайды теории, карточки памятки, термины
+ * глоссария. Один и тот же счётчик нужен экспорту (лимит и `stats.audio`) и
+ * импорту (ответ клиенту), поэтому функция живёт здесь.
+ */
+export function countAudioFragments(blocks = []) {
+  const fromBody = (body) => (body?.contents ?? []).filter((fragment) => fragment?.type === 'audio').length;
+
+  let count = 0;
+
+  for (const block of blocks) {
+    for (const slide of block.slides ?? []) {
+      count += (slide.contents ?? []).filter((content) => content?.type === 'audio').length;
+    }
+
+    for (const slide of block.memoSlides ?? []) {
+      for (const cell of slide.cells ?? []) count += fromBody(cell?.body);
+    }
+
+    // У глоссария термины лежат в разделах; плоский список — старые данные.
+    const terms = (block.glossarySections ?? []).flatMap((section) => section.terms ?? []);
+    for (const term of terms.length > 0 ? terms : block.terms ?? []) count += fromBody(term?.definition);
+  }
+
+  return count;
+}
+
+/**
+ * Тело карточки (памятка, глоссарий): аудиофрагменты получают ссылки на файлы
+ * архива, остальные фрагменты едут как есть.
+ */
+function resolveBodyAudio(body, resolveFile) {
+  if (!Array.isArray(body?.contents)) return body;
+
+  return {
+    ...body,
+    contents: body.contents.map((fragment) => {
+      if (fragment?.type !== 'audio') return fragment;
+      const resolved = resolveFile(fragment.data);
+      return resolved ? { ...fragment, data: resolved.data } : fragment;
+    }),
+  };
 }
 
 /** Имя файла внутри архива: только безопасные символы, без коллизий. */
@@ -185,16 +254,17 @@ function asciiFileName(title) {
 
 /**
  * Манифест одного блока: общие поля + содержимое, допустимое для его типа.
- * resolveImage(data, url?) — как картинку положить в архив; функция экспорта
- * одного блока (blockTransferController) передаёт заглушку «файл уже на сервере».
+ * resolveFile(data, url?) — как картинку или аудио положить в архив; функция
+ * экспорта одного блока (blockTransferController) передаёт заглушку «файл уже
+ * на сервере».
  */
-export function buildBlockManifest(block, resolveImage) {
+export function buildBlockManifest(block, resolveFile) {
   const result = { type: block.type, title: block.title };
 
   if (block.description) result.description = block.description;
 
   if (block.coverImage) {
-    const cover = isUploadPath(block.coverImage) ? resolveImage(null, block.coverImage) : null;
+    const cover = isUploadPath(block.coverImage) ? resolveFile(null, block.coverImage) : null;
     result.coverImage = cover?.file ? cover.file.path : block.coverImage;
   }
 
@@ -208,8 +278,9 @@ export function buildBlockManifest(block, resolveImage) {
           ...(content.dataVersion ? { dataVersion: content.dataVersion } : {}),
         };
 
-        if (content.type === 'image') {
-          const resolved = resolveImage(content.data);
+        // Картинка и аудио: файл из uploads едет в архив, ссылки — исходные.
+        if (content.type === 'image' || content.type === 'audio') {
+          const resolved = resolveFile(content.data);
           item.data = resolved ? resolved.data : content.data;
         } else {
           item.data = content.data;
@@ -260,7 +331,7 @@ export function buildBlockManifest(block, resolveImage) {
       if (question.type === 'card') {
         for (const key of ['frontImage', 'backImage']) {
           if (!isUploadPath(data[key])) continue;
-          const resolved = resolveImage(null, data[key]);
+          const resolved = resolveFile(null, data[key]);
           data[key] = resolved?.file ? resolved.file.path : data[key];
         }
       }
@@ -310,7 +381,7 @@ export function buildBlockManifest(block, resolveImage) {
       cells: slide.cells.map((cell) => ({
         title: cell.title,
         ...(cell.titleDoc ? { titleDoc: cell.titleDoc } : {}),
-        body: cell.body,
+        body: resolveBodyAudio(cell.body, resolveFile),
       })),
     }));
   }
@@ -325,7 +396,7 @@ export function buildBlockManifest(block, resolveImage) {
       result.glossarySections = sections.map((section) => ({
         title: section.title,
         terms: section.terms.map((term) => {
-          const item = { term: term.term, definition: term.definition };
+          const item = { term: term.term, definition: resolveBodyAudio(term.definition, resolveFile) };
 
           if (term.titleDoc) item.titleDoc = term.titleDoc;
 
@@ -344,7 +415,7 @@ export function buildBlockManifest(block, resolveImage) {
     // и импорт блока, а порядок совпадает с порядком разделов.
     result.terms = (flat.length > 0 ? flat : block.terms ?? []).map((term) => ({
       term: term.term,
-      definition: term.definition,
+      definition: resolveBodyAudio(term.definition, resolveFile),
     }));
   }
 
@@ -385,21 +456,24 @@ export function buildCourseArchive(course, files = []) {
       });
     }
 
-    if (buffer.length > MAX_IMAGE_SIZE) {
+    // Потолок размера свой у аудио (200 МБ) и у картинок (5 МБ).
+    const maxSize = AUDIO_MIME_EXT[file.mimeType] ? MAX_AUDIO_SIZE : MAX_IMAGE_SIZE;
+
+    if (buffer.length > maxSize) {
       throw Object.assign(new Error('file-missing'), {
-        detail: `Файл ${file.path} больше ${MAX_IMAGE_SIZE / MB} МБ — экспорт невозможен`,
+        detail: `Файл ${file.path} больше ${maxSize / MB} МБ — экспорт невозможен`,
       });
     }
 
     used.set(file.id, { file, buffer, name: archiveFileName(diskName, taken) });
   }
 
-  /** Картинка контента: fileId → запись File, иначе /uploads/... → запись File. */
-  function resolveImage(data, url = data?.url) {
+  /** Файл контента (картинка, аудио): fileId → запись File, иначе /uploads/... → запись File. */
+  function resolveFile(data, url = data?.url) {
     const fileId = typeof data?.fileId === 'string' ? data.fileId : '';
     const rawUrl = typeof url === 'string' ? url.trim() : '';
 
-    // Пустая или внешняя ссылка — картинка не из uploads, копируем как есть.
+    // Пустая или внешняя ссылка — файл не из uploads, копируем как есть.
     if (!fileId && !isUploadPath(rawUrl)) return data ? { file: null, data } : null;
 
     const byId = fileId ? filesById.get(fileId) : null;
@@ -420,7 +494,7 @@ export function buildCourseArchive(course, files = []) {
 
   for (const block of course.blocks ?? []) {
     try {
-      blocks.push(buildBlockManifest(block, resolveImage));
+      blocks.push(buildBlockManifest(block, resolveFile));
     } catch (error) {
       if (error.message === 'file-missing') return fail(error.detail);
       throw error;
@@ -431,8 +505,18 @@ export function buildCourseArchive(course, files = []) {
     return fail(`В курсе больше ${ARCHIVE_LIMITS.blocks} блоков — такой архив не импортируется`);
   }
 
-  if (used.size > ARCHIVE_LIMITS.files) {
+  // Аудио считается отдельно от картинок (ТЗ «Аудио», п. 8.2): записи не
+  // расходуют квоту «500 картинок», но у них своя — 200.
+  const audioFiles = [...used.values()].filter(({ file }) => AUDIO_MIME_EXT[file.mimeType]).length;
+  const imageFiles = used.size - audioFiles;
+  const audioFragments = countAudioFragments(blocks);
+
+  if (imageFiles > ARCHIVE_LIMITS.files) {
     return fail(`В курсе больше ${ARCHIVE_LIMITS.files} картинок — такой архив не импортируется`);
+  }
+
+  if (audioFiles > ARCHIVE_LIMITS.audio || audioFragments > ARCHIVE_LIMITS.audio) {
+    return fail(`В курсе больше ${ARCHIVE_LIMITS.audio} аудио — такой архив не импортируется`);
   }
 
   const manifestFiles = [];
@@ -446,6 +530,11 @@ export function buildCourseArchive(course, files = []) {
     manifestFiles.push({ id: file.id, path: file.path, name: entryName, mimeType: file.mimeType });
   }
 
+  // Размеры архива: с аудиофайлами лимиты выше (как в readCourseArchive).
+  const withAudio = audioFiles > 0;
+  const archiveLimit = withAudio ? AUDIO_MAX_ARCHIVE_SIZE : MAX_ARCHIVE_SIZE;
+  const unpackedLimit = withAudio ? AUDIO_MAX_UNPACKED_SIZE : MAX_UNPACKED_SIZE;
+
   const manifest = {
     format: ARCHIVE_FORMAT,
     version: ARCHIVE_VERSION,
@@ -454,6 +543,7 @@ export function buildCourseArchive(course, files = []) {
       title: course.title,
       ...(course.description ? { description: course.description } : {}),
     },
+    stats: { audio: audioFragments },
     files: manifestFiles,
     blocks,
   };
@@ -462,12 +552,12 @@ export function buildCourseArchive(course, files = []) {
 
   const buffer = zip.toBuffer();
 
-  if (unpacked > MAX_UNPACKED_SIZE) {
-    return fail(`Содержимое курса больше ${MAX_UNPACKED_SIZE / MB} МБ — такой архив не импортируется`);
+  if (unpacked > unpackedLimit) {
+    return fail(`Содержимое курса больше ${unpackedLimit / MB} МБ — такой архив не импортируется`);
   }
 
-  if (buffer.length > MAX_ARCHIVE_SIZE) {
-    return fail(`Архив получился больше ${MAX_ARCHIVE_SIZE / MB} МБ — такой архив не импортируется`);
+  if (buffer.length > archiveLimit) {
+    return fail(`Архив получился больше ${archiveLimit / MB} МБ — такой архив не импортируется`);
   }
 
   return {
@@ -476,6 +566,6 @@ export function buildCourseArchive(course, files = []) {
     manifest,
     filename: asciiFileName(course.title),
     downloadName: downloadFileName(course.title),
-    stats: { blocks: blocks.length, files: manifestFiles.length, size: buffer.length },
+    stats: { blocks: blocks.length, files: manifestFiles.length, audio: audioFragments, size: buffer.length },
   };
 }

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import Icon from '../ui/Icon.jsx';
+import Menu from '../ui/Menu.jsx';
 import ContentGrid from '../content/ContentGrid.jsx';
 import MemoTitle, { memoTitleDoc } from './MemoTitle.jsx';
 import TiptapEditor from '../editor/TiptapEditor.jsx';
@@ -9,6 +9,7 @@ import { collectNotes } from '../../utils/notes.js';
 import {
   CONTENT_BODY_VERSION,
   contentBodyContents,
+  contentBodyForSave,
   createBodyContent,
   normalizeContentBody,
 } from '../../utils/contentBody.js';
@@ -28,9 +29,9 @@ export default function MemoCard({
   canEdit,
   onSave,
   onDelete,
-  onMove,
-  canMoveLeft = false,
-  canMoveRight = false,
+  onDuplicate,
+  dragProps,
+  handleProps,
   onLinkClick,
   highlighted = false,
   highlightContentId = null,
@@ -50,7 +51,7 @@ export default function MemoCard({
     draftRef.current = draft;
   }, [draft]);
 
-  const { status, queue } = useAutoSave((patch) => onSave(cell.id, patch));
+  const { status, queue, flushNow } = useAutoSave((patch) => onSave(cell.id, patch));
 
   // В просмотре берём данные из стора: после автосохранения там уже новое тело
   const viewContents = useMemo(() => contentBodyContents(cell.body, cell.id), [cell.body, cell.id]);
@@ -84,7 +85,7 @@ export default function MemoCard({
       }
 
       setError(null);
-      queue({ title: value, titleDoc: current.titleDoc, body });
+      queue({ title: value, titleDoc: current.titleDoc, body: contentBodyForSave(body) });
     },
     [commitDraft, queue],
   );
@@ -104,7 +105,7 @@ export default function MemoCard({
       }
 
       setError(null);
-      queue({ title, titleDoc, body: current.body });
+      queue({ title, titleDoc, body: contentBodyForSave(current.body) });
     },
     [commitDraft, queue],
   );
@@ -135,6 +136,22 @@ export default function MemoCard({
     applyBody(orderedIds.map((id) => byId.get(id)).filter(Boolean));
   };
 
+  /**
+   * «Дублировать» из меню «⋮»: сначала дожидаемся автосохранения (700 мс),
+   * иначе копия получила бы старый текст. Ошибка сохранения — не дублируем.
+   */
+  const handleDuplicate = async () => {
+    const saved = await flushNow();
+
+    if (saved && saved.ok === false) {
+      setError('Не удалось сохранить карточку — копия не создана');
+      return;
+    }
+
+    setError(null);
+    onDuplicate?.();
+  };
+
   if (!canEdit) {
     return (
       <article
@@ -156,7 +173,17 @@ export default function MemoCard({
   }
 
   return (
-    <article className={`memo-card${highlighted ? ' is-link-target' : ''}`} data-memo-id={cell.id}>
+    <article
+      className={['memo-card', highlighted ? 'is-link-target' : '', dragProps?.className ?? ''].filter(Boolean).join(' ')}
+      data-memo-id={cell.id}
+      data-reorder-id={dragProps ? cell.id : undefined}
+      draggable={dragProps ? true : undefined}
+      onDragStart={dragProps?.onDragStart}
+      onDragEnd={dragProps?.onDragEnd}
+      onDragOver={dragProps?.onDragOver}
+      onDrop={dragProps?.onDrop}
+      {...(dragProps ? handleProps : {})}
+    >
       <header className="memo-card__head">
         <div className="memo-card__input">
           <TiptapEditor
@@ -172,27 +199,24 @@ export default function MemoCard({
         </span>
 
         <span className="memo-card__actions">
-          <button
-            type="button"
-            className="icon-btn"
-            aria-label="Переместить карточку левее"
-            disabled={!canMoveLeft}
-            onClick={() => onMove(cell.id, -1)}
-          >
-            <Icon name="chevronLeft" size={14} />
-          </button>
-          <button
-            type="button"
-            className="icon-btn"
-            aria-label="Переместить карточку правее"
-            disabled={!canMoveRight}
-            onClick={() => onMove(cell.id, 1)}
-          >
-            <Icon name="chevronRight" size={14} />
-          </button>
-          <button type="button" className="icon-btn icon-btn--danger" aria-label="Удалить карточку" onClick={() => onDelete(cell)}>
-            <Icon name="trash" size={14} />
-          </button>
+          <Menu
+            label={`Действия с карточкой «${cell.title || 'Без названия'}»`}
+            items={[
+              onDuplicate && {
+                key: 'duplicate',
+                label: 'Дублировать',
+                icon: 'copy',
+                onClick: handleDuplicate,
+              },
+              {
+                key: 'delete',
+                label: 'Удалить',
+                icon: 'trash',
+                variant: 'danger',
+                onClick: () => onDelete(cell),
+              },
+            ]}
+          />
         </span>
       </header>
 
@@ -212,7 +236,7 @@ export default function MemoCard({
           checklistBlockId={checklistBlockId}
           noteOffset={titleNoteCount}
           emptyTitle="Карточка пока пуста"
-          emptyHint="Добавьте текст, картинку, видео, таблицу, важное, код, диалог или чек-лист."
+          emptyHint="Добавьте текст, картинку, видео, аудио, таблицу, важное, код, диалог или чек-лист."
           onAddContent={handleAddContent}
           onSaveContent={handleSaveContent}
           onDeleteContent={handleDeleteContent}

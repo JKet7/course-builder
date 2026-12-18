@@ -1,0 +1,62 @@
+﻿
+> src\store\contentStore.js:101:  addContent: async (slideId, type, options = {}) => {
+  src\store\contentStore.js:102:    try {
+  src\store\contentStore.js:103:      const { data } = await api.post('/contents', { slideId, type, ...options });
+  src\store\contentStore.js:104:      const content = data.content;
+  src\store\contentStore.js:105:
+  src\store\contentStore.js:106:      set({
+  src\store\contentStore.js:107:        slides: patchSlide(get().slides, slideId, (slide) => ({
+  src\store\contentStore.js:108:          ...slide,
+  src\store\contentStore.js:109:          contents: [...slide.contents, content],
+  src\store\contentStore.js:110:          contentCount: (slide.contentCount ?? slide.contents.length) + 1,
+  src\store\contentStore.js:111:        })),
+> src\components\editor\TheoryBlock.jsx:39:  const addContent = useContentStore((state) => state.addContent);
+  src\components\editor\TheoryBlock.jsx:40:  const updateContent = useContentStore((state) => state.updateContent);
+  src\components\editor\TheoryBlock.jsx:41:  const deleteContent = useContentStore((state) => state.deleteContent);
+  src\components\editor\TheoryBlock.jsx:42:  const reorderContents = useContentStore((state) => state.reorderContents);
+  src\components\editor\TheoryBlock.jsx:43:
+  src\components\editor\TheoryBlock.jsx:44:  const sameBlock = storeBlockId === block.id;
+  src\components\editor\TheoryBlock.jsx:45:  const slides = sameBlock ? allSlides : EMPTY_SLIDES;
+  src\components\editor\TheoryBlock.jsx:46:  const activeIndex = slides.findIndex((slide) => slide.id === activeSlideId);
+  src\components\editor\TheoryBlock.jsx:47:  const activeSlide = activeIndex >= 0 ? slides[activeIndex] : slides[0] ?? null;
+  src\components\editor\TheoryBlock.jsx:48:  const showSkeleton = slides.length === 0 && (loading || !sameBlock);
+  src\components\editor\TheoryBlock.jsx:49:  const showEmpty = sameBlock && loaded && !loading && slides.length === 0 && !error;
+> src\components\editor\TheoryBlock.jsx:185:  const handleAddContent = async (type, index) => {
+  src\components\editor\TheoryBlock.jsx:186:    if (!activeSlide) return;
+  src\components\editor\TheoryBlock.jsx:187:
+> src\components\editor\TheoryBlock.jsx:188:    const result = await addContent(activeSlide.id, type);
+  src\components\editor\TheoryBlock.jsx:189:    if (!result.ok) {
+  src\components\editor\TheoryBlock.jsx:190:      setActionError(result.message);
+  src\components\editor\TheoryBlock.jsx:191:      return;
+  src\components\editor\TheoryBlock.jsx:192:    }
+  src\components\editor\TheoryBlock.jsx:193:
+  src\components\editor\TheoryBlock.jsx:194:    const slide = useContentStore.getState().slides.find((item) => item.id === activeSlide.id);
+  src\components\editor\TheoryBlock.jsx:195:    const ids = (slide?.contents ?? []).map((content) => content.id);
+  src\components\editor\TheoryBlock.jsx:196:    const currentIndex = ids.indexOf(result.content.id);
+  src\components\editor\TheoryBlock.jsx:197:
+  src\components\editor\TheoryBlock.jsx:198:    if (index !== null && index !== undefined && currentIndex !== index && index < ids.length - 1) {
+> src\components\editor\TheoryBlock.jsx:238:      {canEdit && <Toolbar editor={toolbarEditor} onAddContent={(type) => handleAddContent(type, null)} />
+}
+  src\components\editor\TheoryBlock.jsx:239:
+  src\components\editor\TheoryBlock.jsx:240:      {slides.length > 0 &&
+  src\components\editor\TheoryBlock.jsx:241:        (searchOpen ? (
+  src\components\editor\TheoryBlock.jsx:242:          <DocumentSearch
+  src\components\editor\TheoryBlock.jsx:243:            slides={slides}
+  src\components\editor\TheoryBlock.jsx:244:            activeSlideId={activeSlide?.id ?? null}
+  src\components\editor\TheoryBlock.jsx:245:            onSelect={handleSearchSelect}
+  src\components\editor\TheoryBlock.jsx:246:            onClose={() => setSearchOpen(false)}
+  src\components\editor\TheoryBlock.jsx:247:          />
+  src\components\editor\TheoryBlock.jsx:248:        ) : (
+> src\components\editor\TheoryBlock.jsx:329:                onAddContent={handleAddContent}
+  src\components\editor\TheoryBlock.jsx:330:                onSaveContent={handleSaveContent}
+  src\components\editor\TheoryBlock.jsx:331:                onDeleteContent={handleDeleteContent}
+  src\components\editor\TheoryBlock.jsx:332:                onWidthChange={handleWidthChange}
+  src\components\editor\TheoryBlock.jsx:333:                onReorder={handleReorder}
+  src\components\editor\TheoryBlock.jsx:334:                onActivateEditor={setEditorInstance}
+  src\components\editor\TheoryBlock.jsx:335:                onLinkClick={onInternalLink}
+  src\components\editor\TheoryBlock.jsx:336:              />
+  src\components\editor\TheoryBlock.jsx:337:
+  src\components\editor\TheoryBlock.jsx:338:              <Navigation
+  src\components\editor\TheoryBlock.jsx:339:                index={activeIndex}
+
+

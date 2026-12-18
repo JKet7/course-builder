@@ -1,5 +1,6 @@
 import { docToText, getContentTypeLabel, normalizeContentData } from './helpers.js';
 import { normalizeDialogData } from './dialog.js';
+import { audioFileName } from './audio.js';
 
 /**
  * Шаг 17: поиск по документу (блок «Теория»).
@@ -60,6 +61,12 @@ export function getContentSearchFields(content) {
 
     case 'video':
       return [{ label, text: [data.caption, data.url].filter(Boolean).join(' ') }];
+
+    case 'audio':
+      // Аудио (п. 7.1 ТЗ «Аудио»): подпись и имя файла из ссылки. Адрес целиком
+      // не ищем — «/uploads/» и домен дали бы совпадение на каждый файл, а имя
+      // файла (`audioFileName`) как раз то, что видит автор в плеере записи.
+      return [{ label, text: [data.title, audioFileName(data.url)].filter(Boolean).join(' ') }];
 
     case 'checklist':
       return [

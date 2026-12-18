@@ -1,13 +1,13 @@
-import Button from '../ui/Button.jsx';
 import Icon from '../ui/Icon.jsx';
 import { getQuestionTypeLabel, QUESTION_TYPES } from '../../utils/helpers.js';
 import { BRANCH_QUESTION_TYPES } from '../../utils/testEditor.js';
 
 /**
  * Правая панель настроек вопроса (Context Panel) режима редактора.
- * Выезжает поверх списка при выборе карточки: тип, группа (в линейном
- * режиме) и действия «Дублировать» / «Удалить». Переходы вариантов в
- * ветвлении живут в строках вариантов — дублировать их здесь не нужно.
+ * Выезжает поверх списка при выборе карточки: тип и группа (в линейном
+ * режиме). «Дублировать» и «Удалить» живут в меню «⋮» строки вопроса —
+ * чтобы не плодить кнопки в двух местах. Переходы вариантов в ветвлении
+ * остаются в строках вариантов.
  */
 export default function QuestionSettingsPanel({
   draft,
@@ -15,8 +15,6 @@ export default function QuestionSettingsPanel({
   settings = {},
   onTypeChange,
   onGroupChange,
-  onDuplicate,
-  onDelete,
   onClose,
 }) {
   const branching = Boolean(settings.branching);
@@ -80,17 +78,6 @@ export default function QuestionSettingsPanel({
           схеме не участвует.
         </p>
       )}
-
-      <div className="question-settings__actions">
-        <Button variant="secondary" size="sm" onClick={onDuplicate}>
-          <Icon name="copy" size={15} />
-          Дублировать
-        </Button>
-        <Button variant="ghost" size="sm" onClick={onDelete}>
-          <Icon name="trash" size={15} />
-          Удалить
-        </Button>
-      </div>
     </aside>
   );
 }

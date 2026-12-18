@@ -120,6 +120,80 @@ await prisma.course.delete({ where: { id: courseB.id } });
 const orphanBlocks = await prisma.block.count({ where: { id: block.id } });
 check('каскад: удаление курса удаляет блоки', orphanBlocks === 0, { blockId: block.id, left: orphanBlocks });
 
+// ===== дублирование курса (POST /courses/:id/duplicate) =====
+const dupSourceRes = await req('/api/courses', {
+  method: 'POST',
+  token: adminToken,
+  body: { title: 'Курс-источник', description: 'Описание источника' },
+});
+const sourceCourse = dupSourceRes.body?.course;
+const sourceBlockRes = await req('/api/blocks', {
+  method: 'POST',
+  token: adminToken,
+  body: { courseId: sourceCourse.id, type: 'theory', title: 'Теория источника' },
+});
+const sourceBlockId = sourceBlockRes.body?.block?.id;
+const sourceSlideRes = await req('/api/slides', {
+  method: 'POST',
+  token: adminToken,
+  body: { blockId: sourceBlockId, title: 'Слайд источника' },
+});
+await req('/api/contents', {
+  method: 'POST',
+  token: adminToken,
+  body: {
+    slideId: sourceSlideRes.body?.slide?.id,
+    type: 'text',
+    data: { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Привет' }] }] },
+  },
+});
+
+const filesBefore = await prisma.file.count();
+const dupCourseRes = await req(`/api/courses/${sourceCourse.id}/duplicate`, { method: 'POST', token: adminToken });
+const copyCourse = dupCourseRes.body?.course;
+check(
+  'POST /courses/:id/duplicate -> 201, копия с блоками и названием «(копия)»',
+  dupCourseRes.status === 201 &&
+    Boolean(copyCourse?.id) &&
+    copyCourse.id !== sourceCourse.id &&
+    copyCourse.title === 'Курс-источник (копия)' &&
+    copyCourse.blocksCount === 1,
+  dupCourseRes.body,
+);
+
+const listAfterDup = await req('/api/courses', { token: adminToken });
+const orderAfterDup = listAfterDup.body?.courses?.map((course) => course.id) ?? [];
+check('POST /courses/:id/duplicate -> копия в конце списка', orderAfterDup[orderAfterDup.length - 1] === copyCourse?.id, orderAfterDup);
+
+const copyDetail = await req(`/api/courses/${copyCourse.id}`, { token: adminToken });
+const copyBlock = copyDetail.body?.course?.blocks?.[0];
+check(
+  'POST /courses/:id/duplicate -> блок скопирован с содержимым',
+  copyDetail.status === 200 && copyBlock?.title === 'Теория источника' && copyBlock?.type === 'theory' && copyBlock?.id !== sourceBlockId,
+  copyDetail.body?.course?.blocks,
+);
+
+const copySlides = await req(`/api/slides?blockId=${copyBlock?.id}`, { token: adminToken });
+check(
+  'POST /courses/:id/duplicate -> слайд и фрагмент скопированы (новые id)',
+  copySlides.status === 200 &&
+    copySlides.body?.slides?.length === 1 &&
+    copySlides.body.slides[0].title === 'Слайд источника' &&
+    copySlides.body.slides[0].contents?.length === 1 &&
+    copySlides.body.slides[0].id !== sourceSlideRes.body?.slide?.id,
+  copySlides.body,
+);
+
+check('POST /courses/:id/duplicate -> файлы не копируются', (await prisma.file.count()) === filesBefore, {
+  before: filesBefore,
+  after: await prisma.file.count(),
+});
+
+check('POST /courses/:id/duplicate unknown -> 404', (await req('/api/courses/does-not-exist/duplicate', { method: 'POST', token: adminToken })).status === 404);
+
+const dupByReader = await req(`/api/courses/${sourceCourse.id}/duplicate`, { method: 'POST', token: readerToken });
+check('POST /courses/:id/duplicate читателем -> 403', dupByReader.status === 403, dupByReader);
+
 // ===== аудит =====
 await new Promise((resolve) => setTimeout(resolve, 300));
 const auditRows = await prisma.auditLog.findMany({
@@ -129,11 +203,11 @@ const auditRows = await prisma.auditLog.findMany({
 });
 const actions = auditRows.map((row) => row.action);
 check(
-  'audit: create x2, update x2, delete x1 (403/404 не логируются)',
-  actions.filter((a) => a === 'create').length === 2 &&
+  'audit: create x3 (A, B, копия), update x2, delete x1 (403/404 не логируются)',
+  actions.filter((a) => a === 'create').length === 3 &&
     actions.filter((a) => a === 'update').length === 2 &&
     actions.filter((a) => a === 'delete').length === 1 &&
-    auditRows.length === 5,
+    auditRows.length === 6,
   auditRows,
 );
 check('audit: userId проставлен', auditRows.every((row) => Boolean(row.userId)), auditRows.length);
@@ -145,7 +219,10 @@ check(
 
 // ===== очистка =====
 await prisma.auditLog.deleteMany({ where: { entity: 'Course' } });
-await prisma.course.deleteMany({ where: { title: { in: ['Курс A', 'Курс A (ред.)', 'Курс B', 'Нельзя'] } } });
+await prisma.course.deleteMany({
+  where: { title: { in: ['Курс A', 'Курс A (ред.)', 'Курс B', 'Нельзя', 'Курс-источник', 'Курс-источник (копия)'] } },
+});
+await prisma.auditLog.deleteMany({ where: { entity: { in: ['Block', 'Slide', 'Content'] } } });
 await prisma.user.deleteMany({ where: { login: READER_LOGIN } });
 
 const out = {

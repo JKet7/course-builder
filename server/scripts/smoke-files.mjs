@@ -4,6 +4,7 @@
  */
 import 'dotenv/config';
 import fs from 'node:fs';
+import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import bcrypt from 'bcrypt';
@@ -51,6 +52,82 @@ const formWith = (buffer, mimeType, filename, field = 'file') => {
   form.append(field, new Blob([buffer], { type: mimeType }), filename);
   return form;
 };
+
+/**
+ * Заливка аудио потоком: тело multipart собирается из одного мегабайтного
+ * буфера, поэтому 200+ МБ не держим в памяти. Нужна для проверки лимита
+ * размера (ТЗ «Аудио», п. 10.1) — обычный fetch столько не отправит.
+ */
+function sendOversizedAudio(token, totalBytes) {
+  return new Promise((resolve) => {
+    const boundary = `----smoke-files-${Date.now().toString(36)}`;
+    const head = Buffer.from(
+      `--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="big.mp3"\r\n` +
+        'Content-Type: audio/mpeg\r\n\r\n',
+      'utf8',
+    );
+    const tail = Buffer.from(`\r\n--${boundary}--\r\n`, 'utf8');
+    const chunk = Buffer.concat([Buffer.from('ID3'), Buffer.alloc(1024 * 1024 - 3, 1)]);
+
+    let done = false;
+    const finish = (result) => {
+      if (done) return;
+      done = true;
+      resolve(result);
+    };
+
+    const request = http.request(
+      {
+        host: '127.0.0.1',
+        port,
+        method: 'POST',
+        path: '/api/files',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': `multipart/form-data; boundary=${boundary}`,
+          'Content-Length': head.length + totalBytes + tail.length,
+        },
+      },
+      (response) => {
+        let raw = '';
+        response.setEncoding('utf8');
+        response.on('data', (part) => {
+          raw += part;
+        });
+        response.on('end', () => {
+          let body = null;
+          try {
+            body = JSON.parse(raw);
+          } catch {
+            body = null;
+          }
+          finish({ status: response.statusCode, body });
+        });
+      },
+    );
+
+    request.on('error', (error) => finish({ status: 0, body: { message: error.message } }));
+
+    let left = totalBytes;
+    const pump = () => {
+      while (left > 0) {
+        const size = Math.min(chunk.length, left);
+        left -= size;
+        const piece = size === chunk.length ? chunk : chunk.subarray(0, size);
+
+        // Сокет не принял порцию целиком — ждём drain и продолжаем с остатком.
+        if (!request.write(piece)) {
+          request.once('drain', pump);
+          return;
+        }
+      }
+      request.end(tail);
+    };
+
+    request.write(head);
+    pump();
+  });
+}
 
 const login = await req('/api/auth/login', { method: 'POST', body: { login: 'admin', password: 'admin123' } });
 const token = login.body?.token;
@@ -116,6 +193,133 @@ check(
 const removedVideo = video?.id ? await req(`/api/files/${video.id}`, { method: 'DELETE', token }) : { status: 0 };
 check('DELETE /files/:id видео -> 200', removedVideo.status === 200 && removedVideo.body?.ok === true, removedVideo);
 
+// Аудио (ТЗ «Аудио», п. 10.1): тот же эндпоинт, свой лимит 200 МБ, проверка
+// расширения и сигнатуры файла, канонический MIME для mp3.
+const AUDIO_BYTES = Buffer.concat([Buffer.from('ID3'), Buffer.alloc(1021, 7)]);
+
+const notAudio = await req('/api/files', {
+  method: 'POST',
+  token,
+  form: formWith(AUDIO_BYTES, 'text/plain', 'record.mp3'),
+});
+check(
+  'POST /files аудио с чужим MIME -> 400',
+  notAudio.status === 400 && /аудио/i.test(notAudio.body?.message ?? ''),
+  notAudio,
+);
+
+const wrongExt = await req('/api/files', {
+  method: 'POST',
+  token,
+  form: formWith(AUDIO_BYTES, 'audio/mpeg', 'record.wav'),
+});
+check(
+  'POST /files mp3 с расширением .wav -> 400',
+  wrongExt.status === 400 && /не поддерживается/i.test(wrongExt.body?.message ?? ''),
+  wrongExt,
+);
+
+const uploadsBeforeFake = fs.existsSync(UPLOADS_DIR) ? fs.readdirSync(UPLOADS_DIR).sort() : [];
+const fakeAudio = await req('/api/files', {
+  method: 'POST',
+  token,
+  form: formWith(Buffer.concat([Buffer.from('MZ'), Buffer.alloc(64, 0)]), 'audio/mpeg', 'fake.mp3'),
+});
+check(
+  'POST /files exe под видом .mp3 -> 400 (сигнатура), uploads чист',
+  fakeAudio.status === 400 &&
+    /не похож на аудио/i.test(fakeAudio.body?.message ?? '') &&
+    JSON.stringify(fs.readdirSync(UPLOADS_DIR).sort()) === JSON.stringify(uploadsBeforeFake),
+  fakeAudio,
+);
+
+const uploadedAudio = await req('/api/files', {
+  method: 'POST',
+  token,
+  form: formWith(AUDIO_BYTES, 'audio/mp3', 'record.mp3'),
+});
+const audio = uploadedAudio.body?.file;
+check('POST /files аудио (audio/mp3) -> 201', uploadedAudio.status === 201 && Boolean(audio?.id), uploadedAudio);
+check(
+  'POST /files аудио: canonical mimeType audio/mpeg, .mp3, size',
+  audio?.mimeType === 'audio/mpeg' && /\.mp3$/.test(audio?.url ?? '') && audio?.size === AUDIO_BYTES.length,
+  audio,
+);
+
+const audioStat = audio?.url ? await req(audio.url) : { status: 0, contentType: null };
+check(
+  'GET /uploads/<аудио> -> 200 audio/mpeg',
+  audioStat.status === 200 && String(audioStat.contentType).includes('audio/mpeg'),
+  audioStat,
+);
+
+const removedAudio = audio?.id ? await req(`/api/files/${audio.id}`, { method: 'DELETE', token }) : { status: 0 };
+check(
+  'DELETE /files/:id аудио -> 200, файл с диска убран',
+  removedAudio.status === 200 &&
+    removedAudio.body?.ok === true &&
+    !fs.existsSync(path.join(UPLOADS_DIR, path.basename(audio?.url ?? 'x'))),
+  removedAudio,
+);
+
+// Остальные форматы из белого списка: каждый со своей сигнатурой в первых байтах.
+const AUDIO_FORMATS = [
+  { mime: 'audio/wav', ext: '.wav', bytes: Buffer.concat([Buffer.from('RIFF'), Buffer.alloc(4), Buffer.from('WAVE'), Buffer.alloc(4)]) },
+  { mime: 'audio/ogg', ext: '.ogg', bytes: Buffer.concat([Buffer.from('OggS'), Buffer.alloc(12)]) },
+  { mime: 'audio/flac', ext: '.flac', bytes: Buffer.concat([Buffer.from('fLaC'), Buffer.alloc(12)]) },
+  { mime: 'audio/mp4', ext: '.m4a', bytes: Buffer.concat([Buffer.alloc(4), Buffer.from('ftyp'), Buffer.alloc(8)]) },
+  { mime: 'audio/webm', ext: '.webm', bytes: Buffer.concat([Buffer.from([0x1a, 0x45, 0xdf, 0xa3]), Buffer.alloc(12)]) },
+];
+
+for (const format of AUDIO_FORMATS) {
+  const response = await req('/api/files', {
+    method: 'POST',
+    token,
+    form: formWith(format.bytes, format.mime, `record${format.ext}`),
+  });
+  const uploadedFile = response.body?.file;
+
+  check(
+    `POST /files аудио ${format.ext} -> 201`,
+    response.status === 201 &&
+      uploadedFile?.mimeType === format.mime &&
+      String(uploadedFile?.url).endsWith(format.ext) &&
+      uploadedFile?.size === format.bytes.length,
+    response,
+  );
+
+  if (uploadedFile?.id) await req(`/api/files/${uploadedFile.id}`, { method: 'DELETE', token });
+}
+
+// Превышение 200 МБ: тело льётся потоком, поэтому в памяти держим один мегабайт.
+const uploadsBeforeHuge = fs.readdirSync(UPLOADS_DIR).sort();
+const audioRowsBeforeHuge = await prisma.file.count({ where: { mimeType: 'audio/mpeg' } });
+const hugeAudio = await sendOversizedAudio(token, 200 * 1024 * 1024 + 1024 * 1024);
+const extraUploads = fs
+  .readdirSync(UPLOADS_DIR)
+  .filter((name) => !uploadsBeforeHuge.includes(name));
+// Если multer не успел убрать недописанный файл — убираем сами, чтобы не сорить.
+for (const name of extraUploads) {
+  try {
+    fs.unlinkSync(path.join(UPLOADS_DIR, name));
+  } catch {
+    // уже удалён
+  }
+}
+
+check(
+  'POST /files аудио больше 200 МБ -> 400',
+  hugeAudio.status === 400 && /200\s*МБ/.test(hugeAudio.body?.message ?? ''),
+  hugeAudio,
+);
+check(
+  'POST /files аудио больше 200 МБ: запись не создана, uploads чист',
+  (await prisma.file.count({ where: { mimeType: 'audio/mpeg' } })) === audioRowsBeforeHuge &&
+    extraUploads.length === 0,
+  { extraUploads, audioRowsBeforeHuge },
+);
+
+
 // Читателю загрузка запрещена
 const readerLogin = 'files-smoke-reader';
 await prisma.user.deleteMany({ where: { login: readerLogin } });
@@ -125,6 +329,22 @@ await prisma.user.create({
 const readerToken = (await req('/api/auth/login', { method: 'POST', body: { login: readerLogin, password: 'reader123' } })).body?.token;
 const forbidden = await req('/api/files', { method: 'POST', token: readerToken, form: formWith(PNG_PIXEL, 'image/png', 'pixel.png') });
 check('POST /files читателем -> 403', forbidden.status === 403, forbidden);
+
+// Читатель не может загрузить и аудио (отдельно от картинки: у аудио свой лимит и белый список).
+const uploadsBeforeReaderAudio = fs.readdirSync(UPLOADS_DIR).sort();
+const audioRowsBeforeReader = await prisma.file.count({ where: { mimeType: 'audio/mpeg' } });
+const forbiddenAudio = await req('/api/files', {
+  method: 'POST',
+  token: readerToken,
+  form: formWith(AUDIO_BYTES, 'audio/mpeg', 'record.mp3'),
+});
+check('POST /files аудио читателем -> 403', forbiddenAudio.status === 403, forbiddenAudio);
+check(
+  'POST /files аудио читателем: файл и запись не созданы',
+  fs.readdirSync(UPLOADS_DIR).filter((name) => !uploadsBeforeReaderAudio.includes(name)).length === 0 &&
+    (await prisma.file.count({ where: { mimeType: 'audio/mpeg' } })) === audioRowsBeforeReader,
+  { uploadsBeforeReaderAudio },
+);
 
 const removed = await req(`/api/files/${file?.id}`, { method: 'DELETE', token });
 check('DELETE /files/:id -> 200', removed.status === 200 && removed.body?.ok === true, removed);

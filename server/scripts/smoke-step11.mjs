@@ -553,6 +553,62 @@ check(
 const slideGuard = await req(`/api/memo-slides?blockId=${testBlock.id}`, { token });
 check('GET /memo-slides чужого блока -> 400', slideGuard.status === 400, slideGuard.body);
 
+// ===== дублирование памятки (POST /memo-cells/:id/duplicate, /memo-slides/:id/duplicate) =====
+const memoSlideId = cell1.body.cell.slideId;
+
+const dupCellRes = await req(`/api/memo-cells/${cell1.body.cell.id}/duplicate`, { method: 'POST', token });
+const dupCell = dupCellRes.body?.cell;
+check(
+  'POST /memo-cells/:id/duplicate -> 201, копия в том же слайде',
+  dupCellRes.status === 201 &&
+    Boolean(dupCell?.id) &&
+    dupCell.id !== cell1.body.cell.id &&
+    dupCell.slideId === memoSlideId &&
+    dupCell.title === 'Новый заголовок' &&
+    docText(dupCell.body).includes('Надеть каску') &&
+    dupCell.titleDoc?.content?.[0]?.attrs?.textAlign === 'right',
+  dupCellRes.body,
+);
+
+const cellsAfterDup = await req(`/api/memo-cells?blockId=${memoBlock.id}`, { token });
+const sourceCells = (cellsAfterDup.body?.cells ?? []).filter((cell) => cell.slideId === memoSlideId);
+const sourceCellIds = sourceCells.map((cell) => cell.id);
+check(
+  'POST /memo-cells/:id/duplicate -> копия сразу после оригинала',
+  sourceCellIds.indexOf(dupCell?.id) === sourceCellIds.indexOf(cell1.body.cell.id) + 1,
+  sourceCellIds,
+);
+check(
+  'POST /memo-cells/:id/duplicate неизвестной карточки -> 404',
+  (await req('/api/memo-cells/unknown-cell/duplicate', { method: 'POST', token })).status === 404,
+);
+
+const dupMemoSlideRes = await req(`/api/memo-slides/${memoSlideId}/duplicate`, { method: 'POST', token });
+const dupMemoSlide = dupMemoSlideRes.body?.slide;
+const memoSlidesAfterDup = await req(`/api/memo-slides?blockId=${memoBlock.id}`, { token });
+const memoOrder = memoSlidesAfterDup.body?.slides?.map((slide) => slide.id) ?? [];
+const memoSourceSlide = (memoSlidesAfterDup.body?.slides ?? []).find((slide) => slide.id === memoSlideId);
+check(
+  'POST /memo-slides/:id/duplicate -> 201, копия с заголовком и карточками',
+  dupMemoSlideRes.status === 201 &&
+    Boolean(dupMemoSlide?.id) &&
+    dupMemoSlide.id !== memoSlideId &&
+    dupMemoSlide.title === memoSourceSlide?.title &&
+    dupMemoSlide.cells?.length === sourceCells.length &&
+    dupMemoSlide.cells.every((cell, index) => cell.title === sourceCells[index].title) &&
+    dupMemoSlide.cells.every((cell) => !sourceCellIds.includes(cell.id) && cell.slideId === dupMemoSlide.id),
+  dupMemoSlideRes.body,
+);
+check(
+  'POST /memo-slides/:id/duplicate -> копия сразу после оригинала',
+  memoOrder.indexOf(dupMemoSlide?.id) === memoOrder.indexOf(memoSlideId) + 1,
+  memoOrder,
+);
+check(
+  'POST /memo-slides/:id/duplicate неизвестного слайда -> 404',
+  (await req('/api/memo-slides/unknown-slide/duplicate', { method: 'POST', token })).status === 404,
+);
+
 // ===== глоссарий =====
 const term1 = await req('/api/terms', {
   method: 'POST',
@@ -631,6 +687,39 @@ check('GET /terms чужого блока -> 400', glossaryGuard.status === 400,
 
 const deletedTerm = await req(`/api/terms/${term1.body.term.id}`, { method: 'DELETE', token });
 check('DELETE /terms/:id -> 200', deletedTerm.status === 200, deletedTerm.body);
+
+// ===== дублирование термина (POST /terms/:id/duplicate) =====
+const sourceTerm = bulk.body.terms[1];
+const relatedTarget = bulk.body.terms[2];
+await req(`/api/terms/${sourceTerm.id}`, { method: 'PUT', token, body: { related: [relatedTarget.id] } });
+
+const dupTermRes = await req(`/api/terms/${sourceTerm.id}/duplicate`, { method: 'POST', token });
+const dupTerm = dupTermRes.body?.term;
+check(
+  'POST /terms/:id/duplicate -> 201, копия в том же разделе',
+  dupTermRes.status === 201 &&
+    Boolean(dupTerm?.id) &&
+    dupTerm.id !== sourceTerm.id &&
+    dupTerm.term === 'Инструктаж' &&
+    dupTerm.sectionId === sourceTerm.sectionId &&
+    docText(dupTerm.definition).includes('Обучение') &&
+    dupTerm.related?.includes(relatedTarget.id),
+  dupTermRes.body,
+);
+
+const termsAfterDup = await req(`/api/terms?blockId=${glossaryBlock.id}`, { token });
+const sectionTerms = (termsAfterDup.body?.terms ?? [])
+  .filter((term) => term.sectionId === sourceTerm.sectionId)
+  .map((term) => term.id);
+check(
+  'POST /terms/:id/duplicate -> копия сразу после оригинала',
+  sectionTerms.indexOf(dupTerm?.id) === sectionTerms.indexOf(sourceTerm.id) + 1,
+  sectionTerms,
+);
+check(
+  'POST /terms/:id/duplicate неизвестного термина -> 404',
+  (await req('/api/terms/unknown-term/duplicate', { method: 'POST', token })).status === 404,
+);
 
 // ===== аудит =====
 await new Promise((resolve) => setTimeout(resolve, 300));

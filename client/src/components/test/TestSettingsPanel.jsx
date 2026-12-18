@@ -1,6 +1,9 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import Button from '../ui/Button.jsx';
 import Icon from '../ui/Icon.jsx';
+import LiveStatus from '../ui/LiveStatus.jsx';
+import Menu from '../ui/Menu.jsx';
+import useListReorder from '../ui/useListReorder.js';
 
 /** Тумблеры теста: перемешивание и ветвление. */
 const TOGGLES = [
@@ -37,6 +40,7 @@ export default function TestSettingsPanel({
   onAddGroup,
   onRenameGroup,
   onDeleteGroup,
+  onReorderGroups,
   onExport,
   onImport,
   canExport = false,
@@ -47,6 +51,12 @@ export default function TestSettingsPanel({
   const [groupDraft, setGroupDraft] = useState('');
 
   const branching = Boolean(settings.branching);
+
+  // Порядок групп: drag&drop — ручки-грипа нет, строка тянется целиком,
+  // в конце строки — «⋮»: «Переименовать» и «Удалить».
+  const groupIds = useMemo(() => groups.map((group) => group.id), [groups]);
+  const reorder = useListReorder(groupIds, onReorderGroups);
+  const canDrag = groups.length > 1;
 
   const handleAddGroup = (event) => {
     event.preventDefault();
@@ -135,7 +145,19 @@ export default function TestSettingsPanel({
 
               <ul className="test-groups">
                 {groups.map((group) => (
-                  <li className="test-group" key={group.id}>
+                  <li
+                    className={[
+                      'test-group',
+                      reorder.dragId === group.id ? 'is-dragging' : '',
+                      reorder.overId === group.id && reorder.dragId !== group.id ? 'is-drop-target' : '',
+                    ]
+                      .filter(Boolean)
+                      .join(' ')}
+                    key={group.id}
+                    data-reorder-id={group.id}
+                    {...(canDrag && editingGroupId !== group.id ? reorder.rowProps(group.id) : {})}
+                    {...(canDrag && editingGroupId !== group.id ? reorder.handleProps(group.id) : {})}
+                  >
                     {editingGroupId === group.id ? (
                       <input
                         className="input input--sm test-group__edit"
@@ -162,22 +184,24 @@ export default function TestSettingsPanel({
 
                     {editingGroupId !== group.id && (
                       <span className="test-group__actions">
-                        <button
-                          type="button"
-                          className="icon-btn"
-                          aria-label={`Переименовать группу «${group.name}»`}
-                          onClick={() => startGroupEdit(group)}
-                        >
-                          <Icon name="pencil" size={13} />
-                        </button>
-                        <button
-                          type="button"
-                          className="icon-btn icon-btn--danger"
-                          aria-label={`Удалить группу «${group.name}»`}
-                          onClick={() => onDeleteGroup(group)}
-                        >
-                          <Icon name="trash" size={13} />
-                        </button>
+                        <Menu
+                          label={`Действия с группой «${group.name}»`}
+                          items={[
+                            {
+                              key: 'rename',
+                              label: 'Переименовать',
+                              icon: 'pencil',
+                              onClick: () => startGroupEdit(group),
+                            },
+                            {
+                              key: 'delete',
+                              label: 'Удалить',
+                              icon: 'trash',
+                              variant: 'danger',
+                              onClick: () => onDeleteGroup(group),
+                            },
+                          ]}
+                        />
                       </span>
                     )}
                   </li>
@@ -185,6 +209,7 @@ export default function TestSettingsPanel({
 
                 {groups.length === 0 && <li className="test-group test-group--empty">Групп пока нет</li>}
               </ul>
+              <LiveStatus text={reorder.notice} />
 
               <form className="test-groups__add" onSubmit={handleAddGroup}>
                 <input

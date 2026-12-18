@@ -1,6 +1,8 @@
-import { useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import Button from '../ui/Button.jsx';
 import Icon from '../ui/Icon.jsx';
+import LiveStatus from '../ui/LiveStatus.jsx';
+import useListReorder from '../ui/useListReorder.js';
 import MemoCard from './MemoCard.jsx';
 import useAutoSave, { SAVE_STATUS_LABELS } from '../content/useAutoSave.js';
 
@@ -19,7 +21,9 @@ export default function MemoSlide({
   onAddCard,
   onSaveCell,
   onDeleteCell,
-  onMoveCell,
+  onDuplicateCell,
+  onReorderCells,
+  flushRef,
   onLinkClick,
   highlighted = false,
   highlightContentId = null,
@@ -29,7 +33,17 @@ export default function MemoSlide({
   const [draft, setDraft] = useState(slide.title ?? '');
   const [error, setError] = useState(null);
 
-  const { status, queue } = useAutoSave((patch) => onSaveSlide(slide.id, patch));
+  const { status, queue, flushNow } = useAutoSave((patch) => onSaveSlide(slide.id, patch));
+
+  // Родитель (MemoBlock) перед дублированием слайда дожидается автосохранения
+  // заголовка: «Дублировать» стоит в содержании, а черновик заголовка — здесь.
+  useEffect(() => {
+    if (flushRef) flushRef.current = flushNow;
+  }, [flushRef, flushNow]);
+
+  // Порядок карточек слайда: drag&drop (мышь и тач) и шаг с ручки
+  const cellIds = useMemo(() => slide.cells.map((cell) => cell.id), [slide.cells]);
+  const cellReorder = useListReorder(cellIds, onReorderCells ? (ids) => onReorderCells(ids) : undefined);
 
   const applyTitle = (value) => {
     setDraft(value);
@@ -79,24 +93,45 @@ export default function MemoSlide({
       )}
 
       {slide.cells.length > 0 ? (
-        <div className="memo-grid">
-          {slide.cells.map((cell, cellIndex) => (
-            <MemoCard
-              key={cell.id}
-              cell={cell}
-              canEdit={canEdit}
-              onSave={onSaveCell}
-              onDelete={onDeleteCell}
-              onMove={(cellId, delta) => onMoveCell(slide.id, cellId, delta)}
-              canMoveLeft={cellIndex > 0}
-              canMoveRight={cellIndex < slide.cells.length - 1}
-              onLinkClick={onLinkClick}
-              highlighted={linkedCellId === cell.id || highlightContentId === cell.id}
-              highlightContentId={highlightContentId}
-              checklistBlockId={checklistBlockId}
-            />
-          ))}
-        </div>
+        <>
+          <div className="memo-grid">
+            {slide.cells.map((cell) => {
+              const canDrag = canEdit && slide.cells.length > 1;
+
+              return (
+                <MemoCard
+                  key={cell.id}
+                  cell={cell}
+                  canEdit={canEdit}
+                  onSave={onSaveCell}
+                  onDelete={onDeleteCell}
+                  onDuplicate={onDuplicateCell ? () => onDuplicateCell(cell) : undefined}
+                  dragProps={
+                    canDrag
+                      ? {
+                          ...cellReorder.rowProps(cell.id),
+                          className: [
+                            cellReorder.dragId === cell.id ? 'is-dragging' : '',
+                            cellReorder.overId === cell.id && cellReorder.dragId !== cell.id
+                              ? 'is-drop-target'
+                              : '',
+                          ]
+                            .filter(Boolean)
+                            .join(' '),
+                        }
+                      : null
+                  }
+                  handleProps={cellReorder.handleProps(cell.id)}
+                  onLinkClick={onLinkClick}
+                  highlighted={linkedCellId === cell.id || highlightContentId === cell.id}
+                  highlightContentId={highlightContentId}
+                  checklistBlockId={checklistBlockId}
+                />
+              );
+            })}
+          </div>
+          <LiveStatus text={cellReorder.notice} />
+        </>
       ) : (
         <div className="memo-slide__empty">
           <p className="memo-slide__empty-title">На слайде пока нет карточек</p>

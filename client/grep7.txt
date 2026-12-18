@@ -1,0 +1,30 @@
+﻿
+  scripts\render-check.mjs:1972:    incompatibleBranchQuestions,
+  scripts\render-check.mjs:1973:  } = await vite.ssrLoadModule('/src/utils/testEditor.js');
+> scripts\render-check.mjs:1974:  const { sortTerms, CONTENT_TYPES } = await vite.ssrLoadModule('/src/utils/helpers.js');
+  scripts\render-check.mjs:1975:  const { contentBodyContents, contentBodyToText, normalizeContentBody } = await vite.ssrLoadModule(
+  scripts\render-check.mjs:1976:    '/src/utils/contentBody.js',
+  scripts\render-check.mjs:1977:  );
+  scripts\render-check.mjs:1978:
+  scripts\render-check.mjs:1979:  const csvSample = parseCsv('вопрос;вариант 1;вариант 2;номер\n"Что такое СИЗ?";"Средства; защиты";Шарф;1');
+  scripts\render-check.mjs:1980:  check(
+  scripts\render-check.mjs:4003:  check(
+  scripts\render-check.mjs:4004:    'memo (edit): в карточке доступны все типы контента',
+> scripts\render-check.mjs:4005:    CONTENT_TYPES.every((item) => memoRichEdit.includes(`>${item.label}<`)) &&
+  scripts\render-check.mjs:4006:      memoRichEdit.includes('Добавить фрагмент в этот ряд') &&
+  scripts\render-check.mjs:4007:      memoRichEdit.includes('Добавить фрагмент в новый ряд'),
+  scripts\render-check.mjs:4008:  );
+  scripts\render-check.mjs:4009:  check(
+  scripts\render-check.mjs:4010:    'memo (edit): фрагменты карточки — с редакторами',
+  scripts\render-check.mjs:4011:    memoRichEdit.includes('content-card__head') &&
+  scripts\render-check.mjs:4071:  check(
+  scripts\render-check.mjs:4072:    'glossary (edit): в определении доступны все типы контента',
+> scripts\render-check.mjs:4073:    CONTENT_TYPES.every((item) => glossaryRichEdit.includes(`>${item.label}<`)) &&
+  scripts\render-check.mjs:4074:      glossaryRichEdit.includes('Добавить фрагмент в новый ряд'),
+  scripts\render-check.mjs:4075:  );
+  scripts\render-check.mjs:4076:
+  scripts\render-check.mjs:4077:  check('glossary (view): панели инструментов нет', !glossaryView.includes('role="toolbar"'));
+  scripts\render-check.mjs:4078:
+  scripts\render-check.mjs:4079:  // 10.1 Шаг 13: импорт курса — кнопка на дашборде и клиентская проверка файла
+
+

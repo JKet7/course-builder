@@ -2,7 +2,7 @@
  * Формат архива курса (Шаг 13) и его разбор.
  *
  * Архив — обычный ZIP с манифестом course.json в корне (или в единственной
- * вложенной папке курса) и картинками в files/:
+ * вложенной папке курса) и файлами в files/ — картинками и аудио:
  *
  *   course.zip
  *   ├── course.json
@@ -28,7 +28,14 @@ import {
 import { normalizeQuestion } from './questions.js';
 import { normalizeContentBody } from './contentBody.js';
 import { docToText, normalizeDoc } from './tiptap.js';
-import { IMAGE_MIME_EXT, MAX_IMAGE_SIZE } from './uploads.js';
+import {
+  AUDIO_MIME_ALIASES,
+  AUDIO_MIME_EXT,
+  AUDIO_MIME_EXTENSIONS,
+  IMAGE_MIME_EXT,
+  MAX_AUDIO_SIZE,
+  MAX_IMAGE_SIZE,
+} from './uploads.js';
 
 /** Метка формата в course.json. */
 export const ARCHIVE_FORMAT = 'course-builder';
@@ -40,7 +47,20 @@ export const ARCHIVE_VERSION = 1;
 export const MAX_ARCHIVE_SIZE = 50 * 1024 * 1024;
 export const MAX_UNPACKED_SIZE = 150 * 1024 * 1024;
 
-/** Лимиты количества сущностей в одном архиве. */
+/**
+ * С аудио архив больше (ТЗ «Аудио», этап 8): записи весят десятки мегабайт,
+ * поэтому прежние 50/150 МБ не дали бы выгрузить курс с озвучкой. Лимит
+ * выбирается по манифесту: есть аудиофайлы — 250/600 МБ, нет — 50/150 МБ.
+ * Тексты ошибок называют актуальный лимит, поэтому числа берутся отсюда.
+ */
+export const AUDIO_MAX_ARCHIVE_SIZE = 250 * 1024 * 1024;
+export const AUDIO_MAX_UNPACKED_SIZE = 600 * 1024 * 1024;
+
+/**
+ * Лимиты количества сущностей в одном архиве.
+ * `files` — картинки, `audio` — аудио: отдельный счётчик (ТЗ «Аудио», п. 8.2),
+ * чтобы записи не расходовали квоту «500 картинок».
+ */
 export const ARCHIVE_LIMITS = {
   blocks: 200,
   groups: 200,
@@ -53,6 +73,7 @@ export const ARCHIVE_LIMITS = {
   terms: 5000,
   glossarySections: 500,
   files: 500,
+  audio: 200,
 };
 
 /** Длины текстовых полей — те же, что в правилах валидации API. */
@@ -102,20 +123,22 @@ function findManifest(entries) {
 
 
 /**
- * Картинки архива: записи манифеста `files` сопоставляются с файлами ZIP.
+ * Файлы архива: записи манифеста `files` сопоставляются с файлами ZIP.
  * Ключи (старый id и старый url) нужны контроллеру, чтобы заменить ссылки
  * в контенте на новые.
+ *
+ * Картинки и аудио считаются отдельно (ТЗ «Аудио», п. 8.2): у картинок своя
+ * квота `ARCHIVE_LIMITS.files`, у записей — `ARCHIVE_LIMITS.audio` и свой
+ * потолок размера (200 МБ против 5 МБ), чтобы долгая запись не занимала
+ * место картинок. Расширение записи сверяется с MIME (`.mp3` ↔ `audio/mpeg`).
  */
 function readArchiveFiles(entries, manifestFiles, baseDir) {
   const byName = new Map(entries.map((entry) => [entry.entryName, entry]));
   const list = Array.isArray(manifestFiles) ? manifestFiles : [];
 
-  if (list.length > ARCHIVE_LIMITS.files) {
-    return fail(`Файлы: больше ${ARCHIVE_LIMITS.files} картинок в одном архиве`);
-  }
-
   const files = [];
   const keys = new Set();
+  const counts = { image: 0, audio: 0 };
 
   for (const [index, item] of list.entries()) {
     const label = `files[${index}]`;
@@ -128,15 +151,39 @@ function readArchiveFiles(entries, manifestFiles, baseDir) {
     const entry = byName.get(baseDir ? `${baseDir}/${name}` : name) ?? byName.get(name);
     if (!entry) return fail(`${label}: в архиве нет файла ${name}`);
 
-    const mimeType = typeof item.mimeType === 'string' ? item.mimeType : '';
-    if (!IMAGE_MIME_EXT[mimeType]) {
-      return fail(`${label}.mimeType: поддерживаются только PNG, JPEG, WebP и GIF`);
+    // Синоним Safari `audio/mp3` приводим к каноническому виду, как при загрузке.
+    const rawMime = typeof item.mimeType === 'string' ? item.mimeType : '';
+    const mimeType = AUDIO_MIME_ALIASES[rawMime] ?? rawMime;
+    const kind = AUDIO_MIME_EXT[mimeType] ? 'audio' : IMAGE_MIME_EXT[mimeType] ? 'image' : '';
+
+    if (!kind) {
+      return fail(
+        `${label}.mimeType: поддерживаются только PNG, JPEG, WebP, GIF и аудио (MP3, WAV, M4A, AAC, OGG, OPUS, FLAC, WEBM)`,
+      );
+    }
+
+    counts[kind] += 1;
+
+    if (kind === 'audio') {
+      if (counts.audio > ARCHIVE_LIMITS.audio) {
+        return fail(`Файлы: больше ${ARCHIVE_LIMITS.audio} аудиофайлов в одном архиве`);
+      }
+
+      // MIME присылает автор архива, поэтому расширение записи должно ему подходить.
+      const allowedExt = AUDIO_MIME_EXTENSIONS[mimeType] ?? [];
+      if (!allowedExt.includes(path.extname(name).toLowerCase())) {
+        return fail(`${label}.name: расширение файла ${name} не подходит к типу ${mimeType}`);
+      }
+    } else if (counts.image > ARCHIVE_LIMITS.files) {
+      return fail(`Файлы: больше ${ARCHIVE_LIMITS.files} картинок в одном архиве`);
     }
 
     const buffer = entry.getData();
     if (buffer.length === 0) return fail(`${label}: файл ${name} пустой`);
-    if (buffer.length > MAX_IMAGE_SIZE) {
-      return fail(`${label}: файл ${name} больше ${MAX_IMAGE_SIZE / MB} МБ`);
+
+    const maxSize = kind === 'audio' ? MAX_AUDIO_SIZE : MAX_IMAGE_SIZE;
+    if (buffer.length > maxSize) {
+      return fail(`${label}: файл ${name} больше ${maxSize / MB} МБ`);
     }
 
     const id = typeof item.id === 'string' && item.id.trim() ? item.id.trim() : '';
@@ -150,16 +197,17 @@ function readArchiveFiles(entries, manifestFiles, baseDir) {
       keys.add(key);
     }
 
-    files.push({ keys: fileKeys, name, mimeType, buffer, size: buffer.length });
+    files.push({ keys: fileKeys, name, mimeType, buffer, size: buffer.length, kind });
   }
 
   return { ok: true, files };
 }
 /**
- * Проверка ссылок картинки: fileId и /uploads/... должны быть в архиве,
- * иначе после импорта получилась бы битая картинка.
+ * Проверка ссылок фрагмента с файлом (картинка, аудио): fileId и /uploads/...
+ * должны быть в архиве, иначе после импорта получилась бы битая картинка или
+ * молчащий плеер. Внешние ссылки (http(s)://…) файла не требуют.
  */
-function checkImageRefs(data, knownFiles) {
+function checkFileRefs(data, knownFiles) {
   if (data.fileId && !knownFiles.has(data.fileId)) {
     return `файл ${data.fileId} отсутствует в архиве`;
   }
@@ -195,9 +243,16 @@ function normalizeContentItem(item, label, knownFiles, counters) {
   const normalized = normalizeContentData(type, item.data);
   if (!normalized.ok) return fail(`${label}.data: ${normalized.message}`);
 
-  if (type === 'image') {
-    const refError = checkImageRefs(normalized.data, knownFiles);
+  if (type === 'image' || type === 'audio') {
+    const refError = checkFileRefs(normalized.data, knownFiles);
     if (refError) return fail(`${label}.data: ${refError}`);
+  }
+
+  // Аудио — отдельный счётчик (ТЗ «Аудио», п. 8.2): у записей своя квота,
+  // чтобы количество аудио в курсе считалось и проверялось отдельно.
+  if (type === 'audio') {
+    const limitError = bump(counters, 'audio', ARCHIVE_LIMITS.audio, 'Аудио');
+    if (limitError) return fail(limitError);
   }
 
   const width = CONTENT_WIDTHS.includes(Number(item.width)) ? Number(item.width) : 100;
@@ -422,10 +477,29 @@ function normalizeQuestionItem(
 }
 
 /**
+ * Аудио в теле карточки (памятка, глоссарий): тот же отдельный счётчик, что
+ * у фрагмента слайда, и та же проверка ссылки — файл из /uploads/… должен
+ * лежать в архиве, внешняя ссылка файла не требует.
+ */
+function checkBodyAudio(body, knownFiles, label, counters) {
+  for (const [index, fragment] of (body?.contents ?? []).entries()) {
+    if (fragment?.type !== 'audio') continue;
+
+    const limitError = bump(counters, 'audio', ARCHIVE_LIMITS.audio, 'Аудио');
+    if (limitError) return limitError;
+
+    const refError = checkFileRefs(fragment.data ?? {}, knownFiles);
+    if (refError) return `${label}.contents[${index}].data: ${refError}`;
+  }
+
+  return null;
+}
+
+/**
  * Карточки слайда памятки: заголовок (простой текст и, если есть, Tiptap-разметка)
  * и тело из фрагментов. `titleDoc` необязателен — старые архивы знают только title.
  */
-function normalizeMemoCards(rawCells, label, counters) {
+function normalizeMemoCards(rawCells, label, counters, knownFiles) {
   const list = Array.isArray(rawCells) ? rawCells : [];
   const cells = [];
 
@@ -435,6 +509,9 @@ function normalizeMemoCards(rawCells, label, counters) {
 
     const body = normalizeContentBody(cell?.body);
     if (!body.ok) return fail(`${label}[${index}].body: ${body.message}`);
+
+    const audioError = checkBodyAudio(body.body, knownFiles, `${label}[${index}].body`, counters);
+    if (audioError) return fail(audioError);
 
     let title = textField(cell?.title, BLOCK_LIMITS.memoTitle) || 'Новая карточка';
     let titleDoc = null;
@@ -465,7 +542,7 @@ function normalizeMemoCards(rawCells, label, counters) {
  * Старый архив без memoSlides (только плоский memoCells) читается как один
  * слайд «Слайд 1» — формат обратно совместим.
  */
-function normalizeMemoSlides(rawSlides, rawCells, label, counters) {
+function normalizeMemoSlides(rawSlides, rawCells, label, counters, knownFiles) {
   const list = Array.isArray(rawSlides)
     ? rawSlides
     : Array.isArray(rawCells)
@@ -480,7 +557,7 @@ function normalizeMemoSlides(rawSlides, rawCells, label, counters) {
 
     if (!isPlainObject(slide)) return fail(`${label}.memoSlides[${index}]: ожидается объект`);
 
-    const cards = normalizeMemoCards(slide.cells, `${label}.memoSlides[${index}].cells`, counters);
+    const cards = normalizeMemoCards(slide.cells, `${label}.memoSlides[${index}].cells`, counters, knownFiles);
     if (!cards.ok) return cards;
 
     slides.push({
@@ -496,7 +573,7 @@ function normalizeMemoSlides(rawSlides, rawCells, label, counters) {
  * Термины внутри раздела глоссария: заголовок (простой текст и, если есть,
  * Tiptap-разметка), тело из фрагментов и связи номерами терминов блока.
  */
-function normalizeGlossaryTerms(rawTerms, label, counters) {
+function normalizeGlossaryTerms(rawTerms, label, counters, knownFiles) {
   const list = Array.isArray(rawTerms) ? rawTerms : [];
   const terms = [];
 
@@ -525,6 +602,9 @@ function normalizeGlossaryTerms(rawTerms, label, counters) {
     const definition = normalizeContentBody(item.definition);
     if (!definition.ok) return fail(`${label}[${index}].definition: ${definition.message}`);
 
+    const audioError = checkBodyAudio(definition.body, knownFiles, `${label}[${index}].definition`, counters);
+    if (audioError) return fail(audioError);
+
     const rawRelated = Array.isArray(item.relatedIndexes) ? item.relatedIndexes : [];
 
     terms.push({
@@ -542,7 +622,7 @@ function normalizeGlossaryTerms(rawTerms, label, counters) {
  * Разделы глоссария. Старый архив знает только плоский список терминов —
  * он читается как один раздел «Раздел 1» (формат обратно совместим).
  */
-function normalizeGlossarySections(rawSections, rawTerms, label, counters) {
+function normalizeGlossarySections(rawSections, rawTerms, label, counters, knownFiles) {
   const hasSections = Array.isArray(rawSections) && rawSections.length > 0;
   const list = hasSections
     ? rawSections
@@ -567,7 +647,7 @@ function normalizeGlossarySections(rawSections, rawTerms, label, counters) {
     const title = textField(section.title, BLOCK_LIMITS.glossarySectionTitle) || `Раздел ${index + 1}`;
     const termsLabel = hasSections ? `${label}.glossarySections[${index}].terms` : `${label}.terms`;
 
-    const terms = normalizeGlossaryTerms(section.terms, termsLabel, counters);
+    const terms = normalizeGlossaryTerms(section.terms, termsLabel, counters, knownFiles);
     if (!terms.ok) return terms;
 
     sections.push({ title, terms: terms.terms });
@@ -674,14 +754,20 @@ function normalizeBlock(block, label, knownFiles, counters) {
   }
 
   if (type === 'memo') {
-    const memo = normalizeMemoSlides(block.memoSlides, block.memoCells, label, counters);
+    const memo = normalizeMemoSlides(block.memoSlides, block.memoCells, label, counters, knownFiles);
     if (!memo.ok) return memo;
     result.memoSlides = memo.memoSlides;
     result.memoCells = memo.memoSlides.flatMap((slide) => slide.cells);
   }
 
   if (type === 'glossary') {
-    const glossary = normalizeGlossarySections(block.glossarySections, block.terms, label, counters);
+    const glossary = normalizeGlossarySections(
+      block.glossarySections,
+      block.terms,
+      label,
+      counters,
+      knownFiles,
+    );
     if (!glossary.ok) return glossary;
 
     const flat = glossary.glossarySections.flatMap((section) => section.terms);
@@ -715,6 +801,7 @@ export function readBlockManifest(rawBlock, knownFiles = new Set()) {
     memoCells: 0,
     terms: 0,
     glossarySections: 0,
+    audio: 0,
   };
 
   const normalized = normalizeBlock(rawBlock, 'block', knownFiles, counters);
@@ -731,8 +818,9 @@ export function readBlockManifest(rawBlock, knownFiles = new Set()) {
 export function readCourseArchive(buffer) {
   if (!Buffer.isBuffer(buffer) || buffer.length === 0) return fail('Архив не передан');
 
-  if (buffer.length > MAX_ARCHIVE_SIZE) {
-    return fail(`Архив больше ${MAX_ARCHIVE_SIZE / MB} МБ`);
+  // Абсолютный потолок — лимит архива с аудио: больше не разбираем вовсе.
+  if (buffer.length > AUDIO_MAX_ARCHIVE_SIZE) {
+    return fail(`Архив больше ${AUDIO_MAX_ARCHIVE_SIZE / MB} МБ`);
   }
 
   // ZIP всегда начинается с сигнатуры «PK».
@@ -747,11 +835,6 @@ export function readCourseArchive(buffer) {
 
   const entries = zip.getEntries().filter((entry) => !entry.isDirectory);
   if (entries.length === 0) return fail('Архив пуст');
-
-  const unpackedSize = entries.reduce((sum, entry) => sum + (entry.header?.size ?? 0), 0);
-  if (unpackedSize > MAX_UNPACKED_SIZE) {
-    return fail(`Распакованный архив больше ${MAX_UNPACKED_SIZE / MB} МБ`);
-  }
 
   const manifestEntry = findManifest(entries);
   if (!manifestEntry) {
@@ -781,6 +864,23 @@ export function readCourseArchive(buffer) {
     return fail(`course.json: версия архива ${version} новее поддерживаемой (${ARCHIVE_VERSION})`);
   }
 
+  // Лимиты размеров зависят от аудио (ТЗ «Аудио», этап 8): записи весят
+  // десятки мегабайт, поэтому с аудио архив до 250 МБ и 600 МБ распакованного.
+  // Наличие аудио видно по манифесту (`files[].mimeType`), так что размеры
+  // проверяются после его чтения, а текст ошибки называет актуальный лимит.
+  const hasAudio = (Array.isArray(manifest.files) ? manifest.files : []).some((item) =>
+    Boolean(AUDIO_MIME_EXT[item?.mimeType]),
+  );
+  const archiveLimit = hasAudio ? AUDIO_MAX_ARCHIVE_SIZE : MAX_ARCHIVE_SIZE;
+  const unpackedLimit = hasAudio ? AUDIO_MAX_UNPACKED_SIZE : MAX_UNPACKED_SIZE;
+
+  if (buffer.length > archiveLimit) return fail(`Архив больше ${archiveLimit / MB} МБ`);
+
+  const unpackedSize = entries.reduce((sum, entry) => sum + (entry.header?.size ?? 0), 0);
+  if (unpackedSize > unpackedLimit) {
+    return fail(`Распакованный архив больше ${unpackedLimit / MB} МБ`);
+  }
+
   const baseDir = path.posix.dirname(manifestEntry.entryName);
   const rootDir = baseDir === '.' ? '' : baseDir;
 
@@ -805,6 +905,7 @@ export function readCourseArchive(buffer) {
     memoCells: 0,
     terms: 0,
     glossarySections: 0,
+    audio: 0,
   };
   const blocks = [];
   const list = Array.isArray(manifest.blocks) ? manifest.blocks : [];

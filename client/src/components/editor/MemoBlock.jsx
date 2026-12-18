@@ -2,6 +2,9 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import Button from '../ui/Button.jsx';
 import ConfirmModal from '../ui/ConfirmModal.jsx';
 import Icon from '../ui/Icon.jsx';
+import LiveStatus from '../ui/LiveStatus.jsx';
+import Menu from '../ui/Menu.jsx';
+import useListReorder from '../ui/useListReorder.js';
 import MemoSlide from '../memo/MemoSlide.jsx';
 import { useInternalLink } from '../content/useInternalLink.js';
 import DocumentSearch from './DocumentSearch.jsx';
@@ -44,11 +47,13 @@ export default function MemoBlock({ block }) {
   const addSlide = useMemoStore((state) => state.addSlide);
   const updateSlide = useMemoStore((state) => state.updateSlide);
   const deleteSlide = useMemoStore((state) => state.deleteSlide);
-  const moveSlide = useMemoStore((state) => state.moveSlide);
+  const duplicateSlide = useMemoStore((state) => state.duplicateSlide);
+  const reorderSlides = useMemoStore((state) => state.reorderSlides);
   const addCell = useMemoStore((state) => state.addCell);
   const updateCell = useMemoStore((state) => state.updateCell);
   const deleteCell = useMemoStore((state) => state.deleteCell);
-  const moveCell = useMemoStore((state) => state.moveCell);
+  const duplicateCell = useMemoStore((state) => state.duplicateCell);
+  const reorderCells = useMemoStore((state) => state.reorderCells);
 
   const sameBlock = storeBlockId === block.id;
   const slides = sameBlock ? allSlides : EMPTY_SLIDES;
@@ -192,13 +197,52 @@ export default function MemoBlock({ block }) {
     if (!result.ok) setActionError(result.message);
   };
 
-  const handleMoveSlide = async (slideId, delta) => {
-    const result = await moveSlide(block.id, slideId, delta);
+  // Порядок слайдов памятки: строка «Содержания» перетаскивается целиком (нативный drag)
+  const slideIds = useMemo(() => slides.map((slide) => slide.id), [slides]);
+  const handleReorderSlides = async (orderedIds) => {
+    setActionError(null);
+    const result = await reorderSlides(block.id, orderedIds);
+    if (!result.ok) setActionError(result.message);
+  };
+  const slideReorder = useListReorder(slideIds, handleReorderSlides);
+
+  // Автосохранение заголовка активного слайда: перед дублированием дожидаемся его
+  const slideFlush = useRef(null);
+
+  /**
+   * «Дублировать» из меню «⋮»: сначала дожидаемся автосохранения заголовка
+   * слайда (700 мс), иначе копия получила бы старый текст.
+   */
+  const handleDuplicateSlide = async (slide) => {
+    if (!slide) return;
+
+    setActionError(null);
+
+    if (slide.id === activeSlide?.id) {
+      const saved = await slideFlush.current?.();
+      if (saved && saved.ok === false) {
+        setActionError('Слайд не сохранён — копия не создана');
+        return;
+      }
+    }
+
+    const result = await duplicateSlide(slide.id);
     if (!result.ok) setActionError(result.message);
   };
 
-  const handleMoveCard = async (slideId, cellId, delta) => {
-    const result = await moveCell(block.id, slideId, cellId, delta);
+  // Порядок карточек в слайде: drag&drop сетки и шаг с ручки
+  const handleReorderCells = async (slideId, orderedIds) => {
+    setActionError(null);
+    const result = await reorderCells(block.id, slideId, orderedIds);
+    if (!result.ok) setActionError(result.message);
+  };
+
+  /** «Дублировать» карточки: копия встаёт следом за оригиналом в её слайде. */
+  const handleDuplicateCell = async (cell) => {
+    if (!cell) return;
+
+    setActionError(null);
+    const result = await duplicateCell(cell.id);
     if (!result.ok) setActionError(result.message);
   };
 
@@ -303,7 +347,9 @@ export default function MemoBlock({ block }) {
                 onAddCard={handleAddCard}
                 onSaveCell={updateCell}
                 onDeleteCell={(cell) => setPendingDelete({ kind: 'cell', item: cell })}
-                onMoveCell={handleMoveCard}
+                onDuplicateCell={handleDuplicateCell}
+                onReorderCells={(orderedIds) => handleReorderCells(activeSlide.id, orderedIds)}
+                flushRef={slideFlush}
                 onLinkClick={onInternalLink}
                 highlighted={activeSlide.cells.some((cell) => cell.id === linkedId)}
                 linkedCellId={linkedId}
@@ -335,51 +381,58 @@ export default function MemoBlock({ block }) {
             <p className="memo__side-empty">Слайдов пока нет</p>
           ) : (
             <ol className="slide-list">
-              {slides.map((slide, index) => (
-                <li
-                  key={slide.id}
-                  className={slide.id === activeSlide?.id ? 'slide-list__item is-active' : 'slide-list__item'}
-                >
-                  <button type="button" className="slide-list__btn" onClick={() => setActiveSlide(slide.id)}>
-                    <span className="slide-list__index">{index + 1}</span>
-                    <span className="slide-list__title">{slide.title || `Слайд ${index + 1}`}</span>
-                    <span className="slide-list__count">{slide.cells.length}</span>
-                  </button>
+              {slides.map((slide, index) => {
+                const title = slide.title || `Слайд ${index + 1}`;
+                const canDrag = canEdit && slides.length > 1;
+                const classes = ['slide-list__item'];
 
-                  {canEdit && (
-                    <span className="slide-list__actions">
-                      <button
-                        type="button"
-                        className="icon-btn"
-                        aria-label="Переместить слайд выше"
-                        disabled={index === 0}
-                        onClick={() => handleMoveSlide(slide.id, -1)}
-                      >
-                        <Icon name="chevronUp" size={14} />
-                      </button>
-                      <button
-                        type="button"
-                        className="icon-btn"
-                        aria-label="Переместить слайд ниже"
-                        disabled={index === slides.length - 1}
-                        onClick={() => handleMoveSlide(slide.id, 1)}
-                      >
-                        <Icon name="chevronDown" size={14} />
-                      </button>
-                      <button
-                        type="button"
-                        className="icon-btn icon-btn--danger"
-                        aria-label="Удалить слайд"
-                        onClick={() => setPendingDelete({ kind: 'slide', item: slide })}
-                      >
-                        <Icon name="trash" size={14} />
-                      </button>
-                    </span>
-                  )}
-                </li>
-              ))}
+                if (slide.id === activeSlide?.id) classes.push('is-active');
+                if (canEdit) classes.push('is-draggable');
+                if (slideReorder.dragId === slide.id) classes.push('is-dragging');
+                if (slideReorder.overId === slide.id && slideReorder.dragId !== slide.id) classes.push('is-drop-target');
+
+                return (
+                  <li
+                    key={slide.id}
+                    data-reorder-id={slide.id}
+                    className={classes.join(' ')}
+                    {...(canDrag ? slideReorder.rowProps(slide.id) : {})}
+                    {...(canDrag ? slideReorder.handleProps(slide.id) : {})}
+                  >
+                    <button type="button" className="slide-list__btn" onClick={() => setActiveSlide(slide.id)}>
+                      <span className="slide-list__index">{index + 1}</span>
+                      <span className="slide-list__title">{title}</span>
+                      <span className="slide-list__count">{slide.cells.length}</span>
+                    </button>
+
+                    {canEdit && (
+                      <span className="slide-list__actions">
+                        <Menu
+                          label={`Действия со слайдом «${title}»`}
+                          items={[
+                            {
+                              key: 'duplicate',
+                              label: 'Дублировать',
+                              icon: 'copy',
+                              onClick: () => handleDuplicateSlide(slide),
+                            },
+                            {
+                              key: 'delete',
+                              label: 'Удалить',
+                              icon: 'trash',
+                              variant: 'danger',
+                              onClick: () => setPendingDelete({ kind: 'slide', item: slide }),
+                            },
+                          ]}
+                        />
+                      </span>
+                    )}
+                  </li>
+                );
+              })}
             </ol>
           )}
+          <LiveStatus text={slideReorder.notice} />
 
           <p className="memo__side-hint">{getBlockContentLabel('memo', slides.length)}</p>
         </aside>

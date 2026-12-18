@@ -2,6 +2,7 @@ import { Router } from 'express';
 import {
   createCourse,
   deleteCourse,
+  duplicateCourse,
   getCourse,
   getCourseLinks,
   listCourses,
@@ -47,6 +48,8 @@ router.get('/:id/print', getCoursePrint);
 router.get('/:id/links', getCourseLinks);
 router.get('/:id', getCourse);
 router.post('/', editorOnly, validate(createRules), auditCourse, createCourse);
+// Копия курса со всеми блоками — в конец списка (меню «⋮» на дашборде).
+router.post('/:id/duplicate', editorOnly, auditCourse, duplicateCourse);
 router.put('/:id', editorOnly, validate(updateRules), auditCourse, updateCourse);
 router.delete('/:id', editorOnly, auditCourse, deleteCourse);
 

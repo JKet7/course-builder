@@ -1,6 +1,7 @@
 import prisma from '../config/prisma.js';
 import { BLOCK_LIMITS, loadBlockOfType, textField } from '../utils/blocks.js';
 import { normalizeContentBody } from '../utils/contentBody.js';
+import { ARCHIVE_LIMITS } from '../utils/courseArchive.js';
 import { getNextOrder, reorderItems, validateOrder } from '../utils/order.js';
 import { docToText, normalizeDoc } from '../utils/tiptap.js';
 
@@ -100,6 +101,74 @@ export async function updateSlide(req, res) {
     if (error.code === 'P2025') return notFoundSlide(res);
     throw error;
   }
+}
+
+/**
+ * POST /api/memo-slides/:id/duplicate — копия слайда памятки сразу после
+ * оригинала: заголовок и все карточки (title, titleDoc, body). Файлы в телах
+ * карточек не дублируются. Лимиты те же, что у импорта архива.
+ */
+export async function duplicateSlide(req, res) {
+  const existing = await prisma.memoSlide.findUnique({
+    where: { id: req.params.id },
+    select: {
+      id: true,
+      blockId: true,
+      title: true,
+      order: true,
+      cells: {
+        orderBy: [{ order: 'asc' }, { id: 'asc' }],
+        select: { title: true, titleDoc: true, body: true },
+      },
+    },
+  });
+
+  if (!existing) return notFoundSlide(res);
+
+  const [slideCount, cellCount] = await Promise.all([
+    prisma.memoSlide.count({ where: { blockId: existing.blockId } }),
+    prisma.memoCell.count({ where: { blockId: existing.blockId } }),
+  ]);
+
+  if (slideCount + 1 > ARCHIVE_LIMITS.memoSlides) {
+    return res.status(400).json({ message: `В блоке не может быть больше ${ARCHIVE_LIMITS.memoSlides} слайдов` });
+  }
+
+  if (cellCount + existing.cells.length > ARCHIVE_LIMITS.memoCells) {
+    return res.status(400).json({ message: `В блоке не может быть больше ${ARCHIVE_LIMITS.memoCells} карточек` });
+  }
+
+  const slide = await prisma.$transaction(async (tx) => {
+    // Освобождаем место после оригинала, чтобы копия встала следом.
+    await tx.memoSlide.updateMany({
+      where: { blockId: existing.blockId, order: { gt: existing.order } },
+      data: { order: { increment: 1 } },
+    });
+
+    return tx.memoSlide.create({
+      data: {
+        blockId: existing.blockId,
+        title: existing.title,
+        order: existing.order + 1,
+        cells:
+          existing.cells.length > 0
+            ? {
+                create: existing.cells.map((cell, index) => ({
+                  blockId: existing.blockId,
+                  title: cell.title,
+                  titleDoc: cell.titleDoc ?? null,
+                  body: cell.body,
+                  order: index,
+                })),
+              }
+            : undefined,
+      },
+      select: SLIDE_SELECT,
+    });
+  });
+
+  res.locals.audit = { entityId: slide.id };
+  return res.status(201).json({ slide });
 }
 
 /** DELETE /api/memo-slides/:id — карточки удаляются вместе со слайдом */
@@ -317,6 +386,48 @@ export async function updateCell(req, res) {
     if (error.code === 'P2025') return notFoundCell(res);
     throw error;
   }
+}
+
+/**
+ * POST /api/memo-cells/:id/duplicate — копия карточки сразу после оригинала
+ * в том же слайде: title, titleDoc, body и slideId.
+ */
+export async function duplicateCell(req, res) {
+  const existing = await prisma.memoCell.findUnique({
+    where: { id: req.params.id },
+    select: { id: true, blockId: true, slideId: true, title: true, titleDoc: true, body: true, order: true },
+  });
+
+  if (!existing) return notFoundCell(res);
+
+  const cellCount = await prisma.memoCell.count({ where: { slideId: existing.slideId } });
+
+  if (cellCount + 1 > ARCHIVE_LIMITS.memoCells) {
+    return res.status(400).json({ message: `В слайде не может быть больше ${ARCHIVE_LIMITS.memoCells} карточек` });
+  }
+
+  const cell = await prisma.$transaction(async (tx) => {
+    // Освобождаем место после оригинала, чтобы копия встала следом.
+    await tx.memoCell.updateMany({
+      where: { slideId: existing.slideId, order: { gt: existing.order } },
+      data: { order: { increment: 1 } },
+    });
+
+    return tx.memoCell.create({
+      data: {
+        blockId: existing.blockId,
+        slideId: existing.slideId,
+        title: existing.title,
+        titleDoc: existing.titleDoc ?? null,
+        body: existing.body,
+        order: existing.order + 1,
+      },
+      select: CELL_SELECT,
+    });
+  });
+
+  res.locals.audit = { entityId: cell.id };
+  return res.status(201).json({ cell });
 }
 
 /** DELETE /api/memo-cells/:id */

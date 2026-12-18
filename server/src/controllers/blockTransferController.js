@@ -71,7 +71,7 @@ function pickBlock(data) {
   return null;
 }
 
-/** Ссылки на картинки в блоке: id файлов и пути /uploads/... */
+/** Ссылки на файлы в блоке (картинки и аудио): id файлов и пути /uploads/... */
 function collectFileRefs(block) {
   const ids = new Set();
   const paths = new Set();
@@ -80,13 +80,43 @@ function collectFileRefs(block) {
     if (typeof value === 'string' && value.startsWith('/uploads/')) paths.add(value);
   };
 
+  /** Картинка или аудио фрагмента: id файла и путь. */
+  const addContent = (data) => {
+    if (!data) return;
+    if (typeof data.fileId === 'string' && data.fileId) ids.add(data.fileId);
+    addPath(data.url);
+  };
+
   addPath(block?.coverImage);
 
   for (const slide of Array.isArray(block?.slides) ? block.slides : []) {
     for (const item of Array.isArray(slide?.contents) ? slide.contents : []) {
-      if (item?.type !== 'image' || !item.data) continue;
-      if (typeof item.data.fileId === 'string' && item.data.fileId) ids.add(item.data.fileId);
-      addPath(item.data.url);
+      if (item?.type !== 'image' && item?.type !== 'audio') continue;
+      addContent(item.data);
+    }
+  }
+
+  // Аудио в телах карточек памятки и глоссария: файл должен быть на сервере,
+  // иначе импорт блока отклонит ссылку «отсутствует в архиве».
+  for (const slide of Array.isArray(block?.memoSlides) ? block.memoSlides : []) {
+    for (const cell of Array.isArray(slide?.cells) ? slide.cells : []) {
+      for (const fragment of cell?.body?.contents ?? []) {
+        if (fragment?.type === 'audio') addContent(fragment.data);
+      }
+    }
+  }
+
+  for (const section of Array.isArray(block?.glossarySections) ? block.glossarySections : []) {
+    for (const term of Array.isArray(section?.terms) ? section.terms : []) {
+      for (const fragment of term?.definition?.contents ?? []) {
+        if (fragment?.type === 'audio') addContent(fragment.data);
+      }
+    }
+  }
+
+  for (const term of Array.isArray(block?.terms) ? block.terms : []) {
+    for (const fragment of term?.definition?.contents ?? []) {
+      if (fragment?.type === 'audio') addContent(fragment.data);
     }
   }
 

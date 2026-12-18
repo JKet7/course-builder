@@ -1,6 +1,9 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import Button from '../ui/Button.jsx';
 import Icon from '../ui/Icon.jsx';
+import LiveStatus from '../ui/LiveStatus.jsx';
+import Menu from '../ui/Menu.jsx';
+import useListReorder from '../ui/useListReorder.js';
 
 /**
  * Правая панель блока «Глоссарий» — «Содержание»: глоссарии (разделы) блока.
@@ -10,8 +13,9 @@ import Icon from '../ui/Icon.jsx';
  * счётчик терминов, активный раздел выделен фоном.
  *
  * В режиме редактора разделы можно создавать («+ Новый глоссарий»),
- * переименовывать (карандаш или двойной клик), перетаскивать для порядка и
- * удалять (с подтверждением в родителе).
+ * переименовывать (пункт меню «⋮» или двойной клик), перетаскивать целиком
+ * (ручки-грипа нет: строка тянется за название и свободное место) и удалять
+ * (пункт меню «⋮», подтверждение в родителе).
  */
 export default function SectionsPanel({
   sections,
@@ -26,10 +30,11 @@ export default function SectionsPanel({
   const [editingId, setEditingId] = useState(null);
   const [draft, setDraft] = useState('');
   const editingRef = useRef(null);
-  const [dragId, setDragId] = useState(null);
-  const [overId, setOverId] = useState(null);
 
   const canDrag = canEdit && sections.length > 1;
+  const sectionIds = useMemo(() => sections.map((section) => section.id), [sections]);
+  const reorder = useListReorder(sectionIds, onReorder);
+  const { dragId, overId } = reorder;
 
   const startEdit = (section) => {
     editingRef.current = section.id;
@@ -70,27 +75,6 @@ export default function SectionsPanel({
     stopEdit();
   };
 
-  const handleDrop = (targetId) => {
-    setOverId(null);
-
-    if (!dragId || dragId === targetId) {
-      setDragId(null);
-      return;
-    }
-
-    const ids = sections.map((section) => section.id);
-    const from = ids.indexOf(dragId);
-    if (from < 0) {
-      setDragId(null);
-      return;
-    }
-
-    ids.splice(from, 1);
-    ids.splice(ids.indexOf(targetId), 0, dragId);
-    setDragId(null);
-    onReorder(ids);
-  };
-
   return (
     <aside className="glossary-panel glossary-panel--sections" aria-label="Содержание глоссария">
       <div className="glossary-panel__head">
@@ -112,37 +96,16 @@ export default function SectionsPanel({
             if (overId === section.id && dragId !== section.id) classes.push('is-drop-target');
             if (canDrag) classes.push('is-draggable');
 
+            const draggable = canDrag && !editing;
+
             return (
               <li
                 key={section.id}
                 data-section-id={section.id}
+                data-reorder-id={section.id}
                 className={classes.join(' ')}
-                draggable={canDrag && !editing ? true : undefined}
-                onDragStart={canDrag && !editing ? () => setDragId(section.id) : undefined}
-                onDragEnd={
-                  canDrag
-                    ? () => {
-                        setDragId(null);
-                        setOverId(null);
-                      }
-                    : undefined
-                }
-                onDragOver={
-                  canDrag
-                    ? (event) => {
-                        event.preventDefault();
-                        setOverId(section.id);
-                      }
-                    : undefined
-                }
-                onDrop={
-                  canDrag
-                    ? (event) => {
-                        event.preventDefault();
-                        handleDrop(section.id);
-                      }
-                    : undefined
-                }
+                {...(draggable ? reorder.rowProps(section.id) : {})}
+                {...(draggable ? reorder.handleProps(section.id) : {})}
               >
                 {editing ? (
                   <span className="slide-list__btn slide-list__btn--edit">
@@ -182,24 +145,24 @@ export default function SectionsPanel({
 
                 {canEdit && !editing && (
                   <span className="slide-list__actions">
-                    <button
-                      type="button"
-                      className="icon-btn"
-                      aria-label={`Переименовать глоссарий «${title}»`}
-                      title="Переименовать"
-                      onClick={() => startEdit(section)}
-                    >
-                      <Icon name="pencil" size={14} />
-                    </button>
-                    <button
-                      type="button"
-                      className="icon-btn icon-btn--danger"
-                      aria-label={`Удалить глоссарий «${title}»`}
-                      title="Удалить"
-                      onClick={() => onDelete(section)}
-                    >
-                      <Icon name="trash" size={14} />
-                    </button>
+                    <Menu
+                      label={`Действия с глоссарием «${title}»`}
+                      items={[
+                        {
+                          key: 'rename',
+                          label: 'Переименовать',
+                          icon: 'pencil',
+                          onClick: () => startEdit(section),
+                        },
+                        {
+                          key: 'delete',
+                          label: 'Удалить',
+                          icon: 'trash',
+                          variant: 'danger',
+                          onClick: () => onDelete(section),
+                        },
+                      ]}
+                    />
                   </span>
                 )}
               </li>
@@ -207,6 +170,8 @@ export default function SectionsPanel({
           })}
         </ol>
       )}
+
+      <LiveStatus text={reorder.notice} />
 
       {canEdit && (
         <Button variant="secondary" size="sm" className="glossary-panel__add" onClick={onAdd}>

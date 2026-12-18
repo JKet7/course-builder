@@ -6,6 +6,11 @@
  * (course.json + files/), валидность манифеста для импорта, совпадение байтов
  * картинки, полный цикл экспорт → импорт → экспорт, отказ 409 при потере файла
  * на диске и отсутствие записи в аудите (GET не аудируется).
+ *
+ * Аудио (ТЗ «Аудио», этап 8): аудиофайл попадает в files/ и в манифест со своим
+ * mimeType, аудиофрагменты в контенте и в теле карточки переезжают на новые
+ * файлы при импорте, внешние ссылки остаются как есть, счётчик stats.audio
+ * считается отдельно от картинок.
  */
 import 'dotenv/config';
 import fs from 'node:fs';
@@ -78,6 +83,10 @@ const PIXEL_PNG = Buffer.from(
   'base64',
 );
 
+// MP3-«запись»: сигнатура ID3 и 1024 байта «тела» — сверяем байты аудио в
+// архиве и на диске после импорта (ТЗ «Аудио», п. 8.6).
+const AUDIO_BYTES = Buffer.concat([Buffer.from('ID3'), Buffer.alloc(1021, 7)]);
+
 const textDoc = (text) => ({
   type: 'doc',
   content: [{ type: 'paragraph', content: [{ type: 'text', text }] }],
@@ -144,6 +153,24 @@ function cardBodyView(value) {
   return normalized.ok ? normalized.body : value;
 }
 
+/**
+ * Тело карточки: аудиофрагменты со своим файлом получают новые id и адрес при
+ * импорте — при сравнении манифестов обезличиваем их, как у картинок.
+ * Внешние ссылки (без fileId) остаются как есть.
+ */
+function maskBodyAudio(body) {
+  if (!Array.isArray(body?.contents)) return body;
+
+  return {
+    ...body,
+    contents: body.contents.map((fragment) =>
+      fragment?.type === 'audio' && fragment.data?.fileId
+        ? { ...fragment, data: { ...fragment.data, fileId: '<file>', url: '<url>' } }
+        : fragment,
+    ),
+  };
+}
+
 function normalizeManifest(manifest) {
   const clone = JSON.parse(JSON.stringify(manifest));
 
@@ -154,11 +181,11 @@ function normalizeManifest(manifest) {
     if (block.coverImage) block.coverImage = '<cover>';
 
     for (const slide of block.memoSlides ?? []) {
-      for (const cell of slide.cells ?? []) cell.body = cardBodyView(cell.body);
+      for (const cell of slide.cells ?? []) cell.body = maskBodyAudio(cardBodyView(cell.body));
     }
-    for (const term of block.terms ?? []) term.definition = cardBodyView(term.definition);
+    for (const term of block.terms ?? []) term.definition = maskBodyAudio(cardBodyView(term.definition));
     for (const section of block.glossarySections ?? []) {
-      for (const term of section.terms ?? []) term.definition = cardBodyView(term.definition);
+      for (const term of section.terms ?? []) term.definition = maskBodyAudio(cardBodyView(term.definition));
     }
 
     for (const slide of block.slides ?? []) {
@@ -169,7 +196,7 @@ function normalizeManifest(manifest) {
         const data = normalizeContentData(content.type, content.data);
         if (data.ok) content.data = data.data;
 
-        if (content.type === 'image' && content.data?.fileId) {
+        if ((content.type === 'image' || content.type === 'audio') && content.data?.fileId) {
           content.data.fileId = '<file>';
           content.data.url = '<url>';
         }
@@ -200,6 +227,13 @@ fs.writeFileSync(path.join(UPLOADS_DIR, uploadName), PIXEL_PNG);
 
 const imageFile = await prisma.file.create({
   data: { path: `/uploads/${uploadName}`, mimeType: 'image/png', size: PIXEL_PNG.length },
+});
+
+const audioUploadName = `step14-audio-${Date.now().toString(36)}.mp3`;
+fs.writeFileSync(path.join(UPLOADS_DIR, audioUploadName), AUDIO_BYTES);
+
+const audioFile = await prisma.file.create({
+  data: { path: `/uploads/${audioUploadName}`, mimeType: 'audio/mpeg', size: AUDIO_BYTES.length },
 });
 
 const course = await prisma.course.create({
@@ -245,13 +279,47 @@ const slideTwo = await prisma.theorySlide.create({
   data: { blockId: theory.id, title: 'Слайд 2', order: 1 },
 });
 
-await prisma.theoryContent.create({
-  data: {
-    slideId: slideTwo.id,
-    type: 'checklist',
-    data: { title: 'Чек-лист', columns: 1, items: [{ id: '1', text: 'Пункт', checked: true }] },
-    order: 0,
-  },
+await prisma.theoryContent.createMany({
+  data: [
+    {
+      slideId: slideTwo.id,
+      type: 'checklist',
+      data: { title: 'Чек-лист', columns: 1, items: [{ id: '1', text: 'Пункт', checked: true }] },
+      order: 0,
+    },
+    {
+      // Аудио из папки загрузок: файл должен попасть в архив и переехать при импорте.
+      slideId: slideTwo.id,
+      type: 'audio',
+      data: {
+        fileId: audioFile.id,
+        url: audioFile.path,
+        title: 'Звонок с клиентом',
+        duration: 12.5,
+        mimeType: 'audio/mpeg',
+        size: AUDIO_BYTES.length,
+        align: 'left',
+      },
+      width: 66,
+      order: 1,
+    },
+    {
+      // Внешняя ссылка: файла нет, данные едут как есть.
+      slideId: slideTwo.id,
+      type: 'audio',
+      data: {
+        fileId: null,
+        url: 'https://example.com/records/call.mp3',
+        title: 'Внешняя запись',
+        duration: 3600,
+        mimeType: 'audio/mpeg',
+        size: 0,
+        align: 'center',
+      },
+      width: 100,
+      order: 2,
+    },
+  ],
 });
 
 const testBlock = await prisma.block.create({
@@ -337,7 +405,28 @@ await prisma.glossaryTerm.createMany({
       blockId: glossaryBlock.id,
       sectionId: glossarySection.id,
       term: 'Блок',
-      definition: textDoc('Часть курса'),
+      // Тело из фрагментов с аудио: проверяем переезд аудио в теле карточки
+      // (ТЗ «Аудио», п. 8.3).
+      definition: {
+        version: 2,
+        contents: [
+          { id: 'text-1', type: 'text', width: 100, data: textDoc('Часть курса') },
+          {
+            id: 'audio-1',
+            type: 'audio',
+            width: 100,
+            data: {
+              fileId: audioFile.id,
+              url: audioFile.path,
+              title: 'Озвучка термина',
+              duration: 5.4,
+              mimeType: 'audio/mpeg',
+              size: AUDIO_BYTES.length,
+              align: 'center',
+            },
+          },
+        ],
+      },
       order: 1,
     },
   ],
@@ -389,7 +478,11 @@ const entryNames = zip.getEntries().map((entry) => entry.entryName).sort();
 const manifest = JSON.parse(zip.readAsText('course.json'));
 
 check('в архиве есть course.json', entryNames.includes('course.json'));
-check('в архиве есть files/ с картинкой', entryNames.filter((name) => name.startsWith('files/')).length === 1);
+check(
+  'в архиве есть files/ с картинкой и аудио',
+  entryNames.filter((name) => name.startsWith('files/')).length === 2,
+  entryNames,
+);
 check('манифест: format и version', manifest.format === 'course-builder' && manifest.version === 1);
 check(
   'манифест: название и описание курса',
@@ -424,6 +517,32 @@ check(
     theoryJson.slides[1].contents[0].data.items[0].text === 'Пункт',
 );
 
+const [, audioContent, externalAudio] = theoryJson.slides[1].contents;
+
+check(
+  'теория: аудио ссылается на исходный файл и сохраняет ширину',
+  audioContent?.type === 'audio' &&
+    audioContent.data.fileId === audioFile.id &&
+    audioContent.data.url === audioFile.path &&
+    audioContent.width === 66,
+  audioContent,
+);
+check(
+  'теория: аудио сохраняет название, длительность и выравнивание',
+  audioContent?.data.title === 'Звонок с клиентом' &&
+    audioContent.data.duration === 12.5 &&
+    audioContent.data.align === 'left' &&
+    audioContent.data.mimeType === 'audio/mpeg',
+  audioContent?.data,
+);
+check(
+  'теория: внешнее аудио без файла сохранено как есть',
+  externalAudio?.type === 'audio' &&
+    externalAudio.data.fileId === null &&
+    externalAudio.data.url === 'https://example.com/records/call.mp3',
+  externalAudio?.data,
+);
+
 const testJson = manifest.blocks[1];
 const [singleJson, matchJson, cardJson] = testJson.questions;
 
@@ -451,10 +570,24 @@ check(
   manifest.blocks[2].memoSlides,
 );
 check(
-  'глоссарий: два термина',
+  'глоссарий: два термина, у второго тело из текста и аудио',
   manifest.blocks[3].terms.length === 2 &&
-    manifest.blocks[3].terms.every((term) => cardBodyView(term.definition).contents.length === 1),
+    manifest.blocks[3].terms.map((term) => cardBodyView(term.definition).contents.length).join(',') === '1,2',
   manifest.blocks[3].terms,
+);
+
+const glossaryAudio = manifest.blocks[3]?.terms?.[1]
+  ? cardBodyView(manifest.blocks[3].terms[1].definition).contents[1]
+  : null;
+
+check(
+  'глоссарий: аудио в теле термина ссылается на файл и хранит подпись',
+  glossaryAudio?.type === 'audio' &&
+    glossaryAudio.data.fileId === audioFile.id &&
+    glossaryAudio.data.url === audioFile.path &&
+    glossaryAudio.data.title === 'Озвучка термина' &&
+    glossaryAudio.data.duration === 5.4,
+  glossaryAudio,
 );
 check(
   'глоссарий: раздел с терминами в манифесте',
@@ -464,9 +597,16 @@ check(
   manifest.blocks[3].glossarySections,
 );
 check(
-  'манифест: одна картинка с mimeType',
-  manifest.files.length === 1 && manifest.files[0].mimeType === 'image/png',
+  'манифест: два файла — картинка и аудио со своими mimeType',
+  manifest.files.length === 2 &&
+    manifest.files.filter((file) => file.mimeType === 'image/png').length === 1 &&
+    manifest.files.filter((file) => file.mimeType === 'audio/mpeg').length === 1,
   manifest.files,
+);
+check(
+  'манифест: счётчик аудиофрагментов (2 в теории + 1 в теле термина)',
+  manifest.stats?.audio === 3,
+  manifest.stats,
 );
 
 const imageEntry = manifest.files[0] ? zip.getEntry(manifest.files[0].name) : null;
@@ -475,8 +615,40 @@ check(
   Boolean(imageEntry) && imageEntry.getData().equals(PIXEL_PNG),
 );
 
+const audioManifestFile = manifest.files.find((file) => file.mimeType === 'audio/mpeg');
+const audioEntry = audioManifestFile ? zip.getEntry(audioManifestFile.name) : null;
+check(
+  'аудио в архиве совпадает по байтам',
+  Boolean(audioEntry) && audioEntry.getData().equals(AUDIO_BYTES),
+  audioManifestFile,
+);
+
 const parsed = readCourseArchive(exported.buffer);
 check('архив проходит валидатор импорта', parsed.ok === true, parsed.message);
+
+// ===== аудио: ссылка на файл, которого нет в архиве → 400 (п. 8.3) =====
+const orphanZip = new AdmZip(exported.buffer);
+const orphanManifest = JSON.parse(orphanZip.readAsText('course.json'));
+orphanManifest.blocks[0].slides[1].contents[1].data = {
+  ...orphanManifest.blocks[0].slides[1].contents[1].data,
+  fileId: null,
+  url: '/uploads/step14-orphan.mp3',
+};
+orphanZip.updateFile('course.json', Buffer.from(JSON.stringify(orphanManifest), 'utf8'));
+
+const orphanParsed = readCourseArchive(orphanZip.toBuffer());
+check(
+  'импорт: аудио со ссылкой на файл вне архива — валидатор отклоняет',
+  orphanParsed.ok === false && /отсутствует в архиве/.test(orphanParsed.message ?? ''),
+  orphanParsed,
+);
+
+const orphanImport = await sendArchive(orphanZip.toBuffer(), { token });
+check(
+  'импорт: архив с аудио на файл вне архива -> 400',
+  orphanImport.status === 400 && /отсутствует в архиве/.test(orphanImport.body?.message ?? ''),
+  orphanImport.body,
+);
 
 // ===== round-trip: импорт экспортированного архива =====
 const imported = await sendArchive(exported.buffer, { token });
@@ -487,13 +659,14 @@ check(
   'импорт: счётчики совпадают',
   stats?.blocks === 4 &&
     stats.slides === 2 &&
-    stats.contents === 3 &&
+    stats.contents === 5 &&
     stats.groups === 1 &&
     stats.questions === 3 &&
     stats.memoSlides === 1 &&
     stats.memoCells === 1 &&
     stats.terms === 2 &&
-    stats.files === 1,
+    stats.files === 2 &&
+    stats.audio === 3,
   stats,
 );
 check(
@@ -532,6 +705,41 @@ check(
   secondManifest.blocks[0].slides[0].contents[1].data.fileId === importedFile?.id,
 );
 check('импорт: обложка блока обновлена на новый файл', secondManifest.blocks[0].coverImage === importedFile?.path);
+
+const secondAudioFile = secondManifest.files.find((file) => file.mimeType === 'audio/mpeg');
+const importedAudioRecord = secondAudioFile
+  ? await prisma.file.findFirst({ where: { path: secondAudioFile.path } })
+  : null;
+const importedAudioDisk = importedAudioRecord
+  ? path.join(UPLOADS_DIR, path.basename(importedAudioRecord.path))
+  : '';
+
+check(
+  'импорт: аудио на диске под новым именем и с теми же байтами',
+  Boolean(importedAudioRecord) &&
+    importedAudioRecord.id !== audioFile.id &&
+    importedAudioRecord.mimeType === 'audio/mpeg' &&
+    fs.existsSync(importedAudioDisk) &&
+    fs.readFileSync(importedAudioDisk).equals(AUDIO_BYTES),
+  importedAudioRecord,
+);
+check(
+  'импорт: аудио в теории ссылается на новый файл',
+  secondManifest.blocks[0].slides[1].contents[1].data.fileId === importedAudioRecord?.id &&
+    secondManifest.blocks[0].slides[1].contents[1].data.url === importedAudioRecord?.path,
+  secondManifest.blocks[0].slides[1].contents[1].data,
+);
+check(
+  'импорт: аудио в теле термина ссылается на тот же новый файл',
+  cardBodyView(secondManifest.blocks[3].terms[1].definition).contents[1].data.fileId ===
+    importedAudioRecord?.id,
+);
+check(
+  'импорт: внешнее аудио осталось внешней ссылкой',
+  secondManifest.blocks[0].slides[1].contents[2].data.fileId === null &&
+    secondManifest.blocks[0].slides[1].contents[2].data.url === 'https://example.com/records/call.mp3',
+  secondManifest.blocks[0].slides[1].contents[2].data,
+);
 
 // ===== 409: файл из БД пропал с диска =====
 const missingCourse = await prisma.course.create({

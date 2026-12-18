@@ -1,0 +1,28 @@
+﻿18: export const AUDIO_EXTENSIONS = ['.mp3', '.wav', '.m4a', '.aac', '.ogg', '.opus', '.flac', '.webm'];
+24: export const AUDIO_MIME_TYPES = [
+40: export const AUDIO_MIME_ALIASES = { 'audio/mp3': 'audio/mpeg' };
+43: export const AUDIO_MIME_EXTENSIONS = {
+59: export const AUDIO_EXTENSION_MIME = {
+71: export const MAX_AUDIO_SIZE = 200 * 1024 * 1024;
+74: export const AUDIO_LARGE_SIZE = 50 * 1024 * 1024;
+77: export const AUDIO_UNKNOWN_DURATION = '--:--';
+80: export const AUDIO_WAVE_BARS = 48;
+83: export const AUDIO_WAVE_MAX_BARS = 240;
+86: export const AUDIO_WAVE_MIN = 0.25;
+101: export function formatAudioDuration(value) {
+117: export function formatAudioRemaining(current, duration) {
+126: export function audioProgress(current, duration) {
+134: export function audioSeekTime(ratio, duration) {
+170: export function audioWaveSeed(data) {
+184: export function audioWave(data, count = AUDIO_WAVE_BARS) {
+211: export function audioExtension(value) {
+218: export function isAudioExtension(value) {
+223: export function audioMimeType(value) {
+230: export function isAudioMime(value) {
+235: export function audioMimeForUrl(value) {
+240: export function isUploadedAudioUrl(value) {
+248: export function isDirectAudioUrl(value) {
+263: export function audioFileName(value) {
+295: export function audioTitle(data) {
+304: export function isLargeAudioFile(file) {
+316: export function validateAudioFile(file) {

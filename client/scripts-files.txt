@@ -1,0 +1,9 @@
+C:\Users\rop\Desktop\new course\course-builder\client\scripts\audio-check.mjs
+C:\Users\rop\Desktop\new course\course-builder\client\scripts\csv-check.mjs
+C:\Users\rop\Desktop\new course\course-builder\client\scripts\debug.log
+C:\Users\rop\Desktop\new course\course-builder\client\scripts\editor-check.mjs
+C:\Users\rop\Desktop\new course\course-builder\client\scripts\render-check.mjs
+C:\Users\rop\Desktop\new course\course-builder\client\scripts\responsive-check.mjs
+C:\Users\rop\Desktop\new course\course-builder\client\scripts\search-check.mjs
+C:\Users\rop\Desktop\new course\course-builder\client\scripts\smoke-client.mjs
+C:\Users\rop\Desktop\new course\course-builder\client\scripts\theme-check.mjs

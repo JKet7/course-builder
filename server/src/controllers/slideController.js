@@ -1,5 +1,6 @@
 import prisma from '../config/prisma.js';
-import { CONTENT_SELECT } from '../utils/content.js';
+import { CURRENT_DATA_VERSION, CONTENT_SELECT } from '../utils/content.js';
+import { ARCHIVE_LIMITS } from '../utils/courseArchive.js';
 import { getNextOrder, reorderItems, validateOrder } from '../utils/order.js';
 
 /** Слайды живут только внутри блока «Теория» (проверка типа блока). */
@@ -117,6 +118,77 @@ export async function updateSlide(req, res) {
 
   res.locals.audit = { entityId: slide.id };
   return res.json({ slide: toSlide(slide) });
+}
+
+/**
+ * POST /api/slides/:id/duplicate — копия слайда сразу после оригинала.
+ * Копируются название и весь контент (тип, ширина, data, актуальный
+ * dataVersion); файлы не дублируются — ссылки ведут на те же записи File.
+ * Лимиты те же, что у импорта архива: 500 слайдов и 5000 фрагментов.
+ */
+export async function duplicateSlide(req, res) {
+  const existing = await prisma.theorySlide.findUnique({
+    where: { id: req.params.id },
+    select: {
+      id: true,
+      blockId: true,
+      title: true,
+      order: true,
+      block: { select: { type: true } },
+      contents: {
+        orderBy: [{ order: 'asc' }, { id: 'asc' }],
+        select: { type: true, data: true, width: true },
+      },
+    },
+  });
+
+  if (!existing) return notFound(res);
+  if (existing.block.type !== 'theory') return res.status(400).json({ message: THEORY_ONLY });
+
+  const [slideCount, contentCount] = await Promise.all([
+    prisma.theorySlide.count({ where: { blockId: existing.blockId } }),
+    prisma.theoryContent.count({ where: { slide: { blockId: existing.blockId } } }),
+  ]);
+
+  if (slideCount + 1 > ARCHIVE_LIMITS.slides) {
+    return res.status(400).json({ message: `В блоке не может быть больше ${ARCHIVE_LIMITS.slides} слайдов` });
+  }
+
+  if (contentCount + existing.contents.length > ARCHIVE_LIMITS.contents) {
+    return res.status(400).json({ message: `В блоке не может быть больше ${ARCHIVE_LIMITS.contents} фрагментов` });
+  }
+
+  const slide = await prisma.$transaction(async (tx) => {
+    // Освобождаем место после оригинала, чтобы копия встала следом.
+    await tx.theorySlide.updateMany({
+      where: { blockId: existing.blockId, order: { gt: existing.order } },
+      data: { order: { increment: 1 } },
+    });
+
+    return tx.theorySlide.create({
+      data: {
+        blockId: existing.blockId,
+        title: existing.title,
+        order: existing.order + 1,
+        contents:
+          existing.contents.length > 0
+            ? {
+                create: existing.contents.map((content, index) => ({
+                  type: content.type,
+                  data: content.data,
+                  dataVersion: CURRENT_DATA_VERSION,
+                  width: content.width,
+                  order: index,
+                })),
+              }
+            : undefined,
+      },
+      select: SLIDE_SELECT,
+    });
+  });
+
+  res.locals.audit = { entityId: slide.id };
+  return res.status(201).json({ slide: toSlide(slide) });
 }
 
 /** DELETE /api/slides/:id — контент слайда удаляется каскадом */

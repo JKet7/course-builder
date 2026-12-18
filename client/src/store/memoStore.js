@@ -1,6 +1,5 @@
 import { create } from 'zustand';
 import api, { getErrorMessage } from '../api/axios.js';
-import { movedIds } from '../utils/helpers.js';
 
 const EMPTY = {
   blockId: null,
@@ -118,9 +117,23 @@ export const useMemoStore = create((set, get) => ({
     }
   },
 
-  moveSlide: (blockId, slideId, delta) => {
-    const ids = movedIds(get().slides.map((slide) => slide.id), slideId, delta);
-    return ids ? get().reorderSlides(blockId, ids) : Promise.resolve({ ok: false });
+  /**
+   * POST /memo-slides/:id/duplicate — копия слайда с карточками сразу после
+   * оригинала; стор вставляет её следом и открывает.
+   */
+  duplicateSlide: async (slideId) => {
+    try {
+      const { data } = await api.post(`/memo-slides/${slideId}/duplicate`);
+      const copy = data.slide;
+      const slides = [...get().slides];
+      const index = slides.findIndex((slide) => slide.id === slideId);
+
+      slides.splice(index < 0 ? slides.length : index + 1, 0, copy);
+      set({ slides, activeSlideId: copy.id });
+      return { ok: true, slide: copy };
+    } catch (error) {
+      return { ok: false, message: getErrorMessage(error, 'Не удалось дублировать слайд') };
+    }
   },
 
   /** POST /memo-cells — карточка в конкретном слайде */
@@ -178,9 +191,29 @@ export const useMemoStore = create((set, get) => ({
     }
   },
 
-  moveCell: (blockId, slideId, cellId, delta) => {
-    const slide = get().slides.find((item) => item.id === slideId);
-    const ids = slide ? movedIds(slide.cells.map((cell) => cell.id), cellId, delta) : null;
-    return ids ? get().reorderCells(blockId, slideId, ids) : Promise.resolve({ ok: false });
+  /**
+   * POST /memo-cells/:id/duplicate — копия карточки сразу после оригинала в её
+   * слайде; стор вставляет копию следом за оригиналом.
+   */
+  duplicateCell: async (cellId) => {
+    try {
+      const { data } = await api.post(`/memo-cells/${cellId}/duplicate`);
+      const copy = data.cell;
+
+      set({
+        slides: get().slides.map((slide) => {
+          if (!slide.cells.some((cell) => cell.id === cellId)) return slide;
+
+          const cells = [...slide.cells];
+          const index = cells.findIndex((cell) => cell.id === cellId);
+          cells.splice(index + 1, 0, copy);
+          return { ...slide, cells };
+        }),
+      });
+
+      return { ok: true, cell: copy };
+    } catch (error) {
+      return { ok: false, message: getErrorMessage(error, 'Не удалось дублировать карточку') };
+    }
   },
 }));

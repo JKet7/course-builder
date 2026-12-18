@@ -129,6 +129,20 @@ export const useCourseStore = create((set, get) => ({
     }
   },
 
+  /**
+   * POST /courses/:id/duplicate — копия курса со всеми блоками в конце списка
+   * (файлы не копируются: ссылки ведут на те же записи).
+   */
+  duplicateCourse: async (id) => {
+    try {
+      const { data } = await api.post(`/courses/${id}/duplicate`);
+      set({ courses: [...get().courses, data.course] });
+      return { ok: true, course: data.course };
+    } catch (error) {
+      return { ok: false, message: getErrorMessage(error, 'Не удалось дублировать курс') };
+    }
+  },
+
   clearError: () => set({ error: null }),
 }));
 

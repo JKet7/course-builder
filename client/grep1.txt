@@ -1,0 +1,40 @@
+﻿ContentGrid.jsx:6: import { buildContentRows, contentRowSpans, CONTENT_TYPES, CONTENT_WIDTHS, getContentType } from '../../utils/helpers.js';
+ContentGrid.jsx:13: {CONTENT_TYPES.map((item) => (
+ContentGrid.jsx:245: const videoAlign = content.type === 'video' ? (content.data?.align ?? 'center') : null;
+ContentGrid.jsx:253: // без рамки, фона и шапки с типом (стили в content-card--view).
+ContentGrid.jsx:254: canEdit ? '' : 'content-card--view',
+ContentGrid.jsx:256: content.type === 'video' ? 'content-card--video' : '',
+ContentGrid.jsx:257: highlighted ? 'content-card--found' : '',
+ContentGrid.jsx:262: data-align={videoAlign ?? undefined}
+ContentEditor.jsx:9: import VideoEditor from './editors/VideoEditor.jsx';
+ContentEditor.jsx:80: case 'video':
+ContentEditor.jsx:81: return <VideoEditor content={content} noteOffset={noteOffset} onChange={queue} />;
+helpers.js:109: export const CONTENT_TYPES = [
+helpers.js:113: { type: 'video', label: 'Видео', icon: 'video', hint: 'Файл или ссылка YouTube/Vimeo' },
+helpers.js:123: const CONTENT_TYPE_BY_NAME = new Map(CONTENT_TYPES.map((item) => [item.type, item]));
+helpers.js:193: const weights = spans.map((span, index) => (items[index]?.type === 'video' ? 0 : span));
+helpers.js:254: export const VIDEO_ALIGNS = [
+helpers.js:281: video: { url: '', caption: '', align: 'center', notes: [] },
+helpers.js:311: export function getVideoEmbed(value) {
+helpers.js:315: // Загруженный на сервер файл: относительный путь /uploads/video.mp4
+helpers.js:352: return id ? { provider: 'vimeo', embedUrl: `https://player.vimeo.com/video/${id}` } : null;
+globals.css:2531: .content-video__caption {
+globals.css:2940: .video-dropzone {
+globals.css:2952: .video-dropzone.is-dragging {
+globals.css:2958: .video-dropzone.has-file {
+globals.css:2963: .video-dropzone__btn {
+globals.css:2979: .video-dropzone__btn:disabled {
+globals.css:3466: .video-embed {
+globals.css:3474: .video-embed iframe {
+globals.css:3482: .video-player {
+globals.css:3490: .content-video {
+globals.css:3505: .content-card--video .video-embed,
+globals.css:3506: .content-card--video .video-player {
+globals.css:3510: .content-card--video[data-align='left'] .content-video {
+globals.css:3515: .content-card--video[data-align='center'] .content-video {
+globals.css:3520: .content-card--video[data-align='right'] .content-video {
+globals.css:5993: video,
+globals.css:6455: .content-card--found {
+globals.css:7618: .content-card--view {
+globals.css:7626: .content-card--view .content-card__body {
+globals.css:7632: .content-card--view.content-card--found {

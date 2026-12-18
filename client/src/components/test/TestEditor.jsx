@@ -17,7 +17,7 @@ import {
   QUESTIONS_CSV_HINT,
   TEST_CSV_TEMPLATES,
 } from '../../utils/csv.js';
-import { getBlockContentLabel, getQuestionTypeLabel, pluralize, QUESTION_TYPES } from '../../utils/helpers.js';
+import { getBlockContentLabel, getQuestionTypeLabel, movedIds, pluralize, QUESTION_TYPES } from '../../utils/helpers.js';
 import { createQuestionPayload } from '../../utils/testDraft.js';
 import {
   BRANCH_QUESTION_TYPES,
@@ -53,6 +53,7 @@ export default function TestEditor({ block }) {
   const addGroup = useTestStore((state) => state.addGroup);
   const updateGroup = useTestStore((state) => state.updateGroup);
   const deleteGroup = useTestStore((state) => state.deleteGroup);
+  const reorderGroups = useTestStore((state) => state.reorderGroups);
   const addQuestion = useTestStore((state) => state.addQuestion);
   const updateQuestion = useTestStore((state) => state.updateQuestion);
   const deleteQuestion = useTestStore((state) => state.deleteQuestion);
@@ -239,6 +240,13 @@ export default function TestEditor({ block }) {
     if (!result.ok) setActionError(result.message);
   };
 
+  /** Порядок групп: drag&drop за ручку и шаг с неё (Alt со стрелкой). */
+  const handleReorderGroups = async (orderedIds) => {
+    setActionError(null);
+    const result = await reorderGroups(block.id, orderedIds);
+    if (!result.ok) setActionError(result.message);
+  };
+
   const handleAddQuestion = async (event) => {
     event.preventDefault();
     const text = composer.text.trim();
@@ -405,6 +413,16 @@ export default function TestEditor({ block }) {
     setDropId(null);
   };
 
+  /** Шаг вопроса с ручки (Alt со стрелкой): тот же reorder, что и у drag&drop. */
+  const moveQuestionBy = (questionId, delta) => {
+    const ids = movedIds(
+      list.map((question) => question.id),
+      questionId,
+      delta,
+    );
+    if (ids) reorderQuestions(block.id, ids);
+  };
+
   const showSkeleton = list.length === 0 && (loading || !sameBlock);
   const showEmpty = sameBlock && loaded && !loading && list.length === 0 && !error;
 
@@ -461,6 +479,7 @@ export default function TestEditor({ block }) {
         onAddGroup={handleAddGroup}
         onRenameGroup={handleRenameGroup}
         onDeleteGroup={(group) => setPendingDelete({ kind: 'group', item: group })}
+        onReorderGroups={handleReorderGroups}
         onExport={handleExport}
         onImport={() => setImportOpen(true)}
         canExport={list.length > 0}
@@ -509,6 +528,7 @@ export default function TestEditor({ block }) {
               onDelete={() => setPendingDelete({ kind: 'question', item: question })}
               onDragStart={handleDragStart(question.id)}
               onDragEnd={handleDragEnd}
+              onStep={(delta) => moveQuestionBy(question.id, delta)}
             />
           </div>
         ))}

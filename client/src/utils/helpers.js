@@ -111,6 +111,7 @@ export const CONTENT_TYPES = [
   { type: 'table', label: 'Таблица', icon: 'table', hint: 'Данные в ячейках' },
   { type: 'image', label: 'Картинка', icon: 'image', hint: 'Иллюстрация с подписью' },
   { type: 'video', label: 'Видео', icon: 'video', hint: 'Файл или ссылка YouTube/Vimeo' },
+  { type: 'audio', label: 'Аудио', icon: 'headphones', hint: 'Файл MP3/WAV или ссылка на аудиофайл' },
   { type: 'important', label: 'Важное', icon: 'alert', hint: 'Выделенный блок' },
   { type: 'checklist', label: 'Чек-лист', icon: 'checklist', hint: 'Список пунктов' },
   { type: 'code', label: 'Код', icon: 'code', hint: 'Фрагмент кода' },
@@ -175,6 +176,12 @@ export function contentSpan(width) {
 }
 
 /**
+ * Типы, которые держат авторскую ширину колонки и не растягиваются в ряду:
+ * видео и аудио (у них ширина и выравнивание задаются в шапке карточки).
+ */
+const FIXED_WIDTH_TYPES = new Set(['video', 'audio']);
+
+/**
  * Колонки для блоков ряда.
  *
  * Раньше ширину задавал flexBasis: проценты не учитывали gap, и три блока по
@@ -183,14 +190,15 @@ export function contentSpan(width) {
  *
  * Ряд, заполненный не полностью, растягивается, как раньше flex-grow:
  * один блок 33 % занимает весь ряд, два по 33 % — по половине.
- * Видео своей ширины не меняет (бывший flex-grow: 0): автор задал ему колонку.
+ * Видео и аудио своей ширины не меняют (бывший flex-grow: 0): автор задал
+ * им колонку в шапке карточки.
  */
 export function contentRowSpans(items = []) {
   const spans = items.map((item) => contentSpan(item?.width));
   const used = spans.reduce((sum, span) => sum + span, 0);
   if (used === 0 || used >= CONTENT_ROW_COLUMNS) return spans;
 
-  const weights = spans.map((span, index) => (items[index]?.type === 'video' ? 0 : span));
+  const weights = spans.map((span, index) => (FIXED_WIDTH_TYPES.has(items[index]?.type) ? 0 : span));
   const total = weights.reduce((sum, weight) => sum + weight, 0);
   const fixed = spans.reduce((sum, span, index) => sum + (weights[index] ? 0 : span), 0);
   const free = CONTENT_ROW_COLUMNS - fixed;
@@ -257,6 +265,19 @@ export const VIDEO_ALIGNS = [
   { value: 'right', label: 'Справа' },
 ];
 
+/**
+ * Выравнивание аудио внутри его колонки — как у видео.
+ * Совпадает с AUDIO_ALIGNS на сервере (server/src/utils/content.js).
+ */
+export const AUDIO_ALIGNS = [
+  { value: 'left', label: 'Слева' },
+  { value: 'center', label: 'По центру' },
+  { value: 'right', label: 'Справа' },
+];
+
+/** Подпись аудио — не длиннее 200 символов (совпадает с AUDIO_TITLE_LIMIT на сервере). */
+export const AUDIO_TITLE_LIMIT = 200;
+
 /** Столбцы чек-листа. */
 export const CHECKLIST_COLUMNS = [1, 2];
 
@@ -279,6 +300,10 @@ const CONTENT_DEFAULTS = {
     notes: [],
   },
   video: { url: '', caption: '', align: 'center', notes: [] },
+  // Аудио: fileId — загруженный файл (у внешней ссылки null), duration — секунды
+  // (0 — ещё неизвестна), size — байты (0 у внешней ссылки). Совпадает с
+  // defaultContentData('audio') на сервере.
+  audio: { fileId: null, url: '', title: '', duration: 0, mimeType: '', size: 0, align: 'center' },
   checklist: { title: 'Чек-лист', columns: 1, items: [{ id: '1', text: '', checked: false }], notes: [] },
   code: { language: 'javascript', filename: '', code: '', notes: [] },
 };
@@ -443,6 +468,21 @@ export function movedIds(ids, id, delta) {
   const to = from + delta;
 
   if (from < 0 || to < 0 || to >= ids.length) return null;
+
+  const next = [...ids];
+  next.splice(to, 0, next.splice(from, 1)[0]);
+  return next;
+}
+
+/**
+ * Новый порядок id после перетаскивания: dragId встаёт на место targetId.
+ * null — перетаскивать нечего (нет id или позиция не изменилась).
+ */
+export function droppedIds(ids, dragId, targetId) {
+  const from = ids.indexOf(dragId);
+  const to = ids.indexOf(targetId);
+
+  if (from < 0 || to < 0 || from === to) return null;
 
   const next = [...ids];
   next.splice(to, 0, next.splice(from, 1)[0]);

@@ -1,0 +1,7 @@
+﻿PrintCoursePage.jsx:3: import ContentRenderer, { TiptapContent } from '../components/content/ContentRenderer.jsx';
+PrintCoursePage.jsx:32: if (content.type === 'video') {
+PrintCoursePage.jsx:36: <div className="print-video">
+PrintCoursePage.jsx:46: <p className="print-video__caption">
+PrintCoursePage.jsx:65: return <ContentRenderer content={content} noteOffset={noteOffset} />;
+print.css:195: .print-video {
+print.css:200: .print-video__caption {

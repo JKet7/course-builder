@@ -66,14 +66,24 @@ const textDoc = (text) => ({
   content: [{ type: 'paragraph', content: [{ type: 'text', text }] }],
 });
 
-/** Манифест курса: теория с картинкой, тест, памятка и глоссарий. */
-function buildManifest({ fileId, url, overrides = {} } = {}) {
+// Запись (ТЗ «Аудио», п. 10.2): заголовок ID3 + добивка, чтобы файл прошёл
+// проверку сигнатуры и совпал по байтам после импорта.
+const AUDIO_BYTES = Buffer.concat([Buffer.from('ID3'), Buffer.alloc(1021, 5)]);
+const AUDIO_NAME = 'files/record.mp3';
+
+/** Манифест курса: теория с картинкой и аудио, тест, памятка и глоссарий. */
+function buildManifest({ fileId, url, audioFileId, audioUrl, overrides = {} } = {}) {
   return {
     format: 'course-builder',
     version: 1,
     exportedAt: new Date().toISOString(),
     course: { title: `${TEST_PREFIX} импорт`, description: 'Проверка импорта архива' },
-    files: fileId ? [{ id: fileId, path: url, name: 'files/pixel.png', mimeType: 'image/png' }] : [],
+    files: [
+      ...(fileId ? [{ id: fileId, path: url, name: 'files/pixel.png', mimeType: 'image/png' }] : []),
+      ...(audioFileId
+        ? [{ id: audioFileId, path: audioUrl, name: AUDIO_NAME, mimeType: 'audio/mpeg' }]
+        : []),
+    ],
     blocks: [
       {
         type: 'theory',
@@ -89,6 +99,19 @@ function buildManifest({ fileId, url, overrides = {} } = {}) {
                 type: 'image',
                 width: 33,
                 data: { fileId: fileId ?? null, url: url ?? '', alt: 'Пиксель', caption: 'Точка', width: 100, align: 'center' },
+              },
+              {
+                type: 'audio',
+                width: 66,
+                data: {
+                  fileId: audioFileId ?? null,
+                  url: audioUrl ?? '',
+                  title: 'Озвучка слайда',
+                  duration: 30,
+                  mimeType: 'audio/mpeg',
+                  size: AUDIO_BYTES.length,
+                  align: 'center',
+                },
               },
             ],
           },
@@ -144,11 +167,16 @@ function buildManifest({ fileId, url, overrides = {} } = {}) {
   };
 }
 
-/** ZIP с манифестом; картинка кладётся в files/pixel.png (или во вложенную папку). */
-function buildArchive(manifest, { withImage = true, prefix = '' } = {}) {
+/** ZIP с манифестом; картинка и запись кладутся в files/ (или во вложенную папку). */
+function buildArchive(manifest, { withImage = true, withAudio, prefix = '' } = {}) {
   const zip = new AdmZip();
+  // Аудио кладём в архив, если манифест его обещает: тест «файла нет в ZIP»
+  // отключает запись явно (withAudio: false).
+  const hasAudioInManifest = (manifest.files ?? []).some((item) => String(item?.mimeType).startsWith('audio/'));
+
   zip.addFile(`${prefix}course.json`, Buffer.from(JSON.stringify(manifest, null, 2), 'utf8'));
   if (withImage) zip.addFile(`${prefix}files/pixel.png`, PIXEL_PNG);
+  if (withAudio ?? hasAudioInManifest) zip.addFile(`${prefix}${AUDIO_NAME}`, AUDIO_BYTES);
   return zip.toBuffer();
 }
 
@@ -196,8 +224,18 @@ const coursesBefore = await courseCount();
 const filesBefore = await fileCount();
 const uploadsBefore = uploadedPaths().length;
 
+// Аудио в архиве: id/url исходника условные — импорт всё равно заводит новый
+// File, а проверяем мы замену ссылок и сохранность полей фрагмента.
+const SOURCE_AUDIO = { id: 'step13-record-file', url: '/uploads/step13-record.mp3' };
+
 const manifestWithSource = (overrides) =>
-  buildManifest({ fileId: sourceFile.id, url: sourceFile.url, overrides });
+  buildManifest({
+    fileId: sourceFile.id,
+    url: sourceFile.url,
+    audioFileId: SOURCE_AUDIO.id,
+    audioUrl: SOURCE_AUDIO.url,
+    overrides,
+  });
 
 const notZip = await sendArchive(Buffer.from('это не архив', 'utf8'), { token });
 check('не ZIP -> 400', notZip.status === 400 && /ZIP/.test(notZip.body?.message ?? ''), notZip.body);
@@ -292,6 +330,25 @@ check(
   missingRef.body,
 );
 
+// Аудио (ТЗ «Аудио», п. 10.2): запись из манифеста должна лежать в ZIP,
+// а ссылка на файл вне архива — отказ до создания курса.
+const missingAudioFile = await sendArchive(buildArchive(manifestWithSource(), { withAudio: false }), { token });
+check(
+  'аудиофайла из манифеста нет в ZIP -> 400',
+  missingAudioFile.status === 400 && /в архиве нет файла/.test(missingAudioFile.body?.message ?? ''),
+  missingAudioFile.body,
+);
+
+const outsideAudioManifest = buildManifest({ audioFileId: SOURCE_AUDIO.id, audioUrl: SOURCE_AUDIO.url });
+outsideAudioManifest.files = [];
+const audioOutsideArchive = await sendArchive(buildArchive(outsideAudioManifest), { token });
+check(
+  'аудио ссылается на файл вне архива -> 400',
+  audioOutsideArchive.status === 400 &&
+    /отсутствует в архиве/.test(audioOutsideArchive.body?.message ?? ''),
+  audioOutsideArchive.body,
+);
+
 const noCorrectOption = await sendArchive(
   buildArchive(
     manifestWithSource({
@@ -362,16 +419,17 @@ const stats = importResponse.body?.stats;
 
 check('POST /courses/import -> 201', importResponse.status === 201, importResponse.body?.message);
 check(
-  'stats: 4 блока, 2 слайда, 3 фрагмента, 1 группа, 3 вопроса, 1 карточка, 1 термин, 1 файл',
+  'stats: 4 блока, 2 слайда, 4 фрагмента, 1 группа, 3 вопроса, 1 карточка, 1 термин, 2 файла (1 аудио)',
   stats?.blocks === 4 &&
     stats?.slides === 2 &&
-    stats?.contents === 3 &&
+    stats?.contents === 4 &&
     stats?.groups === 1 &&
     stats?.questions === 3 &&
     stats?.memoSlides === 1 &&
     stats?.memoCells === 1 &&
     stats?.terms === 1 &&
-    stats?.files === 1,
+    stats?.files === 2 &&
+    stats?.audio === 1,
   stats,
 );
 
@@ -394,7 +452,7 @@ check('импортированный курс попал в список', (lis
 const theoryId = blocks.find((block) => block.type === 'theory')?.id;
 const slides = await req(`/api/slides?blockId=${theoryId}`, { token });
 const slideList = slides.body?.slides ?? [];
-check('теория: 2 слайда с содержимым', slideList.length === 2 && (slideList[0]?.contents?.length ?? 0) === 2);
+check('теория: 2 слайда с содержимым', slideList.length === 2 && (slideList[0]?.contents?.length ?? 0) === 3);
 
 const imageContent = (slideList[0]?.contents ?? []).find((content) => content.type === 'image');
 check('картинка: ширина колонки из архива', imageContent?.width === 33, imageContent?.width);
@@ -432,6 +490,111 @@ check(
 check(
   'обложка блока переехала на новый файл',
   blocks.find((block) => block.type === 'theory')?.coverImage === imageContent.data.url,
+);
+
+// ===== аудио в импортированном курсе (ТЗ «Аудио», п. 10.2) =====
+const audioContent = (slideList[0]?.contents ?? []).find((content) => content.type === 'audio');
+
+check(
+  'аудио: третий фрагмент слайда, ширина колонки из архива',
+  (slideList[0]?.contents ?? []).map((content) => content.type).join(',') === 'text,image,audio' &&
+    audioContent?.width === 66,
+  { order: (slideList[0]?.contents ?? []).map((content) => content.type).join(','), width: audioContent?.width },
+);
+
+check(
+  'аудио: fileId и url заменены на новые',
+  Boolean(audioContent?.data?.fileId) &&
+    audioContent.data.fileId !== SOURCE_AUDIO.id &&
+    typeof audioContent?.data?.url === 'string' &&
+    audioContent.data.url.startsWith('/uploads/') &&
+    audioContent.data.url !== SOURCE_AUDIO.url,
+  { fileId: `${SOURCE_AUDIO.id} -> ${audioContent?.data?.fileId}`, url: `${SOURCE_AUDIO.url} -> ${audioContent?.data?.url}` },
+);
+
+check(
+  'аудио: duration, title, mimeType, size и align сохранены',
+  audioContent?.data?.duration === 30 &&
+    audioContent?.data?.title === 'Озвучка слайда' &&
+    audioContent?.data?.mimeType === 'audio/mpeg' &&
+    audioContent?.data?.size === AUDIO_BYTES.length &&
+    audioContent?.data?.align === 'center',
+  audioContent?.data,
+);
+
+const newAudio = audioContent?.data?.url
+  ? await fetchUpload(audioContent.data.url)
+  : { status: 0, buffer: Buffer.alloc(0) };
+check(
+  'новый аудиофайл отдаётся и совпадает по байтам',
+  newAudio.status === 200 && newAudio.buffer.equals(AUDIO_BYTES),
+  { status: newAudio.status, size: newAudio.buffer.length },
+);
+
+const importedAudioFile = audioContent?.data?.fileId
+  ? await prisma.file.findUnique({
+      where: { id: audioContent.data.fileId },
+      select: { path: true, mimeType: true, size: true },
+    })
+  : null;
+check(
+  'File: аудио — путь, тип и размер',
+  importedAudioFile?.path === audioContent?.data?.url &&
+    importedAudioFile?.mimeType === 'audio/mpeg' &&
+    importedAudioFile?.size === AUDIO_BYTES.length,
+  importedAudioFile,
+);
+
+// Внешняя ссылка на аудио: файла в архиве нет, ссылка остаётся как была.
+const externalManifest = buildManifest({
+  overrides: {
+    course: { title: `${TEST_PREFIX} внешнее аудио` },
+    blocks: [
+      {
+        type: 'theory',
+        title: 'Теория',
+        slides: [
+          {
+            title: 'Слайд',
+            contents: [
+              {
+                type: 'audio',
+                width: 100,
+                data: {
+                  fileId: null,
+                  url: 'https://cdn.example.com/record.mp3',
+                  title: 'Внешняя запись',
+                  duration: 12,
+                  mimeType: 'audio/mpeg',
+                  size: 0,
+                  align: 'left',
+                },
+              },
+            ],
+          },
+        ],
+      },
+    ],
+  },
+});
+const filesBeforeExternal = await fileCount();
+const externalImport = await sendArchive(buildArchive(externalManifest), { token });
+const externalBlocks = externalImport.body?.course
+  ? ((await req(`/api/courses/${externalImport.body.course.id}`, { token })).body?.course?.blocks ?? [])
+  : [];
+const externalSlides = externalBlocks[0]
+  ? ((await req(`/api/slides?blockId=${externalBlocks[0].id}`, { token })).body?.slides ?? [])
+  : [];
+const externalAudio = (externalSlides[0]?.contents ?? []).find((content) => content.type === 'audio');
+
+check(
+  'внешняя ссылка на аудио: импорт -> 201, файл не требуется и ссылка не меняется',
+  externalImport.status === 201 &&
+    externalAudio?.data?.url === 'https://cdn.example.com/record.mp3' &&
+    externalAudio?.data?.fileId === null &&
+    externalAudio?.data?.duration === 12 &&
+    (await fileCount()) === filesBeforeExternal,
+  { status: externalImport.status, message: externalImport.body?.message, externalAudio },
 );
 
 

@@ -29,6 +29,8 @@ export default function DashboardPage() {
   const loaded = useCourseStore((state) => state.loaded);
   const fetchCourses = useCourseStore((state) => state.fetchCourses);
   const importCourse = useCourseStore((state) => state.importCourse);
+  const duplicateCourse = useCourseStore((state) => state.duplicateCourse);
+  const reorderCourses = useCourseStore((state) => state.reorderCourses);
   const openModal = useUiStore((state) => state.openModal);
   const isEditor = useAuthStore((state) => state.isEditor);
 
@@ -100,6 +102,34 @@ export default function DashboardPage() {
     if (!opened) {
       setPrintError('Браузер заблокировал новую вкладку. Разрешите всплывающие окна и повторите.');
     }
+  };
+
+  /**
+   * «Дублировать» из меню «⋮»: копия курса со всеми блоками встаёт в конец
+   * списка (файлы не копируются). Ошибка — в общем алерте страницы.
+   */
+  const handleDuplicate = async (course) => {
+    if (!course) return;
+
+    setExportError(null);
+    setExportNotice(null);
+
+    const result = await duplicateCourse(course.id);
+    if (!result.ok) {
+      setExportError(result.message);
+      return;
+    }
+
+    setExportNotice(`Курс «${course.title}» продублирован.`);
+  };
+
+  /** Порядок курсов после drag&drop за ручку «≡» (и Alt со стрелкой на ней). */
+  const handleReorder = async (orderedIds) => {
+    setExportError(null);
+    setExportNotice(null);
+
+    const result = await reorderCourses(orderedIds);
+    if (!result.ok) setExportError(result.message);
   };
 
   const isEmpty = loaded && !loading && courses.length === 0;
@@ -221,6 +251,8 @@ export default function DashboardPage() {
           onDelete={(course) => openModal('course-delete', course)}
           onExport={(course) => handleExport(course)}
           onPrint={(course) => handlePrint(course)}
+          onDuplicate={handleDuplicate}
+          onReorder={handleReorder}
         />
       )}
 

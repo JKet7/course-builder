@@ -11,6 +11,7 @@
  * и миграция БД не нужна — поле Json допускает обе формы.
  */
 import { CONTENT_TYPES, CONTENT_WIDTHS, normalizeContentData } from './helpers.js';
+import { isAudioSource } from './audio.js';
 import { getContentSearchFields } from './search.js';
 
 /** Версия формата тела карточки (совпадает с server/src/utils/contentBody.js). */
@@ -93,6 +94,24 @@ export function normalizeContentBody(value, prefix = 'card') {
 /** Фрагменты карточки: у старой записи — один текстовый. */
 export function contentBodyContents(value, prefix = 'card') {
   return normalizeContentBody(value, prefix).contents;
+}
+
+/**
+ * Тело карточки для отправки на сервер.
+ *
+ * Черновик аудио без годной ссылки отбрасывается: normalizeAudio на сервере
+ * строгий (пустой url — 400 на всё тело карточки), поэтому только что
+ * добавленный из «плюсика» фрагмент «Аудио» живёт в форме, пока автор не
+ * загрузит файл или не вставит ссылку (п. 6.5 ТЗ). В черновике карточки
+ * фрагмент остаётся — иначе форма исчезала бы с первым же автосохранением.
+ */
+export function contentBodyForSave(body) {
+  if (!body || !Array.isArray(body.contents)) return body;
+
+  return {
+    version: CONTENT_BODY_VERSION,
+    contents: body.contents.filter((item) => item.type !== 'audio' || isAudioSource(item.data?.url)),
+  };
 }
 
 /**

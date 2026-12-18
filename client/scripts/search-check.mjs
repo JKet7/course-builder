@@ -77,6 +77,20 @@ const slides = [
         data: { url: 'https://youtu.be/abc', caption: 'Инструктаж по ёмкостям' },
         width: 66,
       },
+      {
+        id: 'c-audio',
+        type: 'audio',
+        data: {
+          fileId: 'f-audio-1',
+          url: '/uploads/voice%20note.mp3',
+          title: 'Озвучка инструктажа',
+          duration: 65,
+          mimeType: 'audio/mpeg',
+          size: 2048,
+          align: 'center',
+        },
+        width: 33,
+      },
     ],
   },
   { id: 'slide-3', title: '', contents: [] },
@@ -105,6 +119,16 @@ check(
   imageFields[0].text.includes('эвакуации') && imageFields[0].text.includes('План Б'),
 );
 
+const audioFields = getContentSearchFields({ type: 'audio', data: slides[1].contents[5].data });
+check(
+  'поле: подпись и имя файла аудио, без адреса целиком',
+  audioFields[0].text.includes('Озвучка инструктажа') &&
+    audioFields[0].text.includes('voice note.mp3') &&
+    !audioFields[0].text.includes('/uploads/'),
+  audioFields[0].text,
+);
+check('поле: пустое аудио даёт пустую строку', getContentSearchFields({ type: 'audio', data: null })[0].text === '');
+
 const checklistFields = getContentSearchFields({ type: 'checklist', data: slides[1].contents[0].data });
 check('поле: заголовок и пункты чек-листа', checklistFields[0].text.includes('Слить жидкость'));
 
@@ -122,6 +146,9 @@ check('поиск: имя файла и код', ids('rules.js').includes('c-cod
 check('поиск: персонаж реплики', ids('инспектор').includes('c-replica'));
 check('поиск: alt картинки', ids('эвакуации').includes('c-image'));
 check('поиск: подпись видео', ids('инструктаж').includes('c-video'));
+check('поиск: подпись аудио', ids('озвучка').includes('c-audio'));
+check('поиск: имя файла аудио из ссылки', ids('voice note').includes('c-audio'));
+check('поиск: адрес файла аудио целиком не ищется', found('uploads').total === 0, `${found('uploads').total} совпадений`);
 
 const titleMatch = found('введение').results[0];
 check(

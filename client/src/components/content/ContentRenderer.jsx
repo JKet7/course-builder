@@ -1,4 +1,5 @@
 import { Fragment, useEffect, useState } from 'react';
+import AudioBubble from './AudioBubble.jsx';
 import CodeSurface from './CodeSurface.jsx';
 import DialogView from './DialogView.jsx';
 import ImageShapes from './ImageShapes.jsx';
@@ -379,6 +380,24 @@ function VideoView({ data, notes, numberById, links, onLinkClick }) {
 }
 
 /**
+ * Аудио в просмотре (теория, памятка, глоссарий): плеер-«голосовое сообщение»
+ * (components/content/AudioBubble.jsx). Ширину колонки задаёт шапка карточки,
+ * выравнивание внутри колонки — data-align на карточке (content-card--audio),
+ * как у видео. Пустой url — подсказка, а не плеер с битой ссылкой.
+ */
+function AudioView({ data }) {
+  if (!data.url) {
+    return <EmptyHint>Аудио не добавлено</EmptyHint>;
+  }
+
+  return (
+    <div className="content-audio">
+      <AudioBubble data={data} />
+    </div>
+  );
+}
+
+/**
  * Таблица в просмотре. Ячейки — Tiptap-документы, поэтому внутри работают
  * жирный, курсив, цвет, размер, списки, ссылки и примечания (как в «Тексте»).
  * Объединённые ячейки (data.merges) рисуются одним <td>/<th> с rowSpan/colSpan.
@@ -605,6 +624,8 @@ function PlainContent({
       return <ImageView data={data} {...shared} />;
     case 'video':
       return <VideoView data={data} {...shared} />;
+    case 'audio':
+      return <AudioView data={data} {...shared} />;
     case 'table':
       return <TableView data={data} {...shared} />;
     case 'checklist':

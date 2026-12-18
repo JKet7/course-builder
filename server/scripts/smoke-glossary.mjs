@@ -15,13 +15,19 @@
  * дублирование блока, импорт старого файла блока и архив курса (экспорт →
  * импорт: названия, порядок, `titleDoc`, `relatedIndexes`; старый архив с
  * плоскими `terms` — «Раздел 1»).
+ *
+ * Аудио (ТЗ «Аудио», п. 8.4 и 8.5): дублирование блока копирует аудиофрагмент
+ * со ссылкой на тот же файл (файлы не дублируются), экспорт и импорт файла
+ * блока переносят аудио, а ссылка на отсутствующий на сервере файл → 400.
  */
 import 'dotenv/config';
 import fs from 'node:fs';
+import path from 'node:path';
 import AdmZip from 'adm-zip';
 import app from '../src/app.js';
 import prisma from '../src/config/prisma.js';
 import { signToken } from '../src/utils/jwt.js';
+import { UPLOADS_DIR } from '../src/utils/uploads.js';
 
 const server = app.listen(0);
 await new Promise((resolve) => server.once('listening', resolve));
@@ -61,6 +67,8 @@ const textDoc = (text) => ({
   content: [{ type: 'paragraph', content: [{ type: 'text', text }] }],
 });
 const emptyDoc = () => ({ type: 'doc', content: [{ type: 'paragraph' }] });
+// MP3-«запись»: сигнатура ID3 и 1024 байта «тела» (ТЗ «Аудио», п. 8.4 и 8.5).
+const AUDIO_BYTES = Buffer.concat([Buffer.from('ID3'), Buffer.alloc(1021, 7)]);
 /** Простой текст Tiptap-документа внутри первого фрагмента тела карточки. */
 const bodyText = (definition) => {
   const collect = (node) =>
@@ -828,6 +836,148 @@ check(
   { legacyArchiveImport: legacyArchiveImport.body, legacyArchiveSections, legacyArchiveTerms },
 );
 
+// ===== аудио в блоке: дублирование и импорт файла блока (ТЗ «Аудио», 8.4, 8.5) =====
+const audioName = `glossary-audio-${Date.now().toString(36)}.mp3`;
+fs.mkdirSync(UPLOADS_DIR, { recursive: true });
+fs.writeFileSync(path.join(UPLOADS_DIR, audioName), AUDIO_BYTES);
+
+const audioFile = await prisma.file.create({
+  data: { path: `/uploads/${audioName}`, mimeType: 'audio/mpeg', size: AUDIO_BYTES.length },
+});
+const audioData = {
+  fileId: audioFile.id,
+  url: audioFile.path,
+  title: 'Озвучка термина',
+  duration: 7.5,
+  mimeType: 'audio/mpeg',
+  size: AUDIO_BYTES.length,
+  align: 'center',
+};
+
+const audioCourse = await createCourse(`${TEST_PREFIX} аудио`);
+const audioGlossary = await createBlock(audioCourse.id, 'glossary', 'Глоссарий с аудио');
+const audioSection = (await createSection({ blockId: audioGlossary.id, title: 'Аудио-раздел' })).body?.section;
+const audioTerm = (
+  await createTerm({
+    blockId: audioGlossary.id,
+    sectionId: audioSection?.id,
+    term: 'Запись',
+    definition: 'Черновик',
+  })
+).body?.term;
+
+// Тело термина кладём сразу в формате фрагментов: через API текст превратился бы
+// в документ, а нам нужен готовый набор «текст + аудио».
+await prisma.glossaryTerm.update({
+  where: { id: audioTerm.id },
+  data: {
+    definition: {
+      version: 2,
+      contents: [
+        { id: 'text-1', type: 'text', width: 100, data: textDoc('Озвученный термин') },
+        { id: 'audio-1', type: 'audio', width: 100, data: audioData },
+      ],
+    },
+  },
+});
+
+// Теория с аудио в слайде — для дублирования блока другого типа.
+const audioTheory = await createBlock(audioCourse.id, 'theory', 'Теория с аудио');
+const audioSlide = await prisma.theorySlide.create({
+  data: { blockId: audioTheory.id, title: 'Слайд', order: 0 },
+});
+await prisma.theoryContent.create({
+  data: { slideId: audioSlide.id, type: 'audio', data: audioData, width: 66, order: 0 },
+});
+
+const filesBeforeDup = await prisma.file.count();
+
+// 8.5: дублирование блока — фрагмент копируется, файлы не дублируются.
+const dupGlossary = await req(`/api/blocks/${audioGlossary.id}/duplicate`, { method: 'POST', token });
+const dupGlossaryTerms = dupGlossary.body?.block
+  ? ((await listTerms(dupGlossary.body.block.id)).body?.terms ?? [])
+  : [];
+const dupGlossaryAudio = dupGlossaryTerms
+  .flatMap((term) => term.definition?.contents ?? [])
+  .find((fragment) => fragment?.type === 'audio');
+
+check(
+  'аудио (8.5): дублирование глоссария копирует фрагмент со ссылкой на тот же файл',
+  dupGlossary.status === 201 &&
+    dupGlossaryAudio?.data?.fileId === audioFile.id &&
+    dupGlossaryAudio?.data?.url === audioFile.path &&
+    dupGlossaryAudio?.data?.duration === 7.5 &&
+    dupGlossaryAudio?.data?.title === 'Озвучка термина',
+  { status: dupGlossary.status, data: dupGlossaryAudio?.data },
+);
+
+const dupTheory = await req(`/api/blocks/${audioTheory.id}/duplicate`, { method: 'POST', token });
+const dupTheoryBlocks = dupTheory.body?.block
+  ? await prisma.theoryContent.findMany({
+      where: { slide: { blockId: dupTheory.body.block.id } },
+      select: { type: true, data: true, width: true },
+    })
+  : [];
+const dupTheoryAudio = dupTheoryBlocks.find((content) => content.type === 'audio');
+
+check(
+  'аудио (8.5): дублирование теории — тот же файл и та же ширина, новых файлов нет',
+  dupTheory.status === 201 &&
+    dupTheoryAudio?.data?.fileId === audioFile.id &&
+    dupTheoryAudio?.data?.url === audioFile.path &&
+    dupTheoryAudio?.width === 66 &&
+    (await prisma.file.count()) === filesBeforeDup,
+  { status: dupTheory.status, data: dupTheoryAudio?.data },
+);
+
+// 8.4: экспорт и импорт файла блока с аудио (файл уже лежит на этом сервере).
+const audioBlockExport = await req(`/api/blocks/${audioGlossary.id}/export`, { token });
+const exportAudioFragment = audioBlockExport.body?.block?.glossarySections?.[0]?.terms?.[0]?.definition?.contents?.find(
+  (fragment) => fragment?.type === 'audio',
+);
+
+check(
+  'аудио (8.4): экспорт блока отдаёт фрагмент со ссылкой на файл',
+  audioBlockExport.status === 200 &&
+    exportAudioFragment?.data?.fileId === audioFile.id &&
+    exportAudioFragment?.data?.url === audioFile.path,
+  exportAudioFragment,
+);
+
+const audioBlockImport = await importBlockManifest(audioCourse.id, audioBlockExport.body);
+const importedAudioTerms = audioBlockImport.body?.block
+  ? ((await listTerms(audioBlockImport.body.block.id)).body?.terms ?? [])
+  : [];
+const importedAudioFragment = importedAudioTerms
+  .flatMap((term) => term.definition?.contents ?? [])
+  .find((fragment) => fragment?.type === 'audio');
+
+check(
+  'аудио (8.4): импорт файла блока с аудио → 201, ссылка остаётся на тот же файл',
+  audioBlockImport.status === 201 &&
+    importedAudioFragment?.data?.fileId === audioFile.id &&
+    importedAudioFragment?.data?.url === audioFile.path &&
+    importedAudioFragment?.data?.duration === 7.5 &&
+    (await prisma.file.count()) === filesBeforeDup,
+  { status: audioBlockImport.status, message: audioBlockImport.body?.message, data: importedAudioFragment?.data },
+);
+
+const brokenAudioManifest = JSON.parse(JSON.stringify(audioBlockExport.body));
+if (brokenAudioManifest?.block?.glossarySections?.[0]?.terms?.[0]?.definition?.contents?.[1]) {
+  brokenAudioManifest.block.glossarySections[0].terms[0].definition.contents[1].data = {
+    ...audioData,
+    fileId: null,
+    url: '/uploads/no-such-audio.mp3',
+  };
+}
+
+const brokenAudioImport = await importBlockManifest(audioCourse.id, brokenAudioManifest);
+check(
+  'аудио (8.4): импорт блока со ссылкой на отсутствующий файл → 400',
+  brokenAudioImport.status === 400 && /отсутствует в архиве/.test(brokenAudioImport.body?.message ?? ''),
+  brokenAudioImport.body,
+);
+
 // ===== права читателя =====
 const readerList = await req(`/api/terms?blockId=${block.id}`, { token: readerToken });
 check('читатель видит термины → 200', readerList.status === 200, readerList.status);
@@ -863,6 +1013,15 @@ check(
 // ===== очистка =====
 await pause();
 await prisma.course.deleteMany({ where: { title: { startsWith: TEST_PREFIX } } });
+
+// Тестовый аудиофайл: запись в БД и файл на диске.
+await prisma.file.deleteMany({ where: { id: audioFile.id } });
+try {
+  fs.unlinkSync(path.join(UPLOADS_DIR, audioName));
+} catch {
+  // файла уже нет — не мешает проверке
+}
+
 await prisma.auditLog.deleteMany({
   where: {
     entity: { in: ['Course', 'Block', 'Term', 'GlossarySection'] },

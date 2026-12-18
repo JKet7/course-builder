@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react';
 import TiptapEditor from '../editor/TiptapEditor.jsx';
+import AudioEditor from './editors/AudioEditor.jsx';
 import ChecklistEditor from './editors/ChecklistEditor.jsx';
 import CodeEditor from './editors/CodeEditor.jsx';
 import DialogEditor from './editors/DialogEditor.jsx';
@@ -79,6 +80,8 @@ export default function ContentEditor({ content, onSave, onActivate, noteOffset 
         return <ImageEditor content={content} noteOffset={noteOffset} onChange={queue} />;
       case 'video':
         return <VideoEditor content={content} noteOffset={noteOffset} onChange={queue} />;
+      case 'audio':
+        return <AudioEditor content={content} onChange={queue} />;
       case 'table':
         return <TableEditor content={content} noteOffset={noteOffset} onChange={queue} onActivate={onActivate} />;
       case 'checklist':

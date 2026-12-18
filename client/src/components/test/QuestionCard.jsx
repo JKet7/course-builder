@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import Button from '../ui/Button.jsx';
 import Icon from '../ui/Icon.jsx';
+import Menu from '../ui/Menu.jsx';
 import TiptapEditor from '../editor/TiptapEditor.jsx';
 import QuestionSettingsPanel from './QuestionSettingsPanel.jsx';
 import useAutoSave, { SAVE_STATUS_LABELS } from '../content/useAutoSave.js';
@@ -107,16 +108,34 @@ function OptionRow({
   choices = [],
   blockQuestions = [],
   selfId = null,
+  isDragging = false,
+  isDropTarget = false,
   onChange,
   onTargetChange,
   onFinishCommentChange,
   onRemove,
+  onDragStart,
+  onDragEnd,
+  onDragOver,
+  onDrop,
 }) {
   const badge = branching ? optionTargetBadge(option, blockQuestions) : null;
   const finishing = branching && option.branchAction === 'finish';
 
   return (
-    <li className="option-row">
+    <li
+      className={['option-row', isDragging ? 'is-dragging' : '', isDropTarget ? 'is-drop-target' : '']
+        .filter(Boolean)
+        .join(' ')}
+      draggable
+      onDragStart={onDragStart}
+      onDragEnd={onDragEnd}
+      onDragOver={(event) => {
+        if (event.dataTransfer?.types?.includes('text/plain')) event.preventDefault();
+        onDragOver?.(event);
+      }}
+      onDrop={onDrop}
+    >
       <div className="option-row__line">
         {/* В ветвлении верных вариантов нет: отметка правильности скрыта. */}
         {!branching && (
@@ -184,28 +203,23 @@ function OptionRow({
   );
 }
 
-/** Пара сопоставления: перетаскивается за ручку, порядок задаёт верный ответ. */
+/**
+ * Пара сопоставления: перетаскивается целиком, как строка варианта, — ручки-грипа
+ * нет, порядок задаёт верный ответ. Поля ввода и кнопка удаления drag не начинают
+ * (см. DRAG_BLOCKERS).
+ */
 function PairRow({ pair, index, isDragging, onChange, onRemove, onDragStart, onDragEnd, onDrop }) {
   return (
     <li
       className={isDragging ? 'pair-row is-dragging' : 'pair-row'}
+      draggable
+      onDragStart={onDragStart}
+      onDragEnd={onDragEnd}
       onDragOver={(event) => {
         if (event.dataTransfer?.types?.includes('text/plain')) event.preventDefault();
       }}
       onDrop={onDrop}
     >
-      <button
-        type="button"
-        className="pair-row__grip"
-        draggable
-        aria-label={`Перетащить пару ${index + 1}`}
-        title="Перетащите, чтобы изменить порядок пар"
-        onDragStart={onDragStart}
-        onDragEnd={onDragEnd}
-      >
-        <Icon name="grip" size={14} />
-      </button>
-
       <input
         className="input input--sm"
         value={pair.left}
@@ -263,13 +277,16 @@ export default function QuestionCard({
   onDelete,
   onDragStart,
   onDragEnd,
+  onStep,
 }) {
   const [draft, setDraft] = useState(() => toDraft(question));
   const [error, setError] = useState(null);
   const [pairDrag, setPairDrag] = useState(null);
+  const [optionDrag, setOptionDrag] = useState(null);
+  const [optionOver, setOptionOver] = useState(null);
   const branching = Boolean(settings.branching);
 
-  const { status, queue } = useAutoSave((payload) => onSave(question.id, payload));
+  const { status, queue, flushNow } = useAutoSave((payload) => onSave(question.id, payload));
 
   // Панель настроек открывается только шестерёнкой, поэтому клик по карточке
   // больше ничего не делает. Закрываем панель кликом вне её и по Esc — как модалки.
@@ -405,6 +422,60 @@ export default function QuestionCard({
     apply({ pairs });
   };
 
+  // Варианты ответа: строки переставляются перетаскиванием целиком (порядок
+  // хранится в options); ручки-грипа нет, поля ввода, селект и кнопки drag не
+  // начинают.
+  const startOptionDrag = (optionIndex) => (event) => {
+    const blocked = event.target?.closest?.(
+      'input, textarea, select, a, [contenteditable="true"], .menu, button',
+    );
+
+    if (blocked) {
+      event.preventDefault();
+      return;
+    }
+
+    // Событие не должно дойти до карточки: иначе она начнёт тянуться сама.
+    event.stopPropagation();
+    setOptionDrag(optionIndex);
+    event.dataTransfer?.setData('text/plain', String(optionIndex));
+    if (event.dataTransfer) event.dataTransfer.effectAllowed = 'move';
+  };
+
+  const dropOption = (targetIndex) => (event) => {
+    event.preventDefault();
+    event.stopPropagation();
+
+    const source = Number.isInteger(optionDrag)
+      ? optionDrag
+      : Number(event.dataTransfer?.getData('text/plain'));
+    setOptionDrag(null);
+    setOptionOver(null);
+
+    if (!Number.isInteger(source) || source === targetIndex) return;
+
+    const options = [...draft.options];
+    const [moved] = options.splice(source, 1);
+    options.splice(targetIndex, 0, moved);
+    apply({ options });
+  };
+
+  /**
+   * «Дублировать» из меню «⋮»: сначала дожидаемся автосохранения (700 мс),
+   * иначе копия получила бы старый текст. Ошибка сохранения — не дублируем.
+   */
+  const handleDuplicate = async () => {
+    const saved = await flushNow();
+
+    if (saved && saved.ok === false) {
+      setError('Не удалось сохранить вопрос — копия не создана');
+      return;
+    }
+
+    setError(null);
+    onDuplicate?.();
+  };
+
   const meta = getQuestionType(draft.type);
   // Пункты селектора перехода: вопросы этого блока, кроме самого вопроса.
   const choices = branching ? targetChoices(blockQuestions, question.id) : [];
@@ -458,6 +529,25 @@ export default function QuestionCard({
         >
           <Icon name="settings" size={15} />
         </button>
+
+        <Menu
+          label={`Действия с вопросом ${index + 1}`}
+          items={[
+            onDuplicate && {
+              key: 'duplicate',
+              label: 'Дублировать',
+              icon: 'copy',
+              onClick: handleDuplicate,
+            },
+            onDelete && {
+              key: 'delete',
+              label: 'Удалить',
+              icon: 'trash',
+              variant: 'danger',
+              onClick: () => onDelete?.(),
+            },
+          ]}
+        />
       </header>
 
       <div className="question-card__body">
@@ -518,6 +608,8 @@ export default function QuestionCard({
                   choices={choices}
                   blockQuestions={blockQuestions}
                   selfId={question.id}
+                  isDragging={optionDrag === optionIndex}
+                  isDropTarget={optionOver === optionIndex && optionDrag !== optionIndex}
                   onChange={(value) => changeOption(optionIndex, value)}
                   onTargetChange={(value) =>
                     apply({ options: setOptionTarget(draft.options, optionIndex, value) })
@@ -526,6 +618,17 @@ export default function QuestionCard({
                     apply({ options: setOptionFinishComment(draft.options, optionIndex, doc) })
                   }
                   onRemove={() => removeOption(optionIndex)}
+                  onDragStart={startOptionDrag(optionIndex)}
+                  onDragEnd={() => {
+                    setOptionDrag(null);
+                    setOptionOver(null);
+                  }}
+                  onDragOver={(event) => {
+                    if (!Number.isInteger(optionDrag) || optionDrag === optionIndex) return;
+                    event.preventDefault();
+                    if (optionOver !== optionIndex) setOptionOver(optionIndex);
+                  }}
+                  onDrop={dropOption(optionIndex)}
                 />
               ))}
             </ul>
@@ -572,6 +675,13 @@ export default function QuestionCard({
                   }
                   onRemove={() => removePair(pairIndex)}
                   onDragStart={(event) => {
+                    // Поля ввода и кнопки пары перетаскивание не начинают: из них
+                    // выделяют текст и удаляют пару.
+                    if (event.target.closest?.(DRAG_BLOCKERS)) {
+                      event.preventDefault();
+                      return;
+                    }
+
                     // Пары перетаскиваются внутри вопроса: событие не должно
                     // доходить до карточки, иначе она начнёт тянуться сама.
                     event.stopPropagation();
@@ -630,8 +740,6 @@ export default function QuestionCard({
           settings={settings}
           onTypeChange={changeType}
           onGroupChange={(groupId) => apply({ groupId })}
-          onDuplicate={onDuplicate}
-          onDelete={onDelete}
           onClose={onDeactivate}
         />
       )}

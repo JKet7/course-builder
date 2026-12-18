@@ -1,6 +1,7 @@
 import prisma from '../config/prisma.js';
 import { BLOCK_LIMITS, loadBlockOfType, textField } from '../utils/blocks.js';
 import { normalizeContentBody } from '../utils/contentBody.js';
+import { ARCHIVE_LIMITS } from '../utils/courseArchive.js';
 import { relatedUpdates } from '../utils/glossary.js';
 import { getNextOrder, reorderItems, validateOrder } from '../utils/order.js';
 import { docToText, normalizeDoc } from '../utils/tiptap.js';
@@ -326,6 +327,59 @@ export async function updateTerm(req, res) {
     if (error.code === 'P2025') return notFound(res);
     throw error;
   }
+}
+
+/**
+ * POST /api/terms/:id/duplicate — копия термина сразу после оригинала в том же
+ * разделе: term, titleDoc, definition, related и sectionId. Файлы в определении
+ * не дублируются. Лимит тот же, что у импорта архива (5000 терминов в блоке).
+ */
+export async function duplicateTerm(req, res) {
+  const existing = await prisma.glossaryTerm.findUnique({
+    where: { id: req.params.id },
+    select: {
+      id: true,
+      blockId: true,
+      sectionId: true,
+      term: true,
+      titleDoc: true,
+      definition: true,
+      related: true,
+      order: true,
+    },
+  });
+
+  if (!existing) return notFound(res);
+
+  const termCount = await prisma.glossaryTerm.count({ where: { blockId: existing.blockId } });
+
+  if (termCount + 1 > ARCHIVE_LIMITS.terms) {
+    return res.status(400).json({ message: `В блоке не может быть больше ${ARCHIVE_LIMITS.terms} терминов` });
+  }
+
+  const term = await prisma.$transaction(async (tx) => {
+    // Освобождаем место после оригинала, чтобы копия встала следом.
+    await tx.glossaryTerm.updateMany({
+      where: { sectionId: existing.sectionId, order: { gt: existing.order } },
+      data: { order: { increment: 1 } },
+    });
+
+    return tx.glossaryTerm.create({
+      data: {
+        blockId: existing.blockId,
+        sectionId: existing.sectionId,
+        term: existing.term,
+        titleDoc: existing.titleDoc ?? null,
+        definition: existing.definition,
+        related: Array.isArray(existing.related) ? existing.related : [],
+        order: existing.order + 1,
+      },
+      select: TERM_SELECT,
+    });
+  });
+
+  res.locals.audit = { entityId: term.id };
+  return res.status(201).json({ term: toTerm(term) });
 }
 
 /** DELETE /api/terms/:id — связанные термины блока теряют ссылку на удалённый */

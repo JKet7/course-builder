@@ -9,6 +9,7 @@ import { docToText } from '../../utils/helpers.js';
 import {
   CONTENT_BODY_VERSION,
   contentBodyContents,
+  contentBodyForSave,
   createBodyContent,
   normalizeContentBody,
 } from '../../utils/contentBody.js';
@@ -34,6 +35,7 @@ export default function TermCard({
   related = [],
   sections = [],
   onSelectRelated,
+  flushRef,
   highlighted = false,
   checklistBlockId = null,
 }) {
@@ -51,7 +53,13 @@ export default function TermCard({
     draftRef.current = draft;
   }, [draft]);
 
-  const { status, queue } = useAutoSave((patch) => onSave(term.id, patch));
+  const { status, queue, flushNow } = useAutoSave((patch) => onSave(term.id, patch));
+
+  // Родитель (GlossaryBlock) перед дублированием термина ждёт автосохранение:
+  // «Дублировать» стоит в списке слева, а черновик определения — здесь.
+  useEffect(() => {
+    if (flushRef) flushRef.current = flushNow;
+  }, [flushRef, flushNow]);
 
   // В просмотре берём данные из стора: после автосохранения там уже новое тело
   const viewContents = useMemo(() => contentBodyContents(term.definition, term.id), [term.definition, term.id]);
@@ -79,7 +87,7 @@ export default function TermCard({
       }
 
       setError(null);
-      queue({ term: value, titleDoc: current.titleDoc, definition: body });
+      queue({ term: value, titleDoc: current.titleDoc, definition: contentBodyForSave(body) });
     },
     [commitDraft, queue],
   );
@@ -99,7 +107,7 @@ export default function TermCard({
       }
 
       setError(null);
-      queue({ term: title, titleDoc, definition: current.body });
+      queue({ term: title, titleDoc, definition: contentBodyForSave(current.body) });
     },
     [commitDraft, queue],
   );
@@ -191,7 +199,7 @@ export default function TermCard({
           canEdit
           checklistBlockId={checklistBlockId}
           emptyTitle="Определение пока пустое"
-          emptyHint="Добавьте текст, картинку, видео, таблицу, важное, код, диалог или чек-лист."
+          emptyHint="Добавьте текст, картинку, видео, аудио, таблицу, важное, код, диалог или чек-лист."
           onAddContent={handleAddContent}
           onSaveContent={handleSaveContent}
           onDeleteContent={handleDeleteContent}

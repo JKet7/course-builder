@@ -2,6 +2,7 @@ import { Router } from 'express';
 import {
   createSlide,
   deleteSlide,
+  duplicateSlide,
   getSlide,
   listSlides,
   reorderSlides,
@@ -31,6 +32,7 @@ router.get('/', listSlides);
 router.put('/reorder', editorOnly, validate(reorderRules), auditSlide, reorderSlides);
 router.get('/:id', getSlide);
 router.post('/', editorOnly, validate(createRules), auditSlide, createSlide);
+router.post('/:id/duplicate', editorOnly, auditSlide, duplicateSlide);
 router.put('/:id', editorOnly, auditSlide, updateSlide);
 router.delete('/:id', editorOnly, auditSlide, deleteSlide);
 

@@ -1,0 +1,111 @@
+﻿editor-check.mjs:2: * Проверка редактора Tiptap без браузера: поднимает jsdom, создаёт Editor
+editor-check.mjs:9: import { JSDOM } from 'jsdom';
+editor-check.mjs:12: const dom = new JSDOM('<!doctype html><html><body><div id="editor-host"></div></body></html>', {
+editor-check.mjs:40: const { buildExtensions } = await vite.ssrLoadModule('/src/components/editor/TiptapEditor.jsx');
+editor-check.mjs:41: const { Editor } = await vite.ssrLoadModule('@tiptap/core');
+editor-check.mjs:112: } = await vite.ssrLoadModule('/src/utils/listNumbering.js');
+editor-check.mjs:113: const { applyListLevels, ensureRootListId, getCurrentListLevels } = await vite.ssrLoadModule(
+editor-check.mjs:232: const { NOTE_MAX_LENGTH, annotateNotes, collectNotes, normalizeNoteText } = await vite.ssrLoadModule(
+editor-check.mjs:241: } = await vite.ssrLoadModule('/src/components/editor/extensions/inlineNote.js');
+editor-check.mjs:355: const { collectSlideNotes, createPlainNote, plainNoteNumbers, splitNoteText } = await vite.ssrLoadModule(
+editor-check.mjs:432: const table = await vite.ssrLoadModule('/src/utils/table.js');
+editor-check.mjs:577: } = await vite.ssrLoadModule('/src/utils/links.js');
+editor-check.mjs:578: const { annotateText } = await vite.ssrLoadModule('/src/utils/plainText.js');
+editor-check.mjs:799: // ===== Реальный рендер TheoryBlock в jsdom =====
+editor-check.mjs:801: const { createRoot } = await import('react-dom/client');
+editor-check.mjs:802: const { default: TheoryBlock } = await vite.ssrLoadModule('/src/components/editor/TheoryBlock.jsx');
+editor-check.mjs:803: const { useAuthStore } = await vite.ssrLoadModule('/src/store/authStore.js');
+editor-check.mjs:804: const { useContentStore } = await vite.ssrLoadModule('/src/store/contentStore.js');
+editor-check.mjs:805: const { useUiStore } = await vite.ssrLoadModule('/src/store/uiStore.js');
+editor-check.mjs:864: const root = createRoot(host);
+editor-check.mjs:957: const { IMPORTANT_PALETTE } = await vite.ssrLoadModule('/src/utils/important.js');
+render-check.mjs:12: import { renderToStaticMarkup } from 'react-dom/server';
+render-check.mjs:44: const { default: App } = await vite.ssrLoadModule('/src/App.jsx');
+render-check.mjs:45: const { default: CourseGrid } = await vite.ssrLoadModule('/src/components/course/CourseGrid.jsx');
+render-check.mjs:46: const { useAuthStore } = await vite.ssrLoadModule('/src/store/authStore.js');
+render-check.mjs:47: const { useCourseStore } = await vite.ssrLoadModule('/src/store/courseStore.js');
+render-check.mjs:54: } = await vite.ssrLoadModule('/src/utils/checklistProgress.js');
+render-check.mjs:63: renderToStaticMarkup(
+render-check.mjs:138: const { useUiStore } = await vite.ssrLoadModule('/src/store/uiStore.js');
+render-check.mjs:164: const { useBlockStore } = await vite.ssrLoadModule('/src/store/blockStore.js');
+render-check.mjs:217: const { default: BlockPreview } = await vite.ssrLoadModule('/src/components/block/BlockPreview.jsx');
+render-check.mjs:218: const previewHtml = renderToStaticMarkup(React.createElement(BlockPreview, { block: sampleBlocks[2] }));
+render-check.mjs:361: const { useContentStore } = await vite.ssrLoadModule('/src/store/contentStore.js');
+render-check.mjs:362: const { default: TheoryBlock } = await vite.ssrLoadModule('/src/components/editor/TheoryBlock.jsx');
+render-check.mjs:363: const { default: BlockPlaceholder } = await vite.ssrLoadModule('/src/components/block/BlockPlaceholder.jsx');
+render-check.mjs:470: const { useEditorStore } = await vite.ssrLoadModule('/src/store/editorStore.js');
+render-check.mjs:482: const { default: DocumentSearch } = await vite.ssrLoadModule('/src/components/editor/DocumentSearch.jsx');
+render-check.mjs:556: } = await vite.ssrLoadModule('/src/utils/important.js');
+render-check.mjs:650: const { TiptapContent, default: ContentRenderer } = await vite.ssrLoadModule('/src/components/content/ContentRenderer.jsx');
+render-check.mjs:688: const listHtml = renderToStaticMarkup(React.createElement(TiptapContent, { doc: listDoc }));
+render-check.mjs:718: const { contentRowSpans, docToText } = await vite.ssrLoadModule('/src/utils/helpers.js');
+render-check.mjs:824: const noteHtml = renderToStaticMarkup(React.createElement(TiptapContent, { doc: noteDoc }));
+render-check.mjs:841: const { collectSlideNotes } = await vite.ssrLoadModule('/src/utils/notes.js');
+render-check.mjs:858: const { default: NotePopover } = await vite.ssrLoadModule('/src/components/editor/toolbar/NotePopover.jsx');
+render-check.mjs:859: const popoverHtml = renderToStaticMarkup(
+render-check.mjs:890: const tableNoteHtml = renderToStaticMarkup(
+render-check.mjs:919: const checklistNoteHtml = renderToStaticMarkup(
+render-check.mjs:928: const { default: NoteTip } = await vite.ssrLoadModule('/src/components/content/NoteTip.jsx');
+render-check.mjs:929: const tipHtml = renderToStaticMarkup(
+render-check.mjs:982: const linkHtml = renderToStaticMarkup(React.createElement(TiptapContent, { doc: linkDoc }));
+render-check.mjs:1002: const linkedHtml = renderToStaticMarkup(
+render-check.mjs:1039: const tableLinkHtml = renderToStaticMarkup(React.createElement(ContentRenderer, { content: tableLinkContent }));
+render-check.mjs:1055: const { default: LinkDialog } = await vite.ssrLoadModule('/src/components/editor/toolbar/LinkDialog.jsx');
+render-check.mjs:1056: const { useLinkStore } = await vite.ssrLoadModule('/src/store/linkStore.js');
+render-check.mjs:1104: const linkDialogHtml = renderToStaticMarkup(React.createElement(LinkDialog));
+render-check.mjs:1128: const { default: BackLink } = await vite.ssrLoadModule('/src/components/layout/BackLink.jsx');
+render-check.mjs:1167: const { useHelpStore } = await vite.ssrLoadModule('/src/store/helpStore.js');
+render-check.mjs:1342: const { getVideoEmbed } = await vite.ssrLoadModule('/src/utils/helpers.js');
+render-check.mjs:1555: const { default: DialogView } = await vite.ssrLoadModule('/src/components/content/DialogView.jsx');
+render-check.mjs:1557: renderToStaticMarkup(
+render-check.mjs:1603: const richTableHtml = renderToStaticMarkup(
+render-check.mjs:1639: const imageHtml = renderToStaticMarkup(React.createElement(ContentRenderer, { content: imageContent }));
+render-check.mjs:1688: const { default: ImageEditor } = await vite.ssrLoadModule(
+render-check.mjs:1691: const croppedEditorHtml = renderToStaticMarkup(
+render-check.mjs:1726: const imageUtils = await vite.ssrLoadModule('/src/utils/image.js');
+render-check.mjs:1827: const staticChecklistHtml = renderToStaticMarkup(
+render-check.mjs:1840: const { countCodeLines, codeGutter, safeCodeText } = await vite.ssrLoadModule('/src/utils/code.js');
+render-check.mjs:1863: const codeViewHtml = renderToStaticMarkup(React.createElement(ContentRenderer, { content: codeContent, noteOffset: 0 }));
+render-check.mjs:1878: const evilHtml = renderToStaticMarkup(
+render-check.mjs:1888: const emptyCodeHtml = renderToStaticMarkup(
+render-check.mjs:1893: const { default: CodeEditor } = await vite.ssrLoadModule('/src/components/content/editors/CodeEditor.jsx');
+render-check.mjs:1894: const codeEditorHtml = renderToStaticMarkup(
+render-check.mjs:1952: const { default: TestBlock } = await vite.ssrLoadModule('/src/components/editor/TestBlock.jsx');
+render-check.mjs:1953: const { default: MemoBlock } = await vite.ssrLoadModule('/src/components/editor/MemoBlock.jsx');
+render-check.mjs:1954: const { default: GlossaryBlock } = await vite.ssrLoadModule('/src/components/editor/GlossaryBlock.jsx');
+render-check.mjs:1955: const { useTestStore } = await vite.ssrLoadModule('/src/store/testStore.js');
+render-check.mjs:1956: const { useMemoStore } = await vite.ssrLoadModule('/src/store/memoStore.js');
+render-check.mjs:1957: const { useGlossaryStore } = await vite.ssrLoadModule('/src/store/glossaryStore.js');
+render-check.mjs:1958: const { parseCsv, csvToQuestions, csvToTerms } = await vite.ssrLoadModule('/src/utils/csv.js');
+render-check.mjs:1959: const { toDraft, toPayload, validateDraft, createQuestionPayload } = await vite.ssrLoadModule(
+render-check.mjs:1973: } = await vite.ssrLoadModule('/src/utils/testEditor.js');
+render-check.mjs:1974: const { sortTerms, CONTENT_TYPES } = await vite.ssrLoadModule('/src/utils/helpers.js');
+render-check.mjs:1975: const { contentBodyContents, contentBodyToText, normalizeContentBody } = await vite.ssrLoadModule(
+render-check.mjs:2299: const { default: QuestionCard } = await vite.ssrLoadModule('/src/components/test/QuestionCard.jsx');
+render-check.mjs:2462: const { default: ReaderQuestion } = await vite.ssrLoadModule('/src/components/test/ReaderQuestion.jsx');
+render-check.mjs:2463: const { default: ReaderResults } = await vite.ssrLoadModule('/src/components/test/ReaderResults.jsx');
+render-check.mjs:2464: const testRunUtils = await vite.ssrLoadModule('/src/utils/testRun.js');
+render-check.mjs:2665: const { default: ReaderNavigation } = await vite.ssrLoadModule('/src/components/test/ReaderNavigation.jsx');
+render-check.mjs:3448: await vite.ssrLoadModule('/src/api/axios.js');
+render-check.mjs:3918: const { default: TermList } = await vite.ssrLoadModule('/src/components/glossary/TermList.jsx');
+render-check.mjs:3919: const termListManual = renderToStaticMarkup(
+render-check.mjs:4080: const { default: DashboardPage } = await vite.ssrLoadModule('/src/pages/DashboardPage.jsx');
+render-check.mjs:4081: const { validateArchiveFile } = await vite.ssrLoadModule('/src/api/courseImport.js');
+render-check.mjs:4110: const { archiveFilename } = await vite.ssrLoadModule('/src/api/courseExport.js');
+render-check.mjs:4142: const { usePrintStore } = await vite.ssrLoadModule('/src/store/printStore.js');
+render-check.mjs:4419: const { default: ThemeEditorPage } = await vite.ssrLoadModule('/src/pages/ThemeEditorPage.jsx');
+render-check.mjs:4420: const { default: ThemeCard } = await vite.ssrLoadModule('/src/components/theme/ThemeCard.jsx');
+render-check.mjs:4421: const { default: ThemeEditor } = await vite.ssrLoadModule('/src/components/theme/ThemeEditor.jsx');
+render-check.mjs:4422: const { useThemeStore } = await vite.ssrLoadModule('/src/store/themeStore.js');
+render-check.mjs:4431: } = await vite.ssrLoadModule('/src/utils/themes.js');
+render-check.mjs:4524: const { default: CsvImportModal } = await vite.ssrLoadModule('/src/components/block/CsvImportModal.jsx');
+render-check.mjs:4525: const { TEST_CSV_TEMPLATES } = await vite.ssrLoadModule('/src/utils/csv.js');
+theme-check.mjs:2: * Проверка тем оформления без браузера (Шаг 12): jsdom + те же утилиты и стор,
+theme-check.mjs:9: import { JSDOM } from 'jsdom';
+theme-check.mjs:12: const dom = new JSDOM('<!doctype html><html><body><div id="host"></div></body></html>', {
+theme-check.mjs:41: const themes = await vite.ssrLoadModule('/src/utils/themes.js');
+theme-check.mjs:42: const { useThemeStore } = await vite.ssrLoadModule('/src/store/themeStore.js');
+theme-check.mjs:43: const { useAuthStore } = await vite.ssrLoadModule('/src/store/authStore.js');
+theme-check.mjs:100: const { createRoot } = await import('react-dom/client');
+theme-check.mjs:102: const { default: ThemeEditorPage } = await vite.ssrLoadModule('/src/pages/ThemeEditorPage.jsx');
+theme-check.mjs:143: const reactRoot = createRoot(host);

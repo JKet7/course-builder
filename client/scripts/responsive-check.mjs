@@ -421,6 +421,41 @@ check(
   rule(globals, '.toolbar__hint'),
 );
 
+// Кнопка «Цвет текста»: буква A с полоской — кликабельная область ≥ 32×32 px,
+// буква и полоска не сжимаются меньше 28 px, полоска с обводкой (видна в тёмной теме).
+const colorTextRule = rule(globals, '.toolbar-color-text');
+
+check(
+  'панель инструментов: кнопка «Цвет текста» не меньше 32×32 px',
+  has(colorTextRule, 'min-width', '32px') && has(colorTextRule, 'height', '32px'),
+  colorTextRule,
+);
+
+const colorGlyphRule = rule(globals, '.toolbar-color-text__glyph');
+
+check(
+  'панель инструментов: буква и полоска не сжимаются (28 px)',
+  has(colorGlyphRule, 'min-width', '28px') && has(colorGlyphRule, 'flex-direction', 'column'),
+  colorGlyphRule,
+);
+
+const colorBarRule = rule(globals, '.toolbar-color-text__bar');
+
+check(
+  'панель инструментов: полоска цвета 3–4 px, скругление 2 px, обводка темы',
+  has(colorBarRule, 'height', '3px') &&
+    has(colorBarRule, 'border-radius', '2px') &&
+    has(colorBarRule, 'box-shadow', 'var(--color-border)'),
+  colorBarRule,
+);
+
+check(
+  'панель инструментов: у «Цвет текста» есть фокус и открытая палитра',
+  globals.includes('.toolbar-color-text:focus-visible') &&
+    globals.includes('.toolbar-color-text[aria-expanded="true"]') &&
+    globals.includes('.toolbar-color-text:disabled .toolbar-color-text__bar'),
+);
+
 // Правка 5: поле примечания не вылезает за экран, подсказка читается на телефоне
 const notePopoverRule = rule(globals, '.note-popover');
 
@@ -435,6 +470,47 @@ const phoneMedia = atWidth(globalsMedia, 640);
 check(
   'примечания: на телефоне поле и подсказка по ширине экрана',
   phoneMedia.includes('.note-popover') && phoneMedia.includes('left: 12px !important') && phoneMedia.includes('.note-tip'),
+);
+
+// 8. Аудио (ТЗ «Аудио», п. 7.3 и 7.4): пузырь не шире колонки, в печати — строка
+check(
+  'аудио: карточка не растягивается в ряду',
+  has(rule(globals, '.content-card--audio'), 'flex-grow', '0'),
+  rule(globals, '.content-card--audio'),
+);
+
+const audioWaveRule = rule(globals, '.audio-bubble__wave');
+check(
+  'аудио: волна сжимается — flex и min-width: 0',
+  has(audioWaveRule, 'flex', '1 1 auto') && has(audioWaveRule, 'min-width', '0'),
+  audioWaveRule,
+);
+
+check(
+  'аудио: на телефоне пузырь по ширине колонки и компактнее',
+  has(rule(phoneMedia, '.audio-bubble'), 'max-width', '100%') &&
+    has(rule(phoneMedia, '.audio-bubble__play'), 'width', '32px') &&
+    has(rule(phoneMedia, '.audio-bubble__time'), 'font-size', '12px'),
+  `${rule(phoneMedia, '.audio-bubble')} | ${rule(phoneMedia, '.audio-bubble__play')}`,
+);
+
+// Селект скорости — ещё один элемент в строке плеера, на телефоне он чуть
+// мельче, чтобы волна не сжалась в точку (375 px).
+check(
+  'аудио: селект скорости на телефоне компактнее',
+  has(rule(phoneMedia, '.audio-bubble__speed'), 'font-size', '11px'),
+  rule(phoneMedia, '.audio-bubble__speed'),
+);
+
+check(
+  'аудио: в печати — строкой с наушниками, без плеера',
+  has(rule(print, '.print-audio'), 'break-inside', 'avoid') &&
+    has(rule(print, '.print-audio'), 'flex-wrap', 'wrap') &&
+    print.includes('.print-audio__title') &&
+    print.includes('.print-audio__duration') &&
+    printSource.includes('print-audio') &&
+    printSource.includes('Icon name="headphones"') &&
+    !printSource.includes('<audio'),
 );
 
 const failed = results.filter((result) => !result.ok);

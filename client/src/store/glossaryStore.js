@@ -1,6 +1,5 @@
 import { create } from 'zustand';
 import api, { getErrorMessage } from '../api/axios.js';
-import { movedIds } from '../utils/helpers.js';
 
 const EMPTY = {
   blockId: null,
@@ -263,12 +262,6 @@ export const useGlossaryStore = create((set, get) => ({
     }
   },
 
-  /** Сдвиг раздела стрелками (как у слайдов памятки) */
-  moveSection: (blockId, sectionId, delta) => {
-    const ids = movedIds(get().sections.map((section) => section.id), sectionId, delta);
-    return ids ? get().reorderSections(blockId, ids) : Promise.resolve({ ok: false });
-  },
-
   /** POST /terms — термин встаёт в конец раздела (по умолчанию активного) */
   addTerm: async (blockId, term, definition, sectionId) => {
     const target = sectionId ?? get().activeSectionId ?? null;
@@ -431,14 +424,32 @@ export const useGlossaryStore = create((set, get) => ({
     }
   },
 
-  /** Сдвиг термина стрелками вверх/вниз (когда алфавитная сортировка выключена) */
-  moveTerm: (blockId, sectionId, termId, delta) => {
-    const ids = movedIds(
-      sectionTerms(get().terms, sectionId).map((term) => term.id),
-      termId,
-      delta,
-    );
-    return ids ? get().reorderTerms(blockId, sectionId, ids) : Promise.resolve({ ok: false });
+  /**
+   * POST /terms/:id/duplicate — копия термина сразу после оригинала в его
+   * разделе; стор вставляет копию следом и открывает её.
+   */
+  duplicateTerm: async (termId) => {
+    try {
+      const { data } = await api.post(`/terms/${termId}/duplicate`);
+      const copy = toTerm(data.term);
+      const terms = [...get().terms];
+      const index = terms.findIndex((term) => term.id === termId);
+
+      terms.splice(index < 0 ? terms.length : index + 1, 0, copy);
+
+      const regrouped = regroupTerms(get().sections, terms);
+      set({
+        terms: regrouped,
+        sections: withCounts(get().sections, regrouped),
+        activeTermId: copy.id,
+        activeSectionId: copy.sectionId ?? get().activeSectionId,
+        lastTermBySection: rememberTerm(get().lastTermBySection, copy),
+      });
+
+      return { ok: true, term: copy };
+    } catch (error) {
+      return { ok: false, message: getErrorMessage(error, 'Не удалось дублировать термин') };
+    }
   },
 
   /** Перенос термина в другой раздел: на сервере он встаёт в конец нового раздела */

@@ -77,12 +77,40 @@ export const useContentStore = create((set, get) => ({
     try {
       await api.delete(`/slides/${slideId}`);
 
-      const slides = get().slides.filter((slide) => slide.id !== slideId);
-      const activeSlideId = get().activeSlideId === slideId ? slides[0]?.id ?? null : get().activeSlideId;
+      const before = get().slides;
+      const index = before.findIndex((slide) => slide.id === slideId);
+      const slides = before.filter((slide) => slide.id !== slideId);
+
+      // После удаления активного слайда открываем соседний: следующий, иначе предыдущий.
+      let activeSlideId = get().activeSlideId;
+      if (activeSlideId === slideId) {
+        const neighbour = slides[index] ?? slides[index - 1] ?? slides[0] ?? null;
+        activeSlideId = neighbour?.id ?? null;
+      }
+
       set({ slides, activeSlideId });
       return { ok: true };
     } catch (error) {
       return { ok: false, message: getErrorMessage(error, 'Не удалось удалить слайд') };
+    }
+  },
+
+  /**
+   * POST /slides/:id/duplicate — копия слайда с контентом сразу после оригинала.
+   * Стор вставляет копию следом и открывает её: редактор сразу видит результат.
+   */
+  duplicateSlide: async (slideId) => {
+    try {
+      const { data } = await api.post(`/slides/${slideId}/duplicate`);
+      const copy = data.slide;
+      const slides = [...get().slides];
+      const index = slides.findIndex((slide) => slide.id === slideId);
+
+      slides.splice(index < 0 ? slides.length : index + 1, 0, copy);
+      set({ slides, activeSlideId: copy.id });
+      return { ok: true, slide: copy };
+    } catch (error) {
+      return { ok: false, message: getErrorMessage(error, 'Не удалось дублировать слайд') };
     }
   },
 

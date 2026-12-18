@@ -3,7 +3,13 @@ import ContentEditor from './ContentEditor.jsx';
 import ContentRenderer from './ContentRenderer.jsx';
 import Icon from '../ui/Icon.jsx';
 import ToolbarButton from '../editor/toolbar/ToolbarButton.jsx';
-import { buildContentRows, contentRowSpans, CONTENT_TYPES, CONTENT_WIDTHS, getContentType } from '../../utils/helpers.js';
+import {
+  buildContentRows,
+  contentRowSpans,
+  CONTENT_TYPES,
+  CONTENT_WIDTHS,
+  getContentType,
+} from '../../utils/helpers.js';
 import { collectSlideNotes } from '../../utils/notes.js';
 
 /** Меню добавления контента: пустое место и «плюсики». */
@@ -102,7 +108,7 @@ export default function ContentGrid({
   checklistBlockId = null,
   noteOffset = 0,
   emptyTitle = 'Здесь пусто',
-  emptyHint = 'Добавьте первый фрагмент — текст, картинку, видео, таблицу, важное, код, диалог или чек-лист.',
+  emptyHint = 'Добавьте первый фрагмент — текст, картинку, видео, аудио, таблицу, важное, код, диалог или чек-лист.',
   emptyViewHint = null,
   onAddContent,
   onSaveContent,
@@ -240,9 +246,10 @@ function ContentCard({
   checklistBlockId = null,
 }) {
   const meta = getContentType(content.type);
-  // Ширину колонки видео задаёт автор в шапке карточки (span ряда), а align
-  // выравнивает содержимое внутри этой колонки — карточка из ряда не уезжает.
-  const videoAlign = content.type === 'video' ? (content.data?.align ?? 'center') : null;
+  // Ширину колонки видео и аудио задаёт автор в шапке карточки (span ряда), а
+  // align выравнивает содержимое внутри этой колонки — карточка из ряда не уезжает.
+  const mediaAlign =
+    content.type === 'video' || content.type === 'audio' ? (content.data?.align ?? 'center') : null;
 
   // Ширина автора (33 / 50 / 66 / 100 %) — это число колонок сетки ряда (span).
   return (
@@ -254,12 +261,13 @@ function ContentCard({
         canEdit ? '' : 'content-card--view',
         dragging ? 'is-dragging' : '',
         content.type === 'video' ? 'content-card--video' : '',
+        content.type === 'audio' ? 'content-card--audio' : '',
         highlighted ? 'content-card--found' : '',
       ]
         .filter(Boolean)
         .join(' ')}
       data-content-id={content.id}
-      data-align={videoAlign ?? undefined}
+      data-align={mediaAlign ?? undefined}
       style={{ gridColumn: `span ${span}` }}
       draggable={canEdit}
       onDragStart={onDragStart}
@@ -273,7 +281,6 @@ function ContentCard({
       {canEdit && (
         <header className="content-card__head">
           <span className="content-card__type">
-            <Icon name="grip" size={14} className="content-card__grip" />
             <Icon name={meta.icon} size={14} />
             {meta.label}
           </span>

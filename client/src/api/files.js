@@ -40,11 +40,14 @@ export function validateVideoFile(file) {
  * до 200 МБ, и на медленном канале отправка идёт минутами, а обрыв по
  * таймауту оставлял бы автора без результата. Поэтому время считаем от
  * размера: запас 60 с плюс передача из расчёта минимум 100 КБ/с.
+ *
+ * Функция экспортируется: тем же расчётом пользуется импорт ZIP-архива курса
+ * (api/courseImport.js) — архив с аудио бывает до 250 МБ.
  */
 const UPLOAD_TIMEOUT_BASE = 60 * 1000;
 const UPLOAD_MIN_SPEED = 100 * 1024;
 
-function uploadTimeout(size) {
+export function uploadTimeout(size) {
   const bytes = Number(size);
   const transfer = Number.isFinite(bytes) && bytes > 0 ? Math.ceil(bytes / UPLOAD_MIN_SPEED) * 1000 : 0;
   return UPLOAD_TIMEOUT_BASE + transfer;

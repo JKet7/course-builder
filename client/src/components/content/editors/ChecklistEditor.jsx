@@ -2,6 +2,9 @@ import { useState } from 'react';
 import EditorField, { EditorActions } from './EditorField.jsx';
 import RichInput from './RichInput.jsx';
 import Icon from '../../ui/Icon.jsx';
+import LiveStatus from '../../ui/LiveStatus.jsx';
+import Menu from '../../ui/Menu.jsx';
+import useListReorder from '../../ui/useListReorder.js';
 import { CHECKLIST_COLUMNS, CONTENT_LIMITS, normalizeContentData } from '../../../utils/helpers.js';
 import { collectPlainLinks } from '../../../utils/links.js';
 import { collectPlainNotes, plainNoteNumbers } from '../../../utils/notes.js';
@@ -57,12 +60,26 @@ export default function ChecklistEditor({ content, onChange, noteOffset = 0 }) {
     update({ ...data, items: data.items.filter((item) => item.id !== itemId), notes, links });
   };
 
-  const moveItem = (index, direction) => {
-    const next = index + direction;
-    if (next < 0 || next >= data.items.length) return;
+  /** Порядок пунктов: drag&drop — ручки-грипа нет, строка тянется целиком. */
+  const itemReorder = useListReorder(
+    data.items.map((item) => item.id),
+    (orderedIds) => {
+      const byId = new Map(data.items.map((item) => [item.id, item]));
+      update({ ...data, items: orderedIds.map((id) => byId.get(id)).filter(Boolean) });
+    },
+  );
 
+  /** «Дублировать» из меню «⋮»: копия пункта встаёт следом за оригиналом. */
+  const duplicateItem = (itemId) => {
+    if (data.items.length >= CONTENT_LIMITS.checklistItems) return;
+
+    const index = data.items.findIndex((item) => item.id === itemId);
+    if (index < 0) return;
+
+    const source = data.items[index];
     const items = [...data.items];
-    [items[index], items[next]] = [items[next], items[index]];
+    items.splice(index + 1, 0, { id: makeId(), text: source.text, checked: source.checked });
+    // Примечания и ссылки привязаны к id пункта — у копии их нет.
     update({ ...data, items });
   };
 
@@ -110,7 +127,19 @@ export default function ChecklistEditor({ content, onChange, noteOffset = 0 }) {
 
       <ul className="checklist-editor">
         {data.items.map((item, index) => (
-          <li key={item.id} className="checklist-editor__item">
+          <li
+            key={item.id}
+            data-reorder-id={item.id}
+            className={[
+              'checklist-editor__item',
+              itemReorder.dragId === item.id ? 'is-dragging' : '',
+              itemReorder.overId === item.id && itemReorder.dragId !== item.id ? 'is-drop-target' : '',
+            ]
+              .filter(Boolean)
+              .join(' ')}
+            {...(data.items.length > 1 ? itemReorder.rowProps(item.id) : {})}
+            {...(data.items.length > 1 ? itemReorder.handleProps(item.id) : {})}
+          >
             <label className="checkbox checklist-editor__check">
               <input
                 type="checkbox"
@@ -144,37 +173,29 @@ export default function ChecklistEditor({ content, onChange, noteOffset = 0 }) {
             />
 
             <span className="checklist-editor__actions">
-              <button
-                type="button"
-                className="icon-btn"
-                aria-label="Переместить выше"
-                disabled={index === 0}
-                onClick={() => moveItem(index, -1)}
-              >
-                <Icon name="chevronUp" size={14} />
-              </button>
-              <button
-                type="button"
-                className="icon-btn"
-                aria-label="Переместить ниже"
-                disabled={index === data.items.length - 1}
-                onClick={() => moveItem(index, 1)}
-              >
-                <Icon name="chevronDown" size={14} />
-              </button>
-              <button
-                type="button"
-                className="icon-btn icon-btn--danger"
-                aria-label="Удалить пункт"
-                disabled={data.items.length <= 1}
-                onClick={() => removeItem(item.id)}
-              >
-                <Icon name="trash" size={14} />
-              </button>
+              <Menu
+                label={`Действия с пунктом ${index + 1}`}
+                items={[
+                  {
+                    key: 'duplicate',
+                    label: 'Дублировать',
+                    icon: 'copy',
+                    onClick: () => duplicateItem(item.id),
+                  },
+                  {
+                    key: 'delete',
+                    label: 'Удалить',
+                    icon: 'trash',
+                    variant: 'danger',
+                    onClick: () => removeItem(item.id),
+                  },
+                ]}
+              />
             </span>
           </li>
         ))}
       </ul>
+      <LiveStatus text={itemReorder.notice} />
 
       <EditorActions>
         <button

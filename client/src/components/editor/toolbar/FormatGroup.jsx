@@ -1,7 +1,12 @@
 import { useThemeStore } from '../../../store/themeStore.js';
 import { DEFAULT_THEME_COLORS } from '../../../utils/themes.js';
+import { IMAGE_SHAPE_SYSTEM_COLORS } from '../../../utils/image.js';
+import Icon from '../../ui/Icon.jsx';
 import ToolbarButton from './ToolbarButton.jsx';
 import ToolbarDropdown from './ToolbarDropdown.jsx';
+
+/** «Цвета системы» — тот же набор с названиями, что у рамок выделения. */
+const SYSTEM_COLORS = IMAGE_SHAPE_SYSTEM_COLORS;
 
 /** Начертание, цвет и выравнивание. Списки — в ListGroup.jsx. */
 export default function FormatGroup({ editor }) {
@@ -19,6 +24,11 @@ export default function FormatGroup({ editor }) {
   // Выравнивание живёт в attrs абзаца или заголовка
   const blockName = ready && editor.isActive('heading') ? 'heading' : 'paragraph';
   const align = (ready && editor.getAttributes(blockName).textAlign) || 'left';
+
+  // Текущий цвет текста (метка textStyle). Полоска на кнопке показывает его
+  // сразу после выбора в палитре: Toolbar перерисовывает группы на транзакции.
+  const rawColor = ready ? editor.getAttributes('textStyle').color : '';
+  const textColor = rawColor ? String(rawColor).toUpperCase() : '';
 
   return (
     <>
@@ -61,7 +71,13 @@ export default function FormatGroup({ editor }) {
         onClick={() => chain().toggleCode().run()}
       />
 
-      <ToolbarDropdown icon="highlight" label="" title="Выделение цветом" disabled={!ready}>
+      <ToolbarDropdown
+        icon="highlight"
+        label=""
+        title="Выделение цветом"
+        buttonClassName="toolbar-color-highlight"
+        disabled={!ready}
+      >
         {({ close }) => (
           <div className="tool-colors">
             <span className="tool-colors__title">Цвета темы</span>
@@ -94,7 +110,21 @@ export default function FormatGroup({ editor }) {
         )}
       </ToolbarDropdown>
 
-      <ToolbarDropdown icon="type" label="A" title="Цвет текста" disabled={!ready}>
+      <ToolbarDropdown
+        icon={
+          <span className="toolbar-color-text__glyph">
+            <Icon name="textColor" size={16} className="toolbar-color-text__letter" />
+            <span
+              className={`toolbar-color-text__bar${textColor ? '' : ' toolbar-color-text__bar--default'}`}
+              style={textColor ? { backgroundColor: textColor } : undefined}
+            />
+          </span>
+        }
+        title={textColor ? `Цвет текста: ${textColor}` : 'Цвет текста: по умолчанию'}
+        ariaLabel="Цвет текста"
+        buttonClassName="toolbar-color-text"
+        disabled={!ready}
+      >
         {({ close }) => (
           <div className="tool-colors">
             <span className="tool-colors__title">Цвет текста</span>
@@ -108,6 +138,23 @@ export default function FormatGroup({ editor }) {
                   aria-label={`Цвет ${color}`}
                   onClick={() => {
                     chain().setColor(color).run();
+                    close();
+                  }}
+                />
+              ))}
+            </div>
+            <span className="tool-colors__title">Цвета системы</span>
+            <div className="tool-colors__grid">
+              {SYSTEM_COLORS.map((item) => (
+                <button
+                  key={item.value}
+                  type="button"
+                  className="tool-colors__swatch"
+                  style={{ background: item.value }}
+                  title={item.name}
+                  aria-label={`Цвет ${item.name}`}
+                  onClick={() => {
+                    chain().setColor(item.value).run();
                     close();
                   }}
                 />

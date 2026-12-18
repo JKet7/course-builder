@@ -1,7 +1,6 @@
 import { create } from 'zustand';
 import api, { checkApi, errorKindOf, getErrorMessage } from '../api/axios.js';
 import { DEFAULT_SETTINGS } from '../utils/testRun.js';
-import { movedIds } from '../utils/helpers.js';
 
 const EMPTY = {
   blockId: null,
@@ -115,11 +114,6 @@ export const useTestStore = create((set, get) => ({
     } catch (error) {
       return { ok: false, message: getErrorMessage(error, 'Не удалось изменить порядок групп') };
     }
-  },
-
-  moveGroup: (blockId, groupId, delta) => {
-    const ids = movedIds(get().groups.map((group) => group.id), groupId, delta);
-    return ids ? get().reorderGroups(blockId, ids) : Promise.resolve({ ok: false });
   },
 
   /** PUT /test-settings — тумблеры перемешивания и режим ветвления */

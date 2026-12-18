@@ -5,15 +5,29 @@ import Icon from '../../ui/Icon.jsx';
  * Кнопка панели инструментов с выпадающей панелью.
  * Дети — функция ({ close }) => JSX либо готовые элементы.
  * Панель закрывается по клику вне неё и по Escape.
+ *
+ * icon — имя иконки из Icon.jsx или готовый элемент (например, буква A
+ * с цветной полоской у кнопки «Цвет текста»). ariaLabel задаёт доступное имя,
+ * когда значок свой и подписи `label` нет.
+ *
+ * Клавиатура: Enter/Space на кнопке открывают панель, Esc закрывает,
+ * стрелки (←/→/↑/↓) и Home/End переводят фокус по пунктам панели.
  */
+
+/** Пункты панели, между которыми ходят стрелки: кнопки, поля и ссылки. */
+const PANEL_ITEMS =
+  'button:not(:disabled), a[href], input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex="0"]';
+
 export default function ToolbarDropdown({
   icon,
-  label,
+  label = '',
   title,
+  ariaLabel,
   active = false,
   disabled = false,
   align = 'left',
   className = '',
+  buttonClassName = '',
   children,
 }) {
   const [open, setOpen] = useState(false);
@@ -37,19 +51,49 @@ export default function ToolbarDropdown({
     };
   }, [open]);
 
+  // Стрелками ходим по пунктам открытой панели: из кнопки — в первый пункт,
+  // дальше по кругу. Клик по стрелке не должен уводить фокус из панели.
+  const handleKeyDown = (event) => {
+    if (!open) return;
+    const panel = rootRef.current?.querySelector('.tool-dropdown__panel');
+    if (!panel) return;
+    const items = [...panel.querySelectorAll(PANEL_ITEMS)];
+    if (!items.length) return;
+
+    const current = items.indexOf(document.activeElement);
+    const last = items.length - 1;
+    let next = -1;
+
+    if (event.key === 'ArrowDown' || event.key === 'ArrowRight') next = current < 0 ? 0 : (current + 1) % items.length;
+    else if (event.key === 'ArrowUp' || event.key === 'ArrowLeft') next = current < 0 ? last : (current - 1 + items.length) % items.length;
+    else if (event.key === 'Home') next = 0;
+    else if (event.key === 'End') next = last;
+
+    if (next < 0) return;
+    event.preventDefault();
+    items[next].focus();
+  };
+
   return (
-    <div className={['tool-dropdown', `tool-dropdown--${align}`, className].filter(Boolean).join(' ')} ref={rootRef}>
+    <div
+      className={['tool-dropdown', `tool-dropdown--${align}`, className].filter(Boolean).join(' ')}
+      ref={rootRef}
+      onKeyDown={handleKeyDown}
+    >
       <button
         type="button"
-        className={['tool-btn', 'tool-btn--dropdown', active || open ? 'is-active' : ''].filter(Boolean).join(' ')}
+        className={['tool-btn', 'tool-btn--dropdown', active || open ? 'is-active' : '', buttonClassName]
+          .filter(Boolean)
+          .join(' ')}
         title={title ?? label}
+        aria-label={ariaLabel ?? (label || title || undefined)}
         aria-haspopup="menu"
         aria-expanded={open}
         disabled={disabled}
         onMouseDown={(event) => event.preventDefault()}
         onClick={() => setOpen((value) => !value)}
       >
-        {icon && <Icon name={icon} size={16} />}
+        {typeof icon === 'string' && icon ? <Icon name={icon} size={16} /> : icon}
         {label && <span className="tool-btn__label">{label}</span>}
         <Icon name="chevronDown" size={14} />
       </button>

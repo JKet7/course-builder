@@ -1,10 +1,18 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import Button from '../ui/Button.jsx';
 import Icon from '../ui/Icon.jsx';
+import LiveStatus from '../ui/LiveStatus.jsx';
+import Menu from '../ui/Menu.jsx';
+import useListReorder from '../ui/useListReorder.js';
 
 /**
  * Список групп теста с фильтрами «Все вопросы» и «Без группы».
  * groups: [{ id, name }], counts: { [groupId]: number }.
+ *
+ * Порядок групп меняется перетаскиванием: ручки-грипа нет, строка тянется
+ * целиком за название и свободное место (мышью и долгим нажатием на тач-
+ * экране), в конце строки — «⋮»: «Переименовать» и «Удалить». Видимых стрелок
+ * перестановки нет.
  */
 export default function GroupList({
   groups,
@@ -17,11 +25,15 @@ export default function GroupList({
   onAdd,
   onRename,
   onDelete,
-  onMove,
+  onReorder,
 }) {
   const [newName, setNewName] = useState('');
   const [editingId, setEditingId] = useState(null);
   const [draftName, setDraftName] = useState('');
+
+  const groupIds = useMemo(() => groups.map((group) => group.id), [groups]);
+  const reorder = useListReorder(groupIds, onReorder);
+  const canDrag = canEdit && groups.length > 1;
 
   const startEdit = (group) => {
     setEditingId(group.id);
@@ -53,8 +65,21 @@ export default function GroupList({
           </button>
         </li>
 
-        {groups.map((group, index) => (
-          <li key={group.id} className={activeId === group.id ? 'group-item is-active' : 'group-item'}>
+        {groups.map((group) => (
+          <li
+            key={group.id}
+            data-reorder-id={group.id}
+            className={[
+              'group-item',
+              activeId === group.id ? 'is-active' : '',
+              reorder.dragId === group.id ? 'is-dragging' : '',
+              reorder.overId === group.id && reorder.dragId !== group.id ? 'is-drop-target' : '',
+            ]
+              .filter(Boolean)
+              .join(' ')}
+            {...(canDrag && editingId !== group.id ? reorder.rowProps(group.id) : {})}
+            {...(canDrag && editingId !== group.id ? reorder.handleProps(group.id) : {})}
+          >
             {editingId === group.id ? (
               <input
                 className="input input--sm group-item__edit"
@@ -81,40 +106,24 @@ export default function GroupList({
 
             {canEdit && editingId !== group.id && (
               <span className="group-item__actions">
-                <button
-                  type="button"
-                  className="icon-btn"
-                  aria-label={`Переместить группу «${group.name}» выше`}
-                  disabled={index === 0}
-                  onClick={() => onMove?.(group.id, -1)}
-                >
-                  <Icon name="chevronUp" size={13} />
-                </button>
-                <button
-                  type="button"
-                  className="icon-btn"
-                  aria-label={`Переместить группу «${group.name}» ниже`}
-                  disabled={index === groups.length - 1}
-                  onClick={() => onMove?.(group.id, 1)}
-                >
-                  <Icon name="chevronDown" size={13} />
-                </button>
-                <button
-                  type="button"
-                  className="icon-btn"
-                  aria-label={`Переименовать группу «${group.name}»`}
-                  onClick={() => startEdit(group)}
-                >
-                  <Icon name="pencil" size={13} />
-                </button>
-                <button
-                  type="button"
-                  className="icon-btn icon-btn--danger"
-                  aria-label={`Удалить группу «${group.name}»`}
-                  onClick={() => onDelete?.(group)}
-                >
-                  <Icon name="trash" size={13} />
-                </button>
+                <Menu
+                  label={`Действия с группой «${group.name}»`}
+                  items={[
+                    {
+                      key: 'rename',
+                      label: 'Переименовать',
+                      icon: 'pencil',
+                      onClick: () => startEdit(group),
+                    },
+                    {
+                      key: 'delete',
+                      label: 'Удалить',
+                      icon: 'trash',
+                      variant: 'danger',
+                      onClick: () => onDelete?.(group),
+                    },
+                  ]}
+                />
               </span>
             )}
           </li>
@@ -128,6 +137,8 @@ export default function GroupList({
           </button>
         </li>
       </ul>
+
+      <LiveStatus text={reorder.notice} />
 
       {canEdit && (
         <form className="group-list__add" onSubmit={handleAdd}>

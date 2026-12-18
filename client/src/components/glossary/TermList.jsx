@@ -1,5 +1,6 @@
 import { useMemo, useRef, useState } from 'react';
 import Icon from '../ui/Icon.jsx';
+import Menu from '../ui/Menu.jsx';
 import { getTermLetter } from '../../utils/helpers.js';
 
 /**
@@ -8,8 +9,9 @@ import { getTermLetter } from '../../utils/helpers.js';
  *
  * Чекбокс «В алфавитном порядке» включён по умолчанию: список отсортирован,
  * а алфавитный указатель скрыт. При снятой галочке редактор перетаскивает
- * термины (drag-and-drop) — сохраняется его порядок, а над списком появляется
- * указатель по буквам.
+ * термины (drag-and-drop: ручки-грипа нет, строка тянется целиком) —
+ * сохраняется его порядок, а над списком появляется указатель по буквам.
+ * В конце строки — «⋮»: «Дублировать» и «Удалить».
  */
 export default function TermList({
   terms,
@@ -22,6 +24,8 @@ export default function TermList({
   onQueryChange,
   onAlphabeticalChange,
   onReorder,
+  onDuplicate,
+  onDelete,
 }) {
   const listRef = useRef(null);
   const [dragId, setDragId] = useState(null);
@@ -175,6 +179,27 @@ export default function TermList({
                 >
                   <span className="glossary-term__title">{term.term}</span>
                 </button>
+
+                {canEdit && (
+                  <Menu
+                    label={`Действия с термином «${term.term}»`}
+                    items={[
+                      onDuplicate && {
+                        key: 'duplicate',
+                        label: 'Дублировать',
+                        icon: 'copy',
+                        onClick: () => onDuplicate(term),
+                      },
+                      onDelete && {
+                        key: 'delete',
+                        label: 'Удалить',
+                        icon: 'trash',
+                        variant: 'danger',
+                        onClick: () => onDelete(term),
+                      },
+                    ]}
+                  />
+                )}
               </li>
             );
           })}

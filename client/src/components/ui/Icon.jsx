@@ -1,13 +1,38 @@
 import {
   AlertCircle, AlignCenter, AlignLeft, AlignRight, ArrowLeft, ArrowRight, BookOpen, Bold, Check, CheckSquare,
   ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Circle, CircleHelp, ClipboardList, ClipboardPaste, Code, Combine, Copy, Crop, Download, Eraser, Eye,
-  ExternalLink, FileText, Flag, GripVertical, Heading1, Highlighter, Image, Italic, Layers, Link2, List,
+  ExternalLink, FileText, Flag, GripVertical, Headphones, Heading1, Highlighter, Image, Italic, Layers, Link2, List,
   ListIndentDecrease, ListIndentIncrease, ListOrdered, ListTree, Loader2, LogOut, Menu, MessageSquare,
   MessageSquarePlus, Minus,
-  MoreVertical, Palette, Pencil, Play, Plus,
+  MoreVertical, Palette, Pause, Pencil, Play, Plus,
   Printer, RefreshCw, Redo2, Save, Search, Settings, Square, Strikethrough, Table, Trash2, Triangle, Type, Underline,
   Ungroup, Undo2, Upload, User, Video, X,
 } from 'lucide-react';
+
+/**
+ * Значок «Цвет текста»: линейная буква A без засечек (line-art).
+ * Полоску текущего цвета под буквой рисует сама кнопка тулбара
+ * (`.toolbar-color-text__bar`), поэтому у иконки только контур в `currentColor`.
+ */
+function TextColorIcon({ size = 18, className = '', ...props }) {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className={className}
+      {...props}
+    >
+      <path d="M7.5 16.5 12 6.5l4.5 10" />
+      <path d="M9.3 13.2h5.4" />
+    </svg>
+  );
+}
 
 /** Реестр используемых иконок (Lucide). */
 const ICONS = {
@@ -37,6 +62,7 @@ const ICONS = {
   file: FileText,
   flag: Flag,
   grip: GripVertical,
+  headphones: Headphones,
   heading: Heading1,
   help: CircleHelp,
   highlight: Highlighter,
@@ -58,6 +84,7 @@ const ICONS = {
   note: MessageSquarePlus,
   palette: Palette,
   paste: ClipboardPaste,
+  pause: Pause,
   pencil: Pencil,
   play: Play,
   plus: Plus,
@@ -71,6 +98,7 @@ const ICONS = {
   square: Square,
   strike: Strikethrough,
   table: Table,
+  textColor: TextColorIcon,
   trash: Trash2,
   triangle: Triangle,
   type: Type,

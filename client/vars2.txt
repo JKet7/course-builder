@@ -1,0 +1,12 @@
+﻿1969: .content-card__body {
+2370: .content-image {
+2377: .content-image img {
+2382: .content-image--center {
+2386: .content-image--right {
+2390: .content-image figcaption {
+2397: .content-image__media {
+2402: .content-image__frame {
+2409: .content-image .content-image__img {
+2417: .content-image__marker {
+2435: .content-image__marker:hover,
+2436: .content-image__marker:focus-visible {

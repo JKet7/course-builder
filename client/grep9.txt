@@ -1,0 +1,50 @@
+﻿
+> server\src\utils\content.js:73:export function defaultContentData(type) {
+  server\src\utils\content.js:74:  switch (type) {
+  server\src\utils\content.js:75:    case 'text':
+  server\src\utils\content.js:76:    case 'important':
+  server\src\utils\content.js:77:      return emptyDoc();
+  server\src\utils\content.js:78:    case 'table':
+  server\src\utils\content.js:79:      // Ячейки — Tiptap-документы (см. normalizeTable ниже)
+  server\src\utils\content.js:80:      return {
+  server\src\utils\content.js:81:        columns: 2,
+  server\src\utils\content.js:82:        rows: 2,
+  server\src\utils\content.js:83:        cells: [
+  server\src\utils\content.js:84:          [emptyDoc(), emptyDoc()],
+  server\src\utils\content.js:85:          [emptyDoc(), emptyDoc()],
+  server\src\utils\content.js:86:        ],
+  server\src\utils\content.js:87:        merges: [],
+  server\src\utils\content.js:88:        headerRow: true,
+  server\src\utils\content.js:89:      };
+  server\src\utils\content.js:90:    case 'image':
+  server\src\utils\content.js:91:      return {
+  server\src\utils\content.js:92:        fileId: null,
+  server\src\utils\content.js:93:        url: '',
+  server\src\utils\content.js:94:        alt: '',
+  server\src\utils\content.js:95:        caption: '',
+  server\src\utils\content.js:96:        width: 100,
+  server\src\utils\content.js:97:        align: 'center',
+  server\src\utils\content.js:98:        // aspect — свободные пропорции (высота / ширина), crop — область обрезки (доли 0–1)
+  server\src\utils\content.js:99:        aspect: null,
+  server\src\utils\content.js:100:        crop: null,
+  server\src\utils\content.js:101:        lockAspect: true,
+  server\src\utils\content.js:102:        // shapes — рамки выделения (проценты от видимой области картинки)
+  server\src\utils\content.js:103:        shapes: [],
+  server\src\utils\content.js:104:        notes: [],
+  server\src\utils\content.js:105:        links: [],
+  server\src\utils\content.js:106:      };
+  server\src\utils\content.js:107:    case 'video':
+  server\src\utils\content.js:108:      return { url: '', caption: '', align: 'center', notes: [], links: [] };
+  server\src\utils\content.js:109:    case 'audio':
+  server\src\utils\content.js:110:      // Черновик: url заполняет редактор после загрузки файла или ввода ссылки
+  server\src\utils\content.js:111:      return { fileId: null, url: '', title: '', duration: 0, mimeType: '', size: 0, align: 'center' };
+  server\src\utils\content.js:112:    case 'checklist':
+  server\src\utils\content.js:113:      return { title: 'Чек-лист', columns: 1, items: [{ id: '1', text: '', checked: false }], notes: [], links: [] }
+;
+  server\src\utils\content.js:114:    case 'code':
+  server\src\utils\content.js:115:      return { language: 'javascript', filename: '', code: '', notes: [], links: [] };
+  server\src\utils\content.js:116:    case 'replica':
+  server\src\utils\content.js:117:      // Диалог (бывшая «Реплика»): одна пустая реплика и оформление сцены
+  server\src\utils\content.js:118:      return {
+
+

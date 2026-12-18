@@ -95,6 +95,19 @@ export const COURSE_PRINT_SELECT = {
   },
 };
 
+/**
+ * Фрагмент печатной модели.
+ * Аудио (ТЗ «Аудио», п. 9.1) печатается строкой — подпись, длительность и
+ * ссылка: в печатную модель уходят только эти поля (`url`, `title`, `duration`),
+ * без `fileId`/`mimeType`/`size` и без плеера. Остальные типы едут как есть.
+ */
+function toPrintContent(content) {
+  if (content?.type !== 'audio') return content;
+
+  const data = content.data ?? {};
+  return { ...content, data: { url: data.url ?? '', title: data.title ?? '', duration: data.duration ?? 0 } };
+}
+
 /** Блок печати: оставляем только содержимое своего типа. */
 function toPrintBlock(block) {
   const base = {
@@ -114,7 +127,7 @@ function toPrintBlock(block) {
           id: slide.id,
           title: slide.title,
           order: slide.order,
-          contents: slide.contents ?? [],
+          contents: (slide.contents ?? []).map(toPrintContent),
         })),
       };
     case 'test':

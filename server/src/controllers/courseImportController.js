@@ -4,20 +4,24 @@
  * Порядок (алгоритм 2.14):
  * 1. multer принимает архив в память (на диск ничего не пишем);
  * 2. `readCourseArchive` проверяет и нормализует весь архив;
- * 3. картинки сохраняются на диск под новыми именами;
+ * 3. картинки и аудио сохраняются на диск под новыми именами;
  * 4. курс, блоки и содержимое создаются одной транзакцией, ссылки на файлы
  *    (`fileId` и `/uploads/...`) заменяются на новые;
  * 5. при любой ошибке транзакция откатывается, а записанные файлы удаляются.
+ *
+ * Аудио (ТЗ «Аудио», этап 8): файлы пишутся своим расширением (`MIME_EXT`),
+ * ссылки заменяются так же, как у картинок, в том числе в телах карточек.
  */
 import fs from 'node:fs';
 import path from 'node:path';
 import multer from 'multer';
 import prisma from '../config/prisma.js';
-import { MAX_ARCHIVE_SIZE, readCourseArchive } from '../utils/courseArchive.js';
+import { AUDIO_MAX_ARCHIVE_SIZE, readCourseArchive } from '../utils/courseArchive.js';
+import { countAudioFragments } from '../utils/courseExport.js';
 import { CURRENT_DATA_VERSION } from '../utils/content.js';
 import { getNextOrder } from '../utils/order.js';
 import {
-  IMAGE_MIME_EXT,
+  MIME_EXT,
   UPLOADS_DIR,
   ensureUploadsDir,
   publicFileUrl,
@@ -25,11 +29,14 @@ import {
   uniqueUploadFilename,
 } from '../utils/uploads.js';
 
-const MAX_ARCHIVE_MB = MAX_ARCHIVE_SIZE / (1024 * 1024);
+// Архив принимается с запасом до лимита «с аудио»: точный лимит (50 МБ без
+// аудио, 250 МБ с аудио) проверяет readCourseArchive по манифесту и называет
+// его в сообщении об ошибке.
+const MAX_ARCHIVE_MB = AUDIO_MAX_ARCHIVE_SIZE / (1024 * 1024);
 
 const upload = multer({
   storage: multer.memoryStorage(),
-  limits: { fileSize: MAX_ARCHIVE_SIZE, files: 1 },
+  limits: { fileSize: AUDIO_MAX_ARCHIVE_SIZE, files: 1 },
 });
 
 const COURSE_SELECT = {
@@ -64,13 +71,28 @@ export function uploadCourseArchive(req, res, next) {
   });
 }
 
-/** Ссылка на картинку → новые id и адрес (по старому fileId или старому url). */
-function remapImageData(data, fileIds) {
+/** Ссылка на файл (картинка, аудио) → новые id и адрес (по старому fileId или старому url). */
+function remapFileData(data, fileIds) {
   const byId = data?.fileId ? fileIds.get(data.fileId) : null;
   const byUrl = !byId && typeof data?.url === 'string' ? fileIds.get(data.url) : null;
   const target = byId ?? byUrl;
 
   return target ? { ...data, fileId: target.id, url: target.path } : data;
+}
+
+/**
+ * Тело карточки (памятка, глоссарий): аудиофрагменты переезжают на новые
+ * файлы архива, внешние ссылки и остальные фрагменты остаются как были.
+ */
+function remapBodyAudio(body, fileIds) {
+  if (!Array.isArray(body?.contents)) return body;
+
+  return {
+    ...body,
+    contents: body.contents.map((fragment) =>
+      fragment?.type === 'audio' ? { ...fragment, data: remapFileData(fragment.data, fileIds) } : fragment,
+    ),
+  };
 }
 
 /** Обложка блока: путь /uploads/... тоже переезжает на новый файл. */
@@ -124,7 +146,10 @@ export async function createBlockRecord(tx, courseId, block, order, fileIds) {
         data: slide.contents.map((content, index) => ({
           slideId: createdSlide.id,
           type: content.type,
-          data: content.type === 'image' ? remapImageData(content.data, fileIds) : content.data,
+          data:
+            content.type === 'image' || content.type === 'audio'
+              ? remapFileData(content.data, fileIds)
+              : content.data,
           dataVersion: CURRENT_DATA_VERSION,
           width: content.width,
           order: index,
@@ -249,7 +274,7 @@ export async function createBlockRecord(tx, courseId, block, order, fileIds) {
               blockId: created.id,
               title: cell.title,
               titleDoc: cell.titleDoc ?? null,
-              body: cell.body,
+              body: remapBodyAudio(cell.body, fileIds),
               order: cellIndex,
             })),
           },
@@ -279,7 +304,7 @@ export async function createBlockRecord(tx, courseId, block, order, fileIds) {
           sectionId: createdSection.id,
           term: term.term,
           titleDoc: term.titleDoc ?? null,
-          definition: term.definition,
+          definition: remapBodyAudio(term.definition, fileIds),
           order: termIndex,
         })),
       });
@@ -341,7 +366,9 @@ function collectStats(blocks, files) {
     stats.terms += block.terms.length;
   }
 
-  return { ...stats, files: files.length };
+  // files — все файлы архива (картинки и аудио), audio — только аудиофрагменты
+  // (отдельный счётчик, ТЗ «Аудио», п. 8.2).
+  return { ...stats, files: files.length, audio: countAudioFragments(blocks) };
 }
 
 
@@ -359,8 +386,9 @@ export async function importCourse(req, res) {
     ensureUploadsDir();
 
     // Файлы пишем до транзакции: имена и адреса нужны для замены ссылок.
+    // Расширение — по MIME (у аудио своё: .mp3, .ogg, .flac…).
     const stored = files.map((file) => {
-      const filename = uniqueUploadFilename(IMAGE_MIME_EXT[file.mimeType]);
+      const filename = uniqueUploadFilename(MIME_EXT[file.mimeType]);
       fs.writeFileSync(path.join(UPLOADS_DIR, filename), file.buffer);
       written.push(filename);
 

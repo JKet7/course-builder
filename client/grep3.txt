@@ -1,0 +1,24 @@
+﻿9: import { AUDIO_MIME_ALIASES, AUDIO_MIME_EXT } from './uploads.js';
+15: export const CONTENT_TYPES = [
+19: 'video',
+20: 'audio',
+107: case 'video':
+109: case 'audio':
+665: video: (data) => ({
+688: export const AUDIO_ALIGNS = ['left', 'center', 'right'];
+691: export const AUDIO_TITLE_LIMIT = 200;
+694: export const AUDIO_MIME_TYPES = Object.keys(AUDIO_MIME_EXT).filter(
+695: (mime) => !AUDIO_MIME_ALIASES[mime],
+699: export const AUDIO_LIMITS = { duration: 24 * 60 * 60, size: 10 * 1024 * 1024 * 1024 };
+702: const AUDIO_URL_PATTERN = /^(\/uploads\/\S+|https?:\/\/\S+)$/i;
+705: function normalizeAudioDuration(value) {
+708: return Math.min(Math.round(number * 10) / 10, AUDIO_LIMITS.duration);
+719: function normalizeAudio(data) {
+722: if (!AUDIO_URL_PATTERN.test(url)) {
+728: if (!AUDIO_ALIGNS.includes(align)) {
+729: return { ok: false, message: `Выравнивание: допустимые значения — ${AUDIO_ALIGNS.join(', ')}` };
+740: title: asText(data.title).slice(0, AUDIO_TITLE_LIMIT),
+741: duration: normalizeAudioDuration(data.duration),
+742: mimeType: AUDIO_MIME_TYPES.includes(mimeType) ? mimeType : '',
+743: size: asInt(data.size, 0, AUDIO_LIMITS.size, 0),
+803: if (type === 'audio') return normalizeAudio(merged);

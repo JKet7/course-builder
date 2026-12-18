@@ -997,7 +997,349 @@ try {
     JSON.stringify(savedImportant?.patch?.data?.important ?? null),
   );
 
+  // ===== Аудио (п. 10.8 ТЗ): черновик без годной ссылки не уходит на сервер =====
+  // Сервер строго требует url (normalizeAudio → 400 на пустую ссылку), поэтому
+  // подпись, выравнивание и недописанный адрес остаются в форме, а автосохранение
+  // срабатывает только после того, как появилась ссылка /uploads/… или прямой
+  // http(s)-адрес с аудио-расширением.
+  const { default: ContentEditor } = await vite.ssrLoadModule('/src/components/content/ContentEditor.jsx');
+  const audioSaves = [];
+  const audioHost = document.createElement('div');
+  document.body.appendChild(audioHost);
+  const audioRoot = createRoot(audioHost);
+  audioRoot.render(
+    createElement(ContentEditor, {
+      content: {
+        id: 'content-audio',
+        type: 'audio',
+        data: { fileId: null, url: '', title: '', duration: 0, mimeType: '', size: 0, align: 'center' },
+      },
+      onSave: (data) => audioSaves.push(data),
+    }),
+  );
+
+  await waitFor(() => Boolean(audioHost.querySelector('.audio-dropzone__btn')));
+
+  const urlInput = audioHost.querySelector('input[type="url"]');
+  const titleInput = audioHost.querySelector('input[type="text"]');
+  const alignSelect = audioHost.querySelector('select');
+
+  const typeInto = (input, value) => {
+    const setter = Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, 'value').set;
+    setter.call(input, value);
+    input.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
+  };
+  const chooseOption = (select, value) => {
+    select.value = value;
+    select.dispatchEvent(new dom.window.Event('change', { bubbles: true }));
+  };
+
+  check(
+    'audio: черновик открывается с зоной загрузки',
+    Boolean(audioHost.querySelector('.audio-dropzone__btn')) && urlInput?.value === '',
+  );
+
+  // 1. Подпись без ссылки: сервер такое не примет — сохранения быть не должно.
+  typeInto(titleInput, 'Вводный инструктаж');
+  await tick();
+  await new Promise((resolve) => setTimeout(resolve, 900));
+
+  check(
+    'audio: подпись без ссылки не сохраняется (черновик не создаёт запись)',
+    audioSaves.length === 0 && Boolean(audioHost.querySelector('.audio-dropzone__btn')) && titleInput?.value === 'Вводный инструктаж',
+    `${audioSaves.length} сохранений`,
+  );
+
+  // 2. Ссылка не на аудиофайл (встраиваемый плеер YouTube): ошибка под полем,
+  //    плеер не рисуется, сохранения по-прежнему нет.
+  typeInto(urlInput, 'https://youtu.be/dQw4w9WgXcQ');
+  await tick();
+
+  const urlError = audioHost.querySelector('.content-field__error')?.textContent ?? '';
+  check(
+    'audio: ссылка не на аудиофайл — ошибка и нет плеера',
+    urlError.includes('Нужна прямая ссылка на аудиофайл') && !audioHost.querySelector('.audio-bubble__play'),
+    urlError,
+  );
+
+  await new Promise((resolve) => setTimeout(resolve, 900));
+  check('audio: неверная ссылка не уходит на сервер', audioSaves.length === 0, `${audioSaves.length} сохранений`);
+
+  // 3. Прямая ссылка на mp3: сразу появляется плеер-пузырь, через 700 мс —
+  //    сохранение с подписью и выравниванием (п. 6.3–6.5 ТЗ).
+  typeInto(urlInput, 'https://cdn.example.com/urok.mp3');
+  await tick();
+
+  check(
+    'audio: после ссылки появляется предпросмотр плеера',
+    Boolean(audioHost.querySelector('.audio-bubble__play')) && !audioHost.querySelector('.content-field__error'),
+  );
+
+  await new Promise((resolve) => setTimeout(resolve, 900));
+
+  const firstSave = audioSaves[0];
+  check(
+    'audio: годная ссылка сохраняется с подписью и полями',
+    audioSaves.length === 1 &&
+      firstSave?.url === 'https://cdn.example.com/urok.mp3' &&
+      firstSave?.title === 'Вводный инструктаж' &&
+      firstSave?.align === 'center' &&
+      firstSave?.duration === 0 &&
+      firstSave?.fileId === null &&
+      firstSave?.size === 0 &&
+      firstSave?.mimeType === 'audio/mpeg',
+    JSON.stringify(firstSave ?? null),
+  );
+
+  // 4. Выравнивание сохраняется отдельным изменением (п. 6.4 ТЗ).
+  chooseOption(alignSelect, 'right');
+  await new Promise((resolve) => setTimeout(resolve, 900));
+
+  check(
+    'audio: выравнивание сохраняется',
+    audioSaves.length === 2 && audioSaves[1]?.align === 'right' && audioSaves[1]?.url === 'https://cdn.example.com/urok.mp3',
+    JSON.stringify(audioSaves[1] ?? null),
+  );
+
+  // 4.1. Скорость воспроизведения (0.25x / 0.5x / 1x / 1.5x / 2x): селект в
+  //      строке плеера, по умолчанию 1x; выбор меняет playbackRate и в data не
+  //      уходит (скорость — настройка плеера, а не фрагмента).
+  const speedSelect = audioHost.querySelector('select.audio-bubble__speed');
+  const speedAudio = audioHost.querySelector('audio.audio-bubble__media');
+  check(
+    'audio: скорость — пять вариантов, по умолчанию 1x',
+    speedSelect?.options?.length === 5 &&
+      Array.from(speedSelect?.options ?? [])
+        .map((option) => option.textContent)
+        .join('/') === '0.25x/0.5x/1x/1.5x/2x' &&
+      speedSelect?.value === '1' &&
+      speedAudio?.playbackRate === 1 &&
+      !String(speedSelect?.className).includes('is-changed'),
+    `${speedSelect?.value} | rate=${speedAudio?.playbackRate}`,
+  );
+
+  chooseOption(speedSelect, '1.5');
+  await waitFor(() => speedAudio?.playbackRate === 1.5);
+  check(
+    'audio: скорость 1.5x применяется к записи и подсвечена',
+    speedAudio?.playbackRate === 1.5 &&
+      speedAudio?.defaultPlaybackRate === 1.5 &&
+      String(speedSelect?.className).includes('is-changed'),
+    `rate=${speedAudio?.playbackRate}`,
+  );
+
+  await new Promise((resolve) => setTimeout(resolve, 900));
+  check(
+    'audio: скорость не сохраняется в data и не шлёт сохранений',
+    audioSaves.length === 2 && !('speed' in (audioSaves[1] ?? {})),
+    `${audioSaves.length} сохранений`,
+  );
+
+  // 5. Drag&drop (п. 6.1 ТЗ): файл из проводника идёт тем же путём, что и «Выбрать файл».
+  //    Битый формат отсекается клиентской валидацией до сети — ошибка под формой.
+  const dropzone = audioHost.querySelector('.audio-dropzone');
+  dropzone.dispatchEvent(new dom.window.Event('dragover', { bubbles: true, cancelable: true }));
+  await tick();
+  check(
+    'audio: перетаскивание подсвечивает зону загрузки',
+    String(dropzone.className).includes('is-dragging'),
+    dropzone.className,
+  );
+
+  const badDropFile = new dom.window.File([new Uint8Array([1, 2, 3])], 'voice.exe', { type: 'audio/mpeg' });
+  const dropEvent = new dom.window.Event('drop', { bubbles: true, cancelable: true });
+  Object.defineProperty(dropEvent, 'dataTransfer', { value: { files: [badDropFile] } });
+  dropzone.dispatchEvent(dropEvent);
+  await tick();
+  const dropError = audioHost.querySelector('.content-field__error')?.textContent ?? '';
+  check(
+    'audio: drop файла неверного формата — ошибка и загрузка не началась',
+    dropError.includes('Формат не поддерживается') &&
+      !String(dropzone.className).includes('is-dragging') &&
+      !audioHost.querySelector('.audio-upload'),
+    dropError,
+  );
+
+  // 6. Ошибка воспроизведения (п. 5.4 ТЗ): спокойная плашка с «Повторить» вместо плеера,
+  //    «Повторить» пересоздаёт медиаэлемент и возвращает пузырь.
+  const previewAudio = audioHost.querySelector('audio.audio-bubble__media');
+  previewAudio?.dispatchEvent(new dom.window.Event('error'));
+  await tick();
+  const failedAlert = audioHost.querySelector('.audio-bubble__error');
+  check(
+    'audio: ошибка воспроизведения — плашка «Не удалось воспроизвести аудио» с «Повторить»',
+    failedAlert?.getAttribute('role') === 'alert' &&
+      (failedAlert.textContent ?? '').includes('Не удалось воспроизвести аудио') &&
+      (failedAlert.textContent ?? '').includes('Повторить') &&
+      !audioHost.querySelector('.audio-bubble__play'),
+    failedAlert?.textContent ?? '',
+  );
+
+  failedAlert?.querySelector('button')?.click();
+  await tick();
+  check(
+    'audio: «Повторить» убирает плашку и пересоздаёт плеер',
+    !audioHost.querySelector('.audio-bubble__error') &&
+      Boolean(audioHost.querySelector('.audio-bubble__play')) &&
+      audioHost.querySelector('audio.audio-bubble__media') !== previewAudio,
+  );
+
+  // Новый медиаэлемент после «Повторить» получает выбранную скорость заново,
+  // а селект остаётся на 1.5x (выбор относится к плееру, а не к элементу).
+  await waitFor(() => audioHost.querySelector('audio.audio-bubble__media')?.playbackRate === 1.5);
+  const retriedAudio = audioHost.querySelector('audio.audio-bubble__media');
+  check(
+    'audio: «Повторить» возвращает выбранную скорость 1.5x',
+    retriedAudio !== previewAudio &&
+      retriedAudio?.playbackRate === 1.5 &&
+      audioHost.querySelector('select.audio-bubble__speed')?.value === '1.5',
+    `rate=${retriedAudio?.playbackRate} | select=${audioHost.querySelector('select.audio-bubble__speed')?.value}`,
+  );
+
+  audioRoot.unmount();
   root.unmount();
+
+  // ===== Кнопка «Цвет текста»: буква A + полоска текущего цвета + ▾ =====
+  // Раньше на кнопке были иконка T и подпись A — непонятно, что это цвет букв.
+  // Теперь под буквой A полоска выбранного цвета, палитра открывается по клику
+  // и закрывается по Esc, а выбор цвета сразу перекрашивает полоску.
+  const { default: Toolbar } = await vite.ssrLoadModule('/src/components/editor/toolbar/Toolbar.jsx');
+  const colorEditorHost = document.createElement('div');
+  document.body.appendChild(colorEditorHost);
+  const colorEditor = new Editor({
+    element: colorEditorHost,
+    extensions: buildExtensions('Начните печатать…'),
+    content: { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Цвет' }] }] },
+  });
+  colorEditor.commands.selectAll();
+
+  const colorHost = document.createElement('div');
+  document.body.appendChild(colorHost);
+  const colorRoot = createRoot(colorHost);
+  colorRoot.render(createElement(Toolbar, { editor: colorEditor }));
+
+  await waitFor(() => Boolean(colorHost.querySelector('.toolbar-color-text')));
+  await tick();
+
+  const colorButton = colorHost.querySelector('.toolbar-color-text');
+  const colorBar = () => colorHost.querySelector('.toolbar-color-text__bar');
+  const colorPanel = () => colorHost.querySelector('.tool-dropdown__panel');
+
+  check(
+    'тулбар: «Цвет текста» — буква A, полоска и ▾ (без T рядом с A)',
+    Boolean(colorButton) &&
+      colorButton.getAttribute('aria-label') === 'Цвет текста' &&
+      colorButton.getAttribute('aria-haspopup') === 'menu' &&
+      colorButton.getAttribute('aria-expanded') === 'false' &&
+      Boolean(colorButton.querySelector('.toolbar-color-text__letter')) &&
+      Boolean(colorBar()) &&
+      // два svg: линейная буква A и стрелка ▾; иконки «Type» (T) в кнопке нет
+      colorButton.querySelectorAll('svg').length === 2 &&
+      !colorButton.querySelector('.lucide-type'),
+    colorButton?.outerHTML?.slice(0, 200) ?? 'кнопка не найдена',
+  );
+
+  check(
+    'тулбар: полоска по умолчанию — цвет темы',
+    Boolean(colorBar()) &&
+      colorBar().classList.contains('toolbar-color-text__bar--default') &&
+      !colorBar().style.backgroundColor,
+    colorBar()?.getAttribute('class') ?? 'полоски нет',
+  );
+
+  // Клик открывает палитру: заголовок «Цвет текста» и набор «Цвета системы»
+  colorButton?.click();
+  await tick();
+  const colorTitles = [...colorHost.querySelectorAll('.tool-dropdown__panel .tool-colors__title')].map(
+    (node) => node.textContent,
+  );
+
+  check(
+    'тулбар: палитра «Цвет текста» с заголовками «Цвет текста» и «Цвета системы»',
+    colorButton?.getAttribute('aria-expanded') === 'true' &&
+      colorTitles.includes('Цвет текста') &&
+      colorTitles.includes('Цвета системы'),
+    colorTitles.join(' | ') || 'палитра не открылась',
+  );
+
+  // Стрелки водят фокус по пунктам палитры: из кнопки — в первый, дальше по кругу
+  const colorSwatches = () => [...colorHost.querySelectorAll('.tool-dropdown__panel .tool-colors__swatch')];
+  const pressKeyOn = (node, key) =>
+    node.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+
+  pressKeyOn(colorPanel(), 'ArrowDown');
+  await tick();
+  const focusFirst = document.activeElement;
+  pressKeyOn(focusFirst, 'ArrowDown');
+  await tick();
+  const focusSecond = document.activeElement;
+  pressKeyOn(focusSecond, 'ArrowUp');
+  await tick();
+  const focusBack = document.activeElement;
+
+  check(
+    'тулбар: стрелки переводят фокус по палитре «Цвет текста»',
+    Boolean(colorSwatches()[0]) &&
+      focusFirst === colorSwatches()[0] &&
+      focusSecond === colorSwatches()[1] &&
+      focusBack === colorSwatches()[0],
+    `${colorSwatches().indexOf(focusFirst)} → ${colorSwatches().indexOf(focusSecond)} → ${colorSwatches().indexOf(focusBack)}`,
+  );
+
+  // Выбор цвета применяет метку textStyle и сразу перекрашивает полоску
+  colorHost.querySelector('.tool-dropdown__panel [aria-label="Цвет красный"]')?.click();
+  await waitFor(() => colorBar()?.style.backgroundColor === 'rgb(224, 49, 49)', 1000);
+
+  check(
+    'тулбар: выбор цвета меняет цвет полоски на кнопке',
+    colorEditor.getAttributes('textStyle').color === '#E03131' &&
+      colorBar()?.style.backgroundColor === 'rgb(224, 49, 49)' &&
+      !colorBar()?.classList.contains('toolbar-color-text__bar--default') &&
+      colorButton?.getAttribute('aria-expanded') === 'false',
+    `${colorEditor.getAttributes('textStyle').color} | ${colorBar()?.getAttribute('style') ?? 'полоски нет'}`,
+  );
+
+  // Esc закрывает палитру
+  colorButton?.click();
+  await tick();
+  const colorReopened = colorButton?.getAttribute('aria-expanded') === 'true';
+  document.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+  await tick();
+
+  check(
+    'тулбар: палитра «Цвет текста» закрывается по Esc',
+    colorReopened && colorButton?.getAttribute('aria-expanded') === 'false' && !colorPanel(),
+  );
+
+  // «Цвет по умолчанию» снимает метку и возвращает полоску цвета темы
+  colorButton?.click();
+  await tick();
+  [...colorHost.querySelectorAll('.tool-dropdown__panel .tool-menu__item')]
+    .find((node) => node.textContent === 'Цвет по умолчанию')
+    ?.click();
+  await waitFor(() => !colorEditor.getAttributes('textStyle').color, 1000);
+
+  check(
+    'тулбар: «Цвет по умолчанию» возвращает полоску цвета темы',
+    !colorEditor.getAttributes('textStyle').color &&
+      colorBar()?.classList.contains('toolbar-color-text__bar--default') &&
+      !colorBar()?.style.backgroundColor,
+    colorBar()?.getAttribute('class') ?? 'полоски нет',
+  );
+
+  // Кнопка выделения отличается от «Цвет текста»: другая иконка и свой класс
+  const highlightButton = colorHost.querySelector('.toolbar-color-highlight');
+  check(
+    'тулбар: кнопка выделения отличима от «Цвет текста»',
+    Boolean(highlightButton) &&
+      highlightButton.getAttribute('aria-label') === 'Выделение цветом' &&
+      !highlightButton.classList.contains('toolbar-color-text') &&
+      !highlightButton.querySelector('.toolbar-color-text__bar'),
+    highlightButton?.getAttribute('aria-label') ?? 'кнопки выделения нет',
+  );
+
+  colorRoot.unmount();
+  colorEditor.destroy();
 } finally {
   await vite.close();
 }

@@ -27,6 +27,8 @@ const ACTION_HINTS = {
  * тогда показывается кнопка «Сначала», сбрасывающая прогресс.
  * onSelect — показать блок в превью (наведение и фокус);
  * onEdit/onDownload/onDuplicate/onDelete — действия редактора, без них меню скрыто.
+ * Ручки-грипа нет: строку целиком тянет родитель (BlockList), поэтому
+ * dragging/dropTarget — только подсветка строки при перетаскивании.
  */
 export default function BlockCard({
   block,
@@ -37,6 +39,8 @@ export default function BlockCard({
   onDuplicate,
   onDelete,
   onResetChecklist,
+  dragging = false,
+  dropTarget = false,
 }) {
   const progressActive = Boolean(block.checklistProgress);
   const status = block.progress?.status ?? (progressActive ? 'in_progress' : 'not_started');
@@ -45,7 +49,9 @@ export default function BlockCard({
 
   return (
     <article
-      className={['block-item', active ? 'is-active' : ''].filter(Boolean).join(' ')}
+      className={['block-item', active ? 'is-active' : '', dragging ? 'is-dragging' : '', dropTarget ? 'is-drop-target' : '']
+        .filter(Boolean)
+        .join(' ')}
       onMouseEnter={() => onSelect?.(block)}
     >
       <Link

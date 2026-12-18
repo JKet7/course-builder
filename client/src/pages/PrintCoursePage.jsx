@@ -20,10 +20,13 @@ import {
 import { collectNotes, collectPlainNotes, collectSlideNotes, plainNoteNumbers } from '../utils/notes.js';
 import { collectPlainLinks } from '../utils/links.js';
 import { contentBodyContents } from '../utils/contentBody.js';
+import { AUDIO_UNKNOWN_DURATION, audioTitle, formatAudioDuration } from '../utils/audio.js';
 
 /**
  * Фрагмент контента в печати. Видео — ссылка (iframe в PDF бесполезен),
- * пустая картинка — короткая пометка вместо рамки «Картинка не добавлена».
+ * аудио — строка с наушниками, подписью, длительностью и ссылкой (плеер на
+ * бумаге бесполезен, п. 7.4 ТЗ «Аудио»), пустая картинка — короткая пометка
+ * вместо рамки «Картинка не добавлена».
  * noteOffset — примечания предыдущих фрагментов слайда (номера сквозные).
  */
 function PrintContent({ content, noteOffset = 0 }) {
@@ -55,6 +58,30 @@ function PrintContent({ content, noteOffset = 0 }) {
           </p>
         )}
       </div>
+    );
+  }
+
+  // Аудио (п. 7.4 ТЗ «Аудио»): вместо плеера — одна строка. Подписи нет —
+  // «Аудио, mm:ss» (audioTitle), тогда длительность отдельным чипом не дублируем.
+  if (content.type === 'audio') {
+    const title = String(data.title ?? '').trim();
+    const duration = formatAudioDuration(data.duration);
+
+    return (
+      <p className="print-audio">
+        <Icon name="headphones" size={14} />
+        <span className="print-audio__title">{audioTitle(data)}</span>
+        {title && duration !== AUDIO_UNKNOWN_DURATION && (
+          <span className="print-audio__duration">{duration}</span>
+        )}
+        {data.url ? (
+          <a className="print-audio__link" href={data.url} target="_blank" rel="noopener noreferrer">
+            {data.url}
+          </a>
+        ) : (
+          <span className="print-audio__empty">Ссылка не добавлена</span>
+        )}
+      </p>
     );
   }
 

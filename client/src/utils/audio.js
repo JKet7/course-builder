@@ -139,6 +139,42 @@ export function audioSeekTime(ratio, duration) {
   return Math.round(total * share * 10) / 10;
 }
 
+/* ------------------------------------------------- скорость воспроизведения */
+
+/**
+ * Скорости воспроизведения в плеере: стандартный набор плееров и мессенджеров.
+ * Замедление (0.25x/0.5x) помогает разобрать длинную запись, ускорение
+ * (1.5x/2x) — прослушать её быстрее. Значение живёт только в плеере и на
+ * сервер не уходит: data фрагмента от скорости не меняется.
+ */
+export const AUDIO_SPEEDS = [0.25, 0.5, 1, 1.5, 2];
+
+/** Обычная скорость — 1x, с неё начинает каждый плеер. */
+export const AUDIO_DEFAULT_SPEED = 1;
+
+/** Скорость из набора AUDIO_SPEEDS? */
+export function isAudioSpeed(value) {
+  return AUDIO_SPEEDS.includes(Number(value));
+}
+
+/**
+ * Скорость из набора, а мусор и значения вне списка (0, 3, «abc») — 1x.
+ * Нужна и для select (браузер отдаёт строку), и для защиты от чужих значений
+ * в разметке.
+ */
+export function normalizeAudioSpeed(value) {
+  const speed = Number(value);
+  return isAudioSpeed(speed) ? speed : AUDIO_DEFAULT_SPEED;
+}
+
+/**
+ * Подпись скорости для кнопки и пункта списка: 0.25 → «0.25x», 1 → «1x»,
+ * 1.5 → «1.5x», 2 → «2x». Дробная часть — через точку, как в плеерах.
+ */
+export function formatAudioSpeed(value) {
+  return `${normalizeAudioSpeed(value)}x`;
+}
+
 /* ------------------------------------------------------------------ волна */
 
 /** Хеш строки (FNV-1a, 32 бита): зерно волны. */
@@ -257,6 +293,20 @@ export function isDirectAudioUrl(value) {
   }
 
   return ['http:', 'https:'].includes(parsed.protocol) && isAudioExtension(parsed.pathname);
+}
+
+/**
+ * Ссылка на аудио, которую примет сервер и покажет плеер.
+ *
+ * На сервере (normalizeAudio) url проверяется шаблоном `/uploads/<имя>` или
+ * `http(s)://…` без пробелов; клиент дополнительно требует у внешнего адреса
+ * аудио-расширение (п. 5 ТЗ: только прямой аудиофайл, без встраиваемых
+ * плееров). Черновик без такой ссылки редактор не отправляет (п. 6.5 ТЗ).
+ */
+export function isAudioSource(value) {
+  const url = String(value ?? '').trim();
+  if (!url || /\s/.test(url)) return false;
+  return isUploadedAudioUrl(url) || isDirectAudioUrl(url);
 }
 
 /** Имя файла из адреса: «/uploads/abc.mp3» → «abc.mp3», «…/Voice%20Note.wav?x=1» → «Voice Note.wav». */

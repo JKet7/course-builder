@@ -61,6 +61,7 @@ export default function CoursePage() {
   const fetchBlocks = useBlockStore((state) => state.fetchBlocks);
   const importBlock = useBlockStore((state) => state.importBlock);
   const duplicateBlock = useBlockStore((state) => state.duplicateBlock);
+  const reorderBlocks = useBlockStore((state) => state.reorderBlocks);
 
   const openModal = useUiStore((state) => state.openModal);
   const isEditor = useAuthStore((state) => state.isEditor);
@@ -171,6 +172,18 @@ export default function CoursePage() {
 
     setPreviewId(result.block.id);
     setExportNotice(`Блок «${block.title}» продублирован.`);
+  };
+
+  /**
+   * Порядок блоков после drag&drop за ручку «≡» (и Alt со стрелкой на ней):
+   * новый порядок id уходит в PUT /blocks/reorder, сервер возвращает список.
+   */
+  const handleReorderBlocks = async (orderedIds) => {
+    setExportError(null);
+    setExportNotice(null);
+
+    const result = await reorderBlocks(courseId, orderedIds);
+    if (!result.ok) setExportError(result.message);
   };
 
   /** «Скачать курс»: ZIP-архив курса (Шаг 14). */
@@ -375,6 +388,7 @@ export default function CoursePage() {
               onDuplicate={isEditor ? handleDuplicate : undefined}
               onDelete={isEditor ? (block) => openModal('block-delete', block) : undefined}
               onResetChecklist={handleResetChecklist}
+              onReorder={isEditor ? handleReorderBlocks : undefined}
             />
           </aside>
 

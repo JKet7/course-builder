@@ -12,7 +12,7 @@ export default function SlideGrid({ slide, ...props }) {
     <ContentGrid
       contents={slide?.contents ?? []}
       emptyTitle="Слайд пуст"
-      emptyHint="Добавьте первый фрагмент — текст, картинку, видео или таблицу."
+      emptyHint="Добавьте первый фрагмент — текст, картинку, видео, аудио или таблицу."
       emptyViewHint="На этом слайде пока нет материалов."
       {...props}
     />

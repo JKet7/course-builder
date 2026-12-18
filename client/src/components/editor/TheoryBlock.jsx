@@ -2,6 +2,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Button from '../ui/Button.jsx';
 import ConfirmModal from '../ui/ConfirmModal.jsx';
 import Icon from '../ui/Icon.jsx';
+import LiveStatus from '../ui/LiveStatus.jsx';
+import Menu from '../ui/Menu.jsx';
+import useListReorder from '../ui/useListReorder.js';
 import { useInternalLink } from '../content/useInternalLink.js';
 import DocumentSearch from './DocumentSearch.jsx';
 import Navigation from './Navigation.jsx';
@@ -35,6 +38,7 @@ export default function TheoryBlock({ block }) {
   const addSlide = useContentStore((state) => state.addSlide);
   const updateSlide = useContentStore((state) => state.updateSlide);
   const deleteSlide = useContentStore((state) => state.deleteSlide);
+  const duplicateSlide = useContentStore((state) => state.duplicateSlide);
   const reorderSlides = useContentStore((state) => state.reorderSlides);
   const addContent = useContentStore((state) => state.addContent);
   const updateContent = useContentStore((state) => state.updateContent);
@@ -171,16 +175,44 @@ export default function TheoryBlock({ block }) {
     if (!result.ok) setActionError(result.message);
   };
 
-  const moveSlide = async (index, direction) => {
-    const next = index + direction;
-    if (next < 0 || next >= slides.length) return;
+  // Название слайда сохраняется с задержкой 700 мс (как автосохранение):
+  // перед дублированием дожидаемся записи, чтобы копия получила актуальный текст.
+  const flushTitle = async () => {
+    if (!titleTimer.current || !activeSlide) return true;
 
-    const ids = slides.map((slide) => slide.id);
-    [ids[index], ids[next]] = [ids[next], ids[index]];
+    clearTimeout(titleTimer.current);
+    titleTimer.current = null;
 
-    const result = await reorderSlides(block.id, ids);
+    const result = await updateSlide(activeSlide.id, titleDraft);
+    if (!result.ok) {
+      setActionError(result.message);
+      return false;
+    }
+
+    return true;
+  };
+
+  /** «Дублировать» из меню «⋮»: копия встаёт следом за оригиналом и открывается. */
+  const handleDuplicateSlide = async (slide) => {
+    if (!slide) return;
+
+    setActionError(null);
+    if (slide.id === activeSlide?.id && !(await flushTitle())) return;
+
+    const result = await duplicateSlide(slide.id);
     if (!result.ok) setActionError(result.message);
   };
+
+  // Порядок слайдов: строка «Содержания» перетаскивается целиком (нативный drag)
+  const slideIds = useMemo(() => slides.map((slide) => slide.id), [slides]);
+  const handleReorderSlides = useCallback(
+    async (orderedIds) => {
+      const result = await reorderSlides(block.id, orderedIds);
+      if (!result.ok) setActionError(result.message);
+    },
+    [block.id, reorderSlides],
+  );
+  const slideReorder = useListReorder(slideIds, handleReorderSlides);
 
   const handleAddContent = async (type, index) => {
     if (!activeSlide) return;
@@ -359,51 +391,58 @@ export default function TheoryBlock({ block }) {
             <p className="theory__side-empty">Слайдов пока нет</p>
           ) : (
             <ol className="slide-list">
-              {slides.map((slide, index) => (
-                <li
-                  key={slide.id}
-                  className={slide.id === activeSlide?.id ? 'slide-list__item is-active' : 'slide-list__item'}
-                >
-                  <button type="button" className="slide-list__btn" onClick={() => setActiveSlide(slide.id)}>
-                    <span className="slide-list__index">{index + 1}</span>
-                    <span className="slide-list__title">{slide.title || `Слайд ${index + 1}`}</span>
-                    <span className="slide-list__count">{slide.contentCount ?? slide.contents?.length ?? 0}</span>
-                  </button>
+              {slides.map((slide, index) => {
+                const title = slide.title || `Слайд ${index + 1}`;
+                const canDrag = canEdit && slides.length > 1;
+                const classes = ['slide-list__item'];
 
-                  {canEdit && (
-                    <span className="slide-list__actions">
-                      <button
-                        type="button"
-                        className="icon-btn"
-                        aria-label="Переместить выше"
-                        disabled={index === 0}
-                        onClick={() => moveSlide(index, -1)}
-                      >
-                        <Icon name="chevronUp" size={14} />
-                      </button>
-                      <button
-                        type="button"
-                        className="icon-btn"
-                        aria-label="Переместить ниже"
-                        disabled={index === slides.length - 1}
-                        onClick={() => moveSlide(index, 1)}
-                      >
-                        <Icon name="chevronDown" size={14} />
-                      </button>
-                      <button
-                        type="button"
-                        className="icon-btn icon-btn--danger"
-                        aria-label="Удалить слайд"
-                        onClick={() => setPendingDelete(slide)}
-                      >
-                        <Icon name="trash" size={14} />
-                      </button>
-                    </span>
-                  )}
-                </li>
-              ))}
+                if (slide.id === activeSlide?.id) classes.push('is-active');
+                if (canEdit) classes.push('is-draggable');
+                if (slideReorder.dragId === slide.id) classes.push('is-dragging');
+                if (slideReorder.overId === slide.id && slideReorder.dragId !== slide.id) classes.push('is-drop-target');
+
+                return (
+                  <li
+                    key={slide.id}
+                    data-reorder-id={slide.id}
+                    className={classes.join(' ')}
+                    {...(canDrag ? slideReorder.rowProps(slide.id) : {})}
+                    {...(canDrag ? slideReorder.handleProps(slide.id) : {})}
+                  >
+                    <button type="button" className="slide-list__btn" onClick={() => setActiveSlide(slide.id)}>
+                      <span className="slide-list__index">{index + 1}</span>
+                      <span className="slide-list__title">{title}</span>
+                      <span className="slide-list__count">{slide.contentCount ?? slide.contents?.length ?? 0}</span>
+                    </button>
+
+                    {canEdit && (
+                      <span className="slide-list__actions">
+                        <Menu
+                          label={`Действия со слайдом «${title}»`}
+                          items={[
+                            {
+                              key: 'duplicate',
+                              label: 'Дублировать',
+                              icon: 'copy',
+                              onClick: () => handleDuplicateSlide(slide),
+                            },
+                            {
+                              key: 'delete',
+                              label: 'Удалить',
+                              icon: 'trash',
+                              variant: 'danger',
+                              onClick: () => setPendingDelete(slide),
+                            },
+                          ]}
+                        />
+                      </span>
+                    )}
+                  </li>
+                );
+              })}
             </ol>
           )}
+          <LiveStatus text={slideReorder.notice} />
 
           <p className="theory__side-hint">{getBlockContentLabel('theory', slides.length)}</p>
         </aside>

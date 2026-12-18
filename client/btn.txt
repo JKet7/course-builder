@@ -1,0 +1,62 @@
+﻿
+> src\styles\globals.css:157:.btn--primary {
+  src\styles\globals.css:158:  background: var(--color-primary);
+  src\styles\globals.css:159:  color: var(--color-primary-text, #fff);
+  src\styles\globals.css:160:}
+  src\styles\globals.css:161:
+> src\styles\globals.css:162:.btn--primary:hover:not(:disabled) {
+  src\styles\globals.css:163:  background: var(--color-primary-hover);
+  src\styles\globals.css:164:}
+  src\styles\globals.css:165:
+> src\styles\globals.css:166:.btn--ghost {
+  src\styles\globals.css:167:  background: transparent;
+  src\styles\globals.css:168:  border-color: var(--color-border);
+  src\styles\globals.css:169:  color: var(--color-text);
+  src\styles\globals.css:170:}
+  src\styles\globals.css:171:
+> src\styles\globals.css:172:.btn--ghost:hover:not(:disabled) {
+  src\styles\globals.css:173:  background: var(--color-surface-alt);
+  src\styles\globals.css:174:}
+  src\styles\globals.css:175:
+  src\styles\globals.css:176:/* ===== Поля ===== */
+  src\styles\globals.css:177:.field {
+  src\styles\globals.css:178:  display: flex;
+  src\styles\globals.css:179:  flex-direction: column;
+  src\styles\globals.css:180:  gap: 6px;
+  src\styles\globals.css:181:}
+  src\styles\globals.css:182:
+  src\styles\globals.css:183:.field__label {
+  src\styles\globals.css:184:  font-size: 13px;
+> src\styles\globals.css:405:.btn--sm {
+  src\styles\globals.css:406:  padding: 5px 10px;
+  src\styles\globals.css:407:  font-size: 13px;
+  src\styles\globals.css:408:}
+  src\styles\globals.css:409:
+  src\styles\globals.css:410:.btn--secondary {
+  src\styles\globals.css:411:  background: var(--color-surface-alt);
+  src\styles\globals.css:412:  color: var(--color-text);
+  src\styles\globals.css:413:}
+  src\styles\globals.css:414:
+  src\styles\globals.css:415:.btn--secondary:hover:not(:disabled) {
+  src\styles\globals.css:416:  background: var(--color-border);
+  src\styles\globals.css:417:}
+> src\styles\globals.css:2312:.content-important--edit .btn--ghost {
+  src\styles\globals.css:2313:  color: inherit;
+  src\styles\globals.css:2314:  border-color: color-mix(in srgb, currentColor 35%, transparent);
+  src\styles\globals.css:2315:}
+  src\styles\globals.css:2316:
+> src\styles\globals.css:2317:.content-important--edit .btn--ghost:hover:not(:disabled) {
+  src\styles\globals.css:2318:  background: color-mix(in srgb, currentColor 12%, transparent);
+  src\styles\globals.css:2319:}
+  src\styles\globals.css:2320:
+  src\styles\globals.css:2321:/* Настройки оформления «Важного»: палитра, свой цвет, рамка, толщина, радиус */
+  src\styles\globals.css:2322:.important-style {
+  src\styles\globals.css:2323:  display: flex;
+  src\styles\globals.css:2324:  flex-wrap: wrap;
+  src\styles\globals.css:2325:  align-items: flex-end;
+  src\styles\globals.css:2326:  gap: 8px;
+  src\styles\globals.css:2327:}
+  src\styles\globals.css:2328:
+  src\styles\globals.css:2329:.important-palette {
+
+

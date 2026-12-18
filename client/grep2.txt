@@ -1,0 +1,13 @@
+﻿TestReader.jsx:443: Если сервер перезапускается, подождите пару секунд и нажмите «Повторить».
+TestReader.jsx:448: Повторить
+globals.css:2531: .content-video__caption {
+globals.css:3490: .content-video {
+globals.css:3510: .content-card--video[data-align='left'] .content-video {
+globals.css:3515: .content-card--video[data-align='center'] .content-video {
+globals.css:3520: .content-card--video[data-align='right'] .content-video {
+globals.css:7618: .content-card--view {
+globals.css:7626: .content-card--view .content-card__body {
+globals.css:7632: .content-card--view.content-card--found {
+print.css:337: @media print {
+print.css:612: @media print {
+PrintCoursePage.jsx:466: Повторить

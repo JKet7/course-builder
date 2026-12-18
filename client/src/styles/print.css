@@ -202,6 +202,40 @@
   color: #64748b;
 }
 
+/*
+ * Аудио в печати (п. 7.4 ТЗ «Аудио»): вместо плеера — строка с иконкой
+ * наушников, подписью, длительностью и ссылкой. Строка не рвётся между
+ * страницами, а длинный адрес переносится, как у видео.
+ */
+.print-audio {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: baseline;
+  margin: 0;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+  break-inside: avoid;
+}
+
+.print-audio .icon {
+  flex: none;
+  align-self: center;
+}
+
+.print-audio__title {
+  font-weight: 600;
+}
+
+.print-audio__duration {
+  color: #64748b;
+  font-variant-numeric: tabular-nums;
+}
+
+.print-audio__empty {
+  color: #64748b;
+}
+
 .print-label {
   display: block;
   font-size: 11px;

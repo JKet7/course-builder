@@ -6,6 +6,7 @@ import 'dotenv/config';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import bcrypt from 'bcrypt';
 import app from '../src/app.js';
 import prisma from '../src/config/prisma.js';
 
@@ -359,6 +360,78 @@ check(
   auditRows.filter((row) => row.entity === 'Content'),
 );
 check('audit: userId проставлен', auditRows.every((row) => Boolean(row.userId)));
+
+// ===== дублирование слайда (POST /slides/:id/duplicate) =====
+// Слайд-источник с двумя фрагментами: копия должна получить своё название,
+// весь контент (типы, ширину, актуальный dataVersion) и встать сразу следом.
+const dupSource = await req('/api/slides', { method: 'POST', token, body: { blockId: theory.id, title: 'Копия-источник' } });
+const dupSourceSlide = dupSource.body?.slide;
+await req('/api/contents', { method: 'POST', token, body: { slideId: dupSourceSlide.id, type: 'text', data: emptyDoc, width: 50 } });
+await req('/api/contents', { method: 'POST', token, body: { slideId: dupSourceSlide.id, type: 'important', data: emptyDoc } });
+const dupSourceContents = (await req(`/api/contents?slideId=${dupSourceSlide.id}`, { token })).body?.contents ?? [];
+
+const dupRes = await req(`/api/slides/${dupSourceSlide.id}/duplicate`, { method: 'POST', token });
+const dupSlide = dupRes.body?.slide;
+check(
+  'POST /slides/:id/duplicate -> 201, копия с названием и контентом',
+  dupRes.status === 201 &&
+    Boolean(dupSlide?.id) &&
+    dupSlide.id !== dupSourceSlide.id &&
+    dupSlide.title === 'Копия-источник' &&
+    dupSlide.contents?.length === 2,
+  dupRes,
+);
+check(
+  'POST /slides/:id/duplicate -> контент скопирован (типы, ширина, dataVersion 1, новые id)',
+  dupSlide?.contents?.map((item) => item.type).join(',') === 'text,important' &&
+    dupSlide?.contents?.[0]?.width === 50 &&
+    dupSlide?.contents?.every((item) => item.dataVersion === 1) &&
+    dupSlide.contents.every((item) => !dupSourceContents.some((source) => source.id === item.id)),
+  dupSlide?.contents,
+);
+const slidesAfterDup = await req(`/api/slides?blockId=${theory.id}`, { token });
+const orderAfterDup = slidesAfterDup.body?.slides?.map((slide) => slide.id) ?? [];
+check(
+  'POST /slides/:id/duplicate -> копия сразу после оригинала',
+  orderAfterDup.indexOf(dupSlide?.id) === orderAfterDup.indexOf(dupSourceSlide.id) + 1,
+  orderAfterDup,
+);
+check(
+  'POST /slides/:id/duplicate неизвестного слайда -> 404',
+  (await req('/api/slides/unknown-slide/duplicate', { method: 'POST', token })).status === 404,
+);
+
+// Слайд чужого типа блока (строка в блоке «Тест») продублировать нельзя
+const foreignSlide = await prisma.theorySlide.create({
+  data: { blockId: testBlock.id, title: 'Нельзя', order: 0 },
+  select: { id: true },
+});
+const foreignDup = await req(`/api/slides/${foreignSlide.id}/duplicate`, { method: 'POST', token });
+check('POST /slides/:id/duplicate в блоке «Тест» -> 400', foreignDup.status === 400, foreignDup);
+await prisma.theorySlide.delete({ where: { id: foreignSlide.id } });
+
+// Читателю дублирование недоступно
+const readerLogin = 'smoke_reader_slides';
+const readerHash = await bcrypt.hash('reader123', 10);
+await prisma.user.upsert({
+  where: { login: readerLogin },
+  update: { passwordHash: readerHash, role: 'reader' },
+  create: { login: readerLogin, passwordHash: readerHash, role: 'reader' },
+});
+const readerLoginRes = await req('/api/auth/login', { method: 'POST', body: { login: readerLogin, password: 'reader123' } });
+const readerDup = await req(`/api/slides/${dupSourceSlide.id}/duplicate`, {
+  method: 'POST',
+  token: readerLoginRes.body?.token,
+});
+check('POST /slides/:id/duplicate читателем -> 403', readerDup.status === 403, readerDup);
+await prisma.user.deleteMany({ where: { login: readerLogin } });
+
+// Копия попала в аудит как create
+await new Promise((resolve) => setTimeout(resolve, 300));
+const dupAudit = await prisma.auditLog.findFirst({
+  where: { entity: 'Slide', action: 'create', entityId: dupSlide?.id },
+});
+check('audit: дублирование слайда — create с id копии', Boolean(dupAudit), dupAudit);
 
 // ===== каскад курса =====
 const cascade = await req(`/api/courses/${course.id}`, { method: 'DELETE', token });

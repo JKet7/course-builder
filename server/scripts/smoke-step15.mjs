@@ -113,6 +113,26 @@ await prisma.theoryContent.create({
   },
 });
 
+// Аудио (ТЗ «Аудио», п. 9.1): в печать уходят url, title и duration.
+// fileId, mimeType и size в печатной модели не нужны — их отсекает toPrintBlock.
+await prisma.theoryContent.create({
+  data: {
+    slideId: slideTwo.id,
+    type: 'audio',
+    data: {
+      fileId: 'step15-audio-file',
+      url: '/uploads/step15-audio.mp3',
+      title: 'Озвучка чек-листа',
+      duration: 65,
+      mimeType: 'audio/mpeg',
+      size: 2048,
+      align: 'right',
+    },
+    width: 66,
+    order: 1,
+  },
+});
+
 await prisma.theoryContent.createMany({
   data: [
     {
@@ -294,6 +314,32 @@ check(
     theoryDoc.slides[1].contents[0].data?.title === 'Чек-лист печати',
   theoryDoc?.slides?.[1]?.contents?.[0],
 );
+
+// Аудио (ТЗ «Аудио», п. 9.1 и 10.4): строка печати — подпись, длительность,
+// ссылка; порядок фрагментов сохраняется, лишних полей в модели нет.
+const audioDoc = (theoryDoc?.slides?.[1]?.contents ?? []).find((content) => content.type === 'audio');
+check(
+  'теория: аудио идёт после чек-листа (порядок слайда)',
+  theoryDoc?.slides?.[1]?.contents?.map((content) => content.type).join(',') === 'checklist,audio',
+  theoryDoc?.slides?.[1]?.contents?.map((content) => content.type),
+);
+check(
+  'теория: аудио в печатной модели — url, title, duration и ширина',
+  audioDoc?.data?.url === '/uploads/step15-audio.mp3' &&
+    audioDoc?.data?.title === 'Озвучка чек-листа' &&
+    audioDoc?.data?.duration === 65 &&
+    audioDoc?.width === 66,
+  audioDoc,
+);
+check(
+  'теория: в печатной модели аудио нет fileId, mimeType и size',
+  audioDoc !== undefined &&
+    audioDoc.data?.fileId === undefined &&
+    audioDoc.data?.mimeType === undefined &&
+    audioDoc.data?.size === undefined &&
+    audioDoc.data?.align === undefined,
+  Object.keys(audioDoc?.data ?? {}),
+);
 check(
   'теория: нет содержимого других типов',
   theoryDoc?.questions === undefined && theoryDoc?.memoCells === undefined && theoryDoc?.terms === undefined,
@@ -354,15 +400,25 @@ check(
 );
 
 const glossaryDoc = blocks[3];
+// Печатная модель глоссария — разделы (glossarySections): термины печатаются
+// в разделе, а по алфавиту их сортирует страница печати (sortTerms).
+const glossaryTerms = (glossaryDoc?.glossarySections ?? []).flatMap((section) => section.terms ?? []);
+const glossaryTerm = (name) => glossaryTerms.find((term) => term.term === name);
+
 check(
-  'глоссарий: термины по алфавиту',
-  glossaryDoc?.terms?.map((term) => term.term).join(',') === 'Абрикос,Яблоко',
-  glossaryDoc?.terms?.map((term) => term.term),
+  'глоссарий: раздел с терминами на месте',
+  glossaryDoc?.glossarySections?.[0]?.title === 'Раздел 1' &&
+    glossaryTerms.map((term) => term.term).sort().join(',') === 'Абрикос,Яблоко',
+  glossaryDoc?.glossarySections?.map((section) => ({
+    title: section.title,
+    terms: section.terms?.map((term) => term.term),
+  })),
 );
 check(
   'глоссарий: определение — набор фрагментов',
-  isCardBody(glossaryDoc?.terms?.[0]?.definition) &&
-    JSON.stringify(glossaryDoc?.terms?.[0]?.definition ?? '').includes('фрукт'),
+  isCardBody(glossaryTerm('Абрикос')?.definition) &&
+    JSON.stringify(glossaryTerm('Абрикос')?.definition ?? '').includes('фрукт'),
+  glossaryTerm('Абрикос')?.definition,
 );
 
 // ===== изоляция, пустой курс, свежесть, аудит =====

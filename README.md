@@ -123,19 +123,22 @@ cd server && node scripts/check-help.mjs     # справка о блоке: с�
 cd server && node scripts/check-code.mjs     # тип «Код»: нормализация и защита от HTML (без БД)
 cd server && node scripts/check-table.mjs    # таблица: ячейки-документы, объединения, миграция (без БД)
 cd server && node scripts/check-image.mjs    # картинка: маркеры, обрезка, пропорции, справка (без БД)
+cd server && node scripts/check-audio.mjs    # аудио: нормализация, ссылки, MIME, длительность, справка (без БД)
+cd server && node scripts/smoke-glossary.mjs # глоссарий: разделы, термины, дублирование, импорт блока
 cd client && npm run smoke         # vite dev + proxy: логин; без API прокси отдаёт 503
 cd client && npm run check:render  # рендер страниц без браузера (SSR-проверка)
 cd client && npm run check:editor  # Tiptap + рендер TheoryBlock в jsdom
 cd client && npm run check:theme   # применение темы к CSS-переменным + страница тем
 cd client && npm run check:responsive  # адаптивность: брейкпоинты, сетки, закрепление шапки и содержания
 cd client && npm run check:search      # поиск по документу: поля типов, сниппеты, панель
+cd client && npm run check:audio       # аудио: волна, форматы, длительность, зеркало helpers (без браузера)
 cd client && npm run build
 ```
 
 ## Структура
 
 - `server/src` — Express: `app.js` (сборка приложения), `index.js` (запуск), `controllers/`, `routes/`, `middleware/`, `utils/`.
-- `client/src` — React: `api/axios.js`, `api/files.js` (загрузка картинок и видео), `store/` (auth, ui, editor, note, link, help, course, block, content, test, memo, glossary, theme, print), `pages/`, `utils/` (helpers, csv, table, image, testDraft, themes, search, listNumbering, notes, links, plainText, code, dialog, router), `components/ui/` (Button, Input, Icon, Menu, Modal, ConfirmModal), `components/course/` (CourseCard, CourseGrid, CourseModal, AddCourseCard), `components/block/` (BlockCard, BlockList, BlockPreview, BlockSettingsModal, BlockPlaceholder, HelpModal), `components/editor/` (TheoryBlock, DocumentSearch, TestBlock, MemoBlock, GlossaryBlock, SlideGrid, Navigation, TiptapEditor, `extensions/` — многоуровневые списки, примечания и ссылки, `toolbar/` — в том числе `LinksGroup.jsx` и `LinkDialog.jsx`), `components/layout/` (Header, ModeToggle, BackLink), `components/test/`, `components/memo/`, `components/glossary/`, `components/theme/` (ThemeCard, ThemeEditor, ColorField, ThemePreview), `components/content/` (ContentRenderer, ContentEditor, DialogView, CodeSurface, RichText, NoteTip, useAutoSave, useInternalLink, `editors/` — Image, Video, Table, CellEditor, Checklist, Code, Dialog, RichInput), `styles/`.
+- `client/src` — React: `api/axios.js`, `api/files.js` (загрузка картинок, видео и аудио), `store/` (auth, ui, editor, note, link, help, course, block, content, test, memo, glossary, theme, print), `pages/`, `utils/` (helpers, csv, table, image, audio, audioPlayer, testDraft, themes, search, listNumbering, notes, links, plainText, code, dialog, router), `components/ui/` (Button, Input, Icon, Menu, Modal, ConfirmModal), `components/course/` (CourseCard, CourseGrid, CourseModal, AddCourseCard), `components/block/` (BlockCard, BlockList, BlockPreview, BlockSettingsModal, BlockPlaceholder, HelpModal), `components/editor/` (TheoryBlock, DocumentSearch, TestBlock, MemoBlock, GlossaryBlock, SlideGrid, Navigation, TiptapEditor, `extensions/` — многоуровневые списки, примечания и ссылки, `toolbar/` — в том числе `LinksGroup.jsx` и `LinkDialog.jsx`), `components/layout/` (Header, ModeToggle, BackLink), `components/test/`, `components/memo/`, `components/glossary/`, `components/theme/` (ThemeCard, ThemeEditor, ColorField, ThemePreview), `components/content/` (ContentRenderer, ContentEditor, AudioBubble, DialogView, CodeSurface, RichText, NoteTip, useAutoSave, useInternalLink, `editors/` — Image, Video, Audio, Table, CellEditor, Checklist, Code, Dialog, RichInput), `styles/`.
 
 ## Модалки
 
@@ -239,6 +242,18 @@ cd client && npm run build
 Тулбар (`components/editor/toolbar/`): отмена/повтор, «Добавить контент» (только теория), стиль текста, шрифт
 и размер, цвет текста и выделение, выравнивание, группа «Списки» (маркированный, нумерованный, уровни,
 настройка многоуровневого списка), «Ссылка» (Правка 6) и «Примечание» (Правка 5). Поиск по документу — Шаг 17.
+
+Кнопка «Цвет текста» (`FormatGroup.jsx`, стили `.toolbar-color-text*` в `styles/globals.css`) — буква `A`
+(line-art, `Icon name="textColor"`), под ней полоска текущего цвета текста (3 px, скругление 2 px), справа `▾`.
+Цвет полоски берётся из метки `textStyle` и обновляется сразу после выбора в палитре; пока цвет не выбран,
+полоска рисуется цветом темы (`--color-text`), а обводка `box-shadow: 0 0 0 1px var(--color-border)` держит её
+видимой на белом и в тёмной теме. `aria-label="Цвет текста"`, подсказка показывает выбранный цвет
+(«Цвет текста: #E03131») или «Цвет текста: по умолчанию». В палитре два набора — «Цвета темы» (палитра
+активной темы) и «Цвета системы» (те же именованные цвета, что у рамок выделения картинок), плюс «Цвет по
+умолчанию» (снимает метку). Кнопка выделения осталась отдельной: иконка маркера и свой класс
+`toolbar-color-highlight`, её не спутать с цветом текста. Клавиатура (`ToolbarDropdown.jsx`): `Enter`/`Space`
+открывают палитру, `Esc` закрывает, стрелки `←`/`→`/`↑`/`↓` и `Home`/`End` переводят фокус по пунктам панели.
+Проверяют `check:editor`, `check:render` и `check:responsive`.
 
 Правка 3: панель инструментов одна на блок и есть во всех типах блоков — в теории она форматирует текст
 слайда, в тесте — пояснение к вопросу, в памятке — текст карточки, в глоссарии — определение термина.
@@ -539,8 +554,9 @@ data = {
   стороны сразу — «Передняя сторона» и «Задняя сторона» с текстом и картинкой
   (`POST /api/files`), без пояснения. Карточку тянут целиком, как фрагменты в теории
   и карточки памятки: ручки-грипа нет, порядок уходит в `PUT /api/questions/reorder`.
-  Поля ввода, кнопки и Tiptap перетаскивание не начинают — из них можно выделять текст,
-  а пары внутри вопроса продолжают двигаться своим грипом.
+  Поля ввода, кнопки и Tiptap перетаскивание не начинают — из них можно выделять текст.
+  Строки вариантов и пары сопоставления тоже тянутся целиком, без ручки: внутри них
+  drag не начинают поля ввода, селект перехода и кнопки удаления.
 - **Правая панель настроек** (`QuestionSettingsPanel`) открывается только кнопкой-шестерёнкой
   в шапке карточки, а не кликом по самой карточке: тип вопроса, группа, раздел, «Логика
   перехода» по каждому варианту ответа («Перейти к следующему вопросу», «Перейти к разделу…»,
@@ -1097,4 +1113,168 @@ JSON блока, архив курса «экспорт → импорт» и с
 README приведён в соответствие: описание блоков Шага 11, раздел «Закрепление шапки и
 содержания» (`.glossary-panel` вместо `.glossary-letters`), Шаг 16 (трёхколоночная
 раскладка и указатель букв только при ручном порядке), числа проверок.
+
+## Аудио
+
+Спецификация — «АУДИО.txt». Новый тип фрагмента `audio` выглядит и ведёт себя как
+голосовое сообщение в мессенджере: пузырь с кнопкой play/pause, волной из столбиков,
+временем (`mm:ss` / `h:mm:ss`) и кнопкой «Скачать». Раздел добавлен в «Проверки» и
+«Структуру» выше; отдельного оглавления в README нет.
+
+Тип доступен в блоках **«Теория», «Памятка» и «Глоссарий»** (`CONTENT_BLOCK_TYPES` в
+`server/src/utils/content.js`): фрагмент работает в слайде теории, в теле карточки
+памятки и в определении термина глоссария. В «Тесте» фрагментов контента нет —
+`POST /api/questions` с `type: 'audio'` отвечает 400.
+
+```js
+data = {
+  fileId: 'clx…',                 // запись File, у внешней ссылки null
+  url: '/uploads/clx-voice.mp3',  // или прямой https://…/voice.mp3
+  title: 'Вводный инструктаж',    // подпись, до 200 символов
+  duration: 65,                   // секунды, шаг 0.1, из метаданных записи
+  mimeType: 'audio/mpeg',         // белый список MIME; audio/mp3 → audio/mpeg
+  size: 1024,                     // байты загруженного файла, у ссылки 0
+  align: 'center',                // left | center | right — внутри колонки
+}
+```
+
+### Форматы, лимиты и загрузка
+
+- 8 расширений: `.mp3 .wav .m4a .aac .ogg .opus .flac .webm`; 12 канонических MIME и
+  синоним `audio/mp3` (так `.mp3` называет Safari) — он принимается и пишется в БД как
+  `audio/mpeg`. Зеркало белого списка живёт в `client/src/utils/audio.js`
+  (`AUDIO_EXTENSIONS`, `AUDIO_MIME_TYPES`, `audioMimeType`, `validateAudioFile`), серверное —
+  в `server/src/utils/uploads.js` (`AUDIO_MIME_EXT`, `AUDIO_MIME_EXTENSIONS`, `AUDIO_EXTENSIONS`).
+- Лимит файла — **200 МБ** (`MAX_AUDIO_SIZE`, хватает 40-минутной записи WAV/FLAC).
+  Превышение даёт 400 с актуальным лимитом в тексте, файл не остаётся на диске и запись
+  `File` не создаётся. При загрузке файла больше 50 МБ (`AUDIO_LARGE_SIZE`) под прогрессом
+  появляется подсказка «Загрузка может занять время — файл больше 50 МБ».
+- Загрузка — тот же `POST /api/files` (только `admin | editor`, читателю 403). Проверяются
+  MIME, расширение и **первые байты файла** (`checkAudioSignature`): exe или картинка,
+  переименованная в `.mp3`, получает 400 «Файл не похож на аудио в заявленном формате».
+  В ответе `{ file: { id, url, mimeType, size } }`, файл лежит в `server/uploads`, статика
+  `/uploads` отдаёт его с `Accept-Ranges: bytes` — перемотка внутри записи работает.
+- Клиент (`uploadAudio` в `client/src/api/files.js`) считает прогресс через
+  `onUploadProgress` и поднимает таймаут по размеру (60 с + 100 КБ/с), иначе длинная
+  запись обрывалась бы общим 20-секундным таймаутом axios.
+
+### Отличия от видео
+
+- встраиваемых плееров нет: только свой файл `/uploads/…` или прямая `http(s)`-ссылка с
+  аудио-расширением (`isDirectAudioUrl`) — `youtube`, `vimeo` и прочие страницы
+  отклоняются сообщением «Нужна прямая ссылка на аудиофайл»;
+- длительность хранится в данных: `AudioBubble` сообщает `loadedmetadata` → `data.duration`
+  (до метаданных плеер показывает `--:--`, в данных `0`);
+- сервер **строго** требует `url` (`normalizeAudio` → 400 «Ссылка на аудио: нужен адрес
+  /uploads/… или http(s)://…»; `align` — только `left | center | right`, `duration` —
+  0…86400 с шагом 0.1 (потолок — сутки), `title` режется до 200, лишние поля вроде `notes`,
+  `links`, `caption`, `width`, `important` отбрасываются). Поэтому черновик без ссылки не
+  уходит на сервер: `AudioEditor` держит его в форме, а тело карточки «Памятка»/«Глоссарий»
+  при сохранении отфильтровывает аудиофрагмент с пустым `url` — иначе 400 получило бы всё
+  тело;
+- у аудио нет кнопки «Убрать»: пустой `url` сервер не принимает, запись убирают удалением
+  фрагмента целиком; замена файла старый файл не удаляет (как у картинки и видео).
+
+### Плеер, редактор и вид
+
+- `components/content/AudioBubble.jsx` — пузырь с play/pause, статичной SVG-волной
+  (48 столбиков), прогрессом и перемоткой кликом и перетаскиванием, селектом скорости
+  (0.25x / 0.5x / 1x / 1.5x / 2x), `preload="metadata"`,
+  текущим и оставшимся временем при проигрывании, кнопкой «Скачать» (у внешней ссылки —
+  `target="_blank"` и `rel="noopener noreferrer"`). Волна детерминированная: `audioWaveSeed`
+  берёт `fileId`, иначе `url` → FNV-1a + mulberry32 + случайное блуждание с отражением от
+  краёв, поэтому одна и та же запись рисуется одинаково на всех машинах.
+- Скорость воспроизведения (`playbackRate`): набор `AUDIO_SPEEDS` и подписи
+  `formatAudioSpeed` (`0.25x`, `0.5x`, `1x`, `1.5x`, `2x`) лежат в `utils/audio.js`,
+  по умолчанию `1x` (`AUDIO_DEFAULT_SPEED`), чужое значение `normalizeAudioSpeed` сводит к
+  `1x`. Селект-чип стоит в строке плеера после времени, нестандартная скорость подсвечена
+  классом `is-changed`. Выбор живёт только в плеере: в `data` не пишется и сохранений не
+  шлёт; новый файл или ссылка начинают с `1x`, а «Повторить» возвращает выбранную скорость
+  на пересозданный (`key={attempt}`) медиаэлемент.
+- Доступность: `aria-label` на кнопках, Space — play/pause, стрелки — ±5 с, ползунок волны с
+  `role="slider"`. Один активный плеер на страницу (`utils/audioPlayer.js`): старт нового
+  ставит предыдущий на паузу. Ошибка воспроизведения — спокойная плашка «Не удалось
+  воспроизвести аудио» с кнопкой «Повторить» (в стиле `TestReader`). Пустые данные — «Аудио
+  не добавлено» без плеера.
+- `components/content/editors/AudioEditor.jsx` — dropzone «Перетащите аудиофайл» или кнопка
+  «Выбрать файл», поле «Ссылка на аудиофайл», подпись (до 200), «Выравнивание в колонке»,
+  строка «Длительность записи: mm:ss», прогресс загрузки; после загрузки — предпросмотр
+  `AudioBubble` и кнопка «Заменить аудио». Ошибки показываются под полем: «Формат не
+  поддерживается», «Файл больше 200 МБ», «Нужна прямая ссылка на аудиофайл»; по заведомо
+  битой ссылке плеер не рисуется. Автосохранение — общий `useAutoSave` (700 мс), неполный
+  черновик на сервер не уходит.
+- В просмотре `ContentRenderer` рисует `AudioBubble` (карточка без рамки и шапки,
+  `content-card--view`), работает в теории, памятке и глоссарии. Ширина колонки — из шапки
+  карточки (33/50/66/100), карточка не растягивается на ряд
+  (`.content-card--audio { flex-grow: 0 }`), а `data.align` работает внутри колонки, как у
+  картинки и видео. Пункт «Аудио» с иконкой наушников есть в меню «Добавить контент».
+
+### Поиск, печать, стили
+
+- Поиск (`utils/search.js`): у аудио ищутся подпись и имя файла (`audioFileName`), сам адрес
+  не ищем — «/uploads/» дал бы совпадение на каждый файл.
+- Печать: сервер (`coursePrint.js`) отдаёт только `url`, `title`, `duration`, порядок
+  фрагментов сохраняется. Страница печати рисует строку `.print-audio` с иконкой наушников,
+  подписью (`audioTitle`: пустой `title` → «Аудио, mm:ss» или «Аудио»), чипом длительности
+  и ссылкой — без `<audio>` и без плеера.
+- Стили (`globals.css`): цвета пузыря и волны берутся из переменных темы
+  (`--audio-wave`, `--audio-wave-played` через `color-mix`), `themes.css` не менялся. На
+  телефоне (≤ 640 px) пузырь занимает ширину колонки, кнопки и время компактнее, волна
+  сжимается (`flex: 1 1 auto` + `min-width: 0`), селект скорости (`audio-bubble__speed`,
+  `font-size: 11px`) тоже мельче.
+
+### Архив, импорт и отдельный счётчик
+
+- Экспорт курса (`courseExport.js`) складывает аудиофайлы в `files/` архива и пишет в
+  манифест `fileId`/`path`, внешняя ссылка едет как есть без файла. Импорт
+  (`courseArchive.js`, `courseImportController.js`) принимает файл по MIME + расширению и
+  своему потолку размера, переводит `fileId`/`url` на новые файлы (теория, памятка,
+  глоссарий), внешние ссылки не трогает; ссылка на `/uploads/…` вне архива — 400 «файл …
+  отсутствует в архиве».
+- Лимиты архива зависят от аудио: если в курсе есть аудио — ZIP до **250 МБ** и
+  распакованное до **600 МБ**, без аудио — прежние 50/150 МБ; текст ошибки называет
+  актуальный лимит.
+- Аудио считается **отдельным счётчиком**: `ARCHIVE_LIMITS.audio = 200` (не расходует квоту
+  «500 файлов»), в манифест и в ответ импорта пишется `stats.audio` (число аудиофрагментов),
+  `stats.files` — картинки и прочие файлы.
+- Импорт файла блока и дублирование блока (`blockTransferController.js`, `duplicateBlock`)
+  идут через тот же валидатор: аудиофрагмент переносится как есть (файлы не копируются,
+  записи `File` не создаются), а ссылка на несуществующий `/uploads/…` даёт 400.
+
+### Проверки аудио
+
+- `server/scripts/check-audio.mjs` — 70 проверок: `audio` в `CONTENT_TYPES`, черновик,
+  `/uploads/` и `http(s)`, обрезка пробелов, `duration` (округление, строка, отрицательное,
+  потолок), `title` ≤ 200, отбрасывание лишних полей, 12 MIME + синоним, `fileId`/`size`/
+  `align`, неверные ссылки и `align`, тела памятки и глоссария, справка (сносок 0, дата по
+  фрагменту), «тест не принимает `audio` как тип вопроса»;
+- `server/scripts/smoke-files.mjs` — 37 проверок: mp3/wav/ogg/flac/m4a/webm → 201 + `url`,
+  `audio/mp3` → канонический `audio/mpeg`, чужой MIME и чужое расширение → 400, поддельная
+  сигнатура → 400, статика `/uploads`, `DELETE /api/files/:id`, потоковая загрузка больше
+  200 МБ → 400 с чистым `uploads/`, читатель → 403 (картинка и аудио);
+- `server/scripts/smoke-step13.mjs` (57) — импорт ZIP с аудио: новые `fileId`/`url`, байты
+  совпадают, поля сохранены, `stats.audio`, аудио вне архива → 400, внешняя ссылка → 201;
+- `server/scripts/smoke-step14.mjs` (62) — экспорт: mp3 в `files/`, `mimeType: audio/mpeg` в
+  манифесте, `stats.audio`, round-trip без потерь;
+- `server/scripts/smoke-step15.mjs` (37) — печать: в модели только `url`/`title`/`duration`,
+  порядок фрагментов, `Cache-Control: no-store`;
+- `server/scripts/smoke-glossary.mjs` (78) — аудио в теле термина: дублирование и
+  экспорт/импорт блока с аудио, ссылка вне архива → 400;
+- `client/scripts/audio-check.mjs` — 35 проверок: формат `mm:ss`/`h:mm:ss`, остаток, прогресс
+  и seek, детерминированность волны и golden-снимок, 8 расширений и 12 MIME,
+  `isDirectAudioUrl`, `audioFileName`, `audioTitle`, `validateAudioFile`, набор скоростей
+  0.25x–2x (`AUDIO_SPEEDS`, `formatAudioSpeed`, `normalizeAudioSpeed` → 1x для чужих
+  значений), один активный плеер, умолчания `normalizeContentData('audio')` совпадают с
+  сервером;
+- `check:render` (541) — `AudioEditor`, `AudioBubble` в теории и глоссарии, селект скорости
+  в просмотре (по умолчанию 1x, пять вариантов), печать строкой,
+  пустое состояние, «Скачать», CSS; `check:search` (58) — подпись и имя файла;
+  `check:responsive` (61) — `flex-grow: 0`, волна и пузырь на 375 px, селект скорости на
+  телефоне, печать;
+  `check:editor` (123) — черновик без ссылки не сохраняется, годная ссылка уходит с подписью,
+  длительностью и выравниванием; drag&drop подсвечивает зону и отсекает неверный формат до
+  сети; скорость 1.5x ставит `playbackRate` (и `defaultPlaybackRate`), не уходит в `data` и
+  не шлёт сохранений; ошибка воспроизведения даёт плашку «Не удалось воспроизвести аудио» с
+  «Повторить», повтор убирает плашку, пересоздаёт плеер и возвращает на него выбранную
+  скорость.
 

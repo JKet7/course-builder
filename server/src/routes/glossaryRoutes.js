@@ -2,6 +2,7 @@ import { Router } from 'express';
 import {
   createTerm,
   deleteTerm,
+  duplicateTerm,
   importTerms,
   listTerms,
   reorderTerms,
@@ -48,6 +49,7 @@ router.get('/', listTerms);
 router.put('/reorder', editorOnly, validate(reorderRules), auditTerm, reorderTerms);
 router.post('/bulk', editorOnly, validate(importRules), auditTerm, importTerms);
 router.post('/', editorOnly, validate(createRules), auditTerm, createTerm);
+router.post('/:id/duplicate', editorOnly, auditTerm, duplicateTerm);
 router.put('/:id', editorOnly, validate(updateRules), auditTerm, updateTerm);
 router.delete('/:id', editorOnly, auditTerm, deleteTerm);
 
