@@ -5177,9 +5177,49 @@ input.slide-head__title {
 }
 
 
+/*
+ * Заголовок термина в просмотре: та же разметка, что у заголовка карточки
+ * памятки (MemoTitle), но крупнее — это главный текст правой колонки.
+ */
 .term-card__title {
   margin: 0;
-  font-size: 16px;
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.term-card__title p,
+.term-card__title h1,
+.term-card__title h2,
+.term-card__title h3,
+.term-card__title ul,
+.term-card__title ol,
+.term-card__title blockquote,
+.term-card__title pre {
+  margin: 0;
+}
+
+.term-card__title p + p,
+.term-card__title h1 + *,
+.term-card__title h2 + *,
+.term-card__title h3 + *,
+.term-card__title ul + *,
+.term-card__title ol + *,
+.term-card__title blockquote + *,
+.term-card__title pre + * {
+  margin-top: 4px;
+}
+
+.term-card__title h1,
+.term-card__title h2,
+.term-card__title h3 {
+  font-size: 1em;
+  line-height: 1.35;
+}
+
+.term-card__title ul,
+.term-card__title ol {
+  padding-left: 20px;
 }
 
 /* Глоссарий */
@@ -5222,25 +5262,97 @@ input.slide-head__title {
 
 .term-card__head {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 8px;
+  flex-wrap: wrap;
 }
 
 .term-card__input {
-  flex: 1;
+  flex: 1 1 180px;
+  min-width: 0;
+}
+
+/* Поле заголовка выглядит как текст: рамка появляется только при фокусе. */
+.term-card__title-editor.tiptap {
+  min-height: 0;
+  padding: 3px 6px;
+  font-size: 18px;
   font-weight: 600;
+  line-height: 1.35;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.term-card__title-editor.tiptap:focus {
+  background: var(--color-surface);
+  border-color: var(--color-primary);
+}
+
+.term-card__title-editor.tiptap p {
+  margin: 0;
+}
+
+.term-card__title-editor.tiptap p + p {
+  margin-top: 2px;
+}
+
+.term-card__title-editor.tiptap h1,
+.term-card__title-editor.tiptap h2,
+.term-card__title-editor.tiptap h3 {
+  margin: 0;
+  font-size: 1em;
+  line-height: 1.35;
+}
+
+.term-card__title-editor.tiptap ul,
+.term-card__title-editor.tiptap ol {
+  margin: 0;
+  padding-left: 20px;
 }
 
 .term-card__body .tiptap {
   min-height: 70px;
 }
 
+/* Тонкий разделитель между заголовком термина и описанием — как в памятке */
+.term-card__divider {
+  width: 100%;
+  height: 0;
+  margin: 4px 0;
+  border: 0;
+  border-top: 1px solid var(--color-border);
+}
+
+/* Внутри термина рамку рисует сама карточка, поэтому обёртки фрагментов
+   не добавляют вторую («квадрат в квадрате»). */
+.term-card .content-card {
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+}
+
+.term-card .content-card:hover {
+  border-color: transparent;
+}
+
+.term-card .content-card__head {
+  padding: 0 0 4px;
+  border-bottom: 0;
+}
+
+.term-card .content-card__body {
+  padding: 0;
+}
+
 /*
  * Содержимое карточки термина — та же сетка фрагментов, что у слайда теории
  * (ContentGrid), но без второй рамки: фон и отступы уже даёт карточка.
- * Сетку памятки сбрасывает `.memo-card .slide-grid` выше.
+ * Селектор без `__body`: в просмотре ContentGrid лежит прямо в `.term-card`,
+ * и при привязке к `.term-card__body` внутренняя рамка оставалась — термин
+ * выглядел как «квадрат в квадрате» (та же правка, что у памятки).
  */
-.term-card__body .slide-grid {
+.term-card .slide-grid {
   gap: 10px;
   padding: 0;
   background: transparent;
@@ -5320,9 +5432,57 @@ input.slide-head__title {
   border-radius: 999px;
 }
 
+/* Кликабельный связанный термин: кнопка без рамки, с ховером и фокусом */
+.related-term--link {
+  border: 1px solid transparent;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.related-term--link:hover {
+  background: var(--color-surface);
+  border-color: var(--color-primary);
+}
+
+.related-term--link:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+
 /* Навигация «Пред. / След.» под карточкой термина */
 .glossary-nav {
   flex: 0 0 auto;
+}
+
+/* «Содержание»: глоссарии (разделы) справа */
+.glossary-panel__add {
+  width: 100%;
+  justify-content: center;
+}
+
+.glossary-sections .slide-list__item.is-draggable {
+  cursor: grab;
+}
+
+.glossary-sections .slide-list__item.is-dragging {
+  opacity: 0.45;
+}
+
+.glossary-sections .slide-list__item.is-drop-target {
+  outline: 2px dashed var(--color-primary);
+  outline-offset: -2px;
+}
+
+/* Поле переименования на месте названия раздела */
+.slide-list__btn--edit {
+  cursor: default;
+}
+
+.slide-list__input {
+  flex: 1;
+  min-width: 0;
 }
 
 /* Импорт CSV */
@@ -5843,6 +6003,11 @@ iframe {
   align-items: start;
 }
 
+/* Кнопка «Список терминов» нужна только на узких экранах */
+.glossary-toggle {
+  display: none;
+}
+
 /* Панели слева и справа закреплены под шапкой и панелью инструментов */
 .glossary-panel {
   position: sticky;
@@ -6023,8 +6188,19 @@ iframe {
     overflow: visible;
   }
 
+  /* Левая панель скрыта и открывается кнопкой «Список терминов» */
+  .glossary-toggle {
+    display: inline-flex;
+    align-self: flex-start;
+  }
+
   .glossary-panel--terms {
+    display: none;
     order: -1;
+  }
+
+  .glossary-panel--terms.is-open {
+    display: flex;
   }
 
   /* Страница курса: список блоков и превью — в одну колонку */

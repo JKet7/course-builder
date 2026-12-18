@@ -16,7 +16,7 @@ import { findTerm, sectionTerms, useGlossaryStore } from '../../store/glossarySt
 import { csvToTerms, parseCsv } from '../../utils/csv.js';
 import { contentBodyToText } from '../../utils/contentBody.js';
 import { getBlockContentLabel, sortTerms } from '../../utils/helpers.js';
-import { useOptionalSearchParams } from '../../utils/router.js';
+import { useOptionalLocation, useOptionalSearchParams } from '../../utils/router.js';
 
 const EMPTY_SECTIONS = [];
 const EMPTY_TERMS = [];
@@ -51,6 +51,10 @@ export default function GlossaryBlock({ block }) {
   const updateTerm = useGlossaryStore((state) => state.updateTerm);
   const deleteTerm = useGlossaryStore((state) => state.deleteTerm);
   const reorderTerms = useGlossaryStore((state) => state.reorderTerms);
+  const addSection = useGlossaryStore((state) => state.addSection);
+  const renameSection = useGlossaryStore((state) => state.renameSection);
+  const deleteSection = useGlossaryStore((state) => state.deleteSection);
+  const reorderSections = useGlossaryStore((state) => state.reorderSections);
   const importTerms = useGlossaryStore((state) => state.importTerms);
 
   // Поиск и сортировка левой панели: по умолчанию список по алфавиту
@@ -61,16 +65,33 @@ export default function GlossaryBlock({ block }) {
   const [deleting, setDeleting] = useState(false);
   const [actionError, setActionError] = useState(null);
   const [importOpen, setImportOpen] = useState(false);
+  // Узкие экраны: список терминов скрыт и открывается кнопкой «Список терминов»
+  const [termsOpen, setTermsOpen] = useState(false);
 
   // Внутренняя ссылка (Правка 6): ?term=<id> открывает термин, в том числе из другого раздела
   const searchParams = useOptionalSearchParams();
+  const location = useOptionalLocation();
+  const locationKey = location?.key ?? '';
   const onInternalLink = useInternalLink();
   const targetTermId = searchParams.get('term');
+  // Метка «адрес перехода + термин»: повторный клик по той же ссылке — новый key
+  // истории, и термин открывается снова, даже если адрес не изменился.
   const handledTerm = useRef(null);
 
   useEffect(() => {
     fetchGlossary(block.id);
   }, [block.id, fetchGlossary]);
+
+  // Режим «Читатель»: поля и диалоги редактора закрываем, чтобы в просмотре
+  // нельзя было продолжить правку, импорт или подтвердить удаление.
+  useEffect(() => {
+    if (canEdit) return;
+
+    setNewTerm('');
+    setPendingDelete(null);
+    setActionError(null);
+    setImportOpen(false);
+  }, [canEdit]);
 
   const sameBlock = storeBlockId === block.id;
   const sections = sameBlock ? allSections : EMPTY_SECTIONS;
@@ -96,12 +117,38 @@ export default function GlossaryBlock({ block }) {
   }, [list, search, alphabetical]);
 
   useEffect(() => {
-    if (!targetTermId || handledTerm.current === targetTermId) return;
+    if (!targetTermId) {
+      handledTerm.current = null;
+      return;
+    }
+
+    const marker = `${locationKey}:${targetTermId}`;
+    if (handledTerm.current === marker) return;
     if (!terms.some((term) => term.id === targetTermId)) return;
 
-    handledTerm.current = targetTermId;
+    handledTerm.current = marker;
+    setQuery('');
     openTerm(targetTermId);
-  }, [targetTermId, terms, openTerm]);
+  }, [targetTermId, locationKey, terms, openTerm]);
+
+  // Смена глоссария из «Содержания»: список слева показываем целиком, без старого поиска
+  const handleSelectSection = (sectionId) => {
+    setQuery('');
+    setActiveSection(sectionId);
+  };
+
+  // «Связанные термины»: открыть термин из любого раздела; фильтр слева сбрасываем,
+  // чтобы термин был виден в списке своего раздела.
+  const handleRelatedSelect = (termId) => {
+    setQuery('');
+    openTerm(termId);
+  };
+
+  // На узких экранах выбор термина прячет список — контент сразу на виду
+  const handleSelectTerm = (termId) => {
+    setActiveTerm(termId);
+    setTermsOpen(false);
+  };
 
   // Навигация «Пред. / След.» идёт по тому же списку, что видит пользователь;
   // если активный термин скрыт фильтром — по всему разделу.
@@ -167,6 +214,38 @@ export default function GlossaryBlock({ block }) {
     if (!result.ok) setActionError(result.message);
   };
 
+  // «+ Новый глоссарий»: сервер сам даёт имя «Раздел N» и ставит раздел в конец
+  const handleAddSection = async () => {
+    const result = await addSection(block.id);
+
+    if (!result.ok) {
+      setActionError(result.message);
+      return;
+    }
+
+    setActionError(null);
+    setQuery('');
+  };
+
+  // Переименование из «Содержания»: панель ждёт результат, чтобы не закрыть поле при ошибке
+  const handleRenameSection = async (sectionId, title) => {
+    const result = await renameSection(sectionId, title);
+
+    if (!result.ok) {
+      setActionError(result.fieldErrors?.section ?? result.message);
+      return result;
+    }
+
+    setActionError(null);
+    return result;
+  };
+
+  // Порядок разделов после drag-and-drop в «Содержании»
+  const handleReorderSections = async (orderedIds) => {
+    const result = await reorderSections(block.id, orderedIds);
+    if (!result.ok) setActionError(result.message);
+  };
+
   const handleImport = async (items) => {
     const result = await importTerms(block.id, items);
 
@@ -181,7 +260,10 @@ export default function GlossaryBlock({ block }) {
     if (!pendingDelete) return;
 
     setDeleting(true);
-    const result = await deleteTerm(pendingDelete.id);
+    const result =
+      pendingDelete.kind === 'section'
+        ? await deleteSection(pendingDelete.item.id)
+        : await deleteTerm(pendingDelete.item.id);
     setDeleting(false);
 
     if (!result.ok) {
@@ -189,6 +271,7 @@ export default function GlossaryBlock({ block }) {
       return;
     }
 
+    setActionError(null);
     setPendingDelete(null);
   };
 
@@ -197,7 +280,10 @@ export default function GlossaryBlock({ block }) {
     sameBlock && loaded && !loading && terms.length === 0 && sections.length === 0 && !error;
 
   return (
-    <section className="glossary-block">
+    <section
+      className={canEdit ? 'glossary-block' : 'glossary-block glossary-block--read'}
+      data-mode={canEdit ? 'edit' : 'read'}
+    >
       {canEdit && <Toolbar editor={activeEditor} />}
 
       <div className="test-block__bar">
@@ -274,6 +360,20 @@ export default function GlossaryBlock({ block }) {
       )}
 
       {(terms.length > 0 || sections.length > 0) && (
+        <Button
+          variant="secondary"
+          size="sm"
+          className="glossary-toggle"
+          aria-expanded={termsOpen}
+          aria-controls="glossary-terms"
+          onClick={() => setTermsOpen((value) => !value)}
+        >
+          <Icon name="list" size={16} />
+          Список терминов
+        </Button>
+      )}
+
+      {(terms.length > 0 || sections.length > 0) && (
         <div className="glossary-layout">
           <TermList
             terms={visible}
@@ -281,7 +381,8 @@ export default function GlossaryBlock({ block }) {
             query={query}
             alphabetical={alphabetical}
             canEdit={canEdit}
-            onSelect={setActiveTerm}
+            open={termsOpen}
+            onSelect={handleSelectTerm}
             onQueryChange={setQuery}
             onAlphabeticalChange={setAlphabetical}
             onReorder={handleReorder}
@@ -296,10 +397,12 @@ export default function GlossaryBlock({ block }) {
                   canEdit={canEdit}
                   checklistBlockId={block.id}
                   related={relatedTerms}
+                  sections={sections}
+                  onSelectRelated={handleRelatedSelect}
                   highlighted={activeTerm.id === targetTermId}
                   onLinkClick={onInternalLink}
                   onSave={updateTerm}
-                  onDelete={() => setPendingDelete(activeTerm)}
+                  onDelete={() => setPendingDelete({ kind: 'term', item: activeTerm })}
                 />
 
                 {navList.length > 1 && navIndex >= 0 && (
@@ -314,8 +417,16 @@ export default function GlossaryBlock({ block }) {
             ) : (
               <div className="empty-state empty-state--center glossary-term-empty">
                 <Icon name="book" size={32} />
-                <p className="empty-state__title">Выберите термин из списка слева</p>
-                <p>Термин откроется здесь — вместе с определением и связанными терминами.</p>
+                <p className="empty-state__title">
+                  {list.length === 0 ? 'В этом глоссарии пока нет терминов' : 'Выберите термин из списка слева'}
+                </p>
+                <p>
+                  {list.length === 0
+                    ? canEdit
+                      ? 'Добавьте первый термин в поле выше или откройте другой глоссарий в «Содержании».'
+                      : 'Откройте другой глоссарий в «Содержании» справа.'
+                    : 'Термин откроется здесь — вместе с определением и связанными терминами.'}
+                </p>
               </div>
             )}
           </div>
@@ -323,17 +434,26 @@ export default function GlossaryBlock({ block }) {
           <SectionsPanel
             sections={sections}
             activeSectionId={activeSectionId}
-            onSelect={setActiveSection}
+            canEdit={canEdit}
+            onSelect={handleSelectSection}
+            onAdd={handleAddSection}
+            onRename={handleRenameSection}
+            onReorder={handleReorderSections}
+            onDelete={(section) => setPendingDelete({ kind: 'section', item: section })}
           />
         </div>
       )}
 
-      {pendingDelete && (
+      {canEdit && pendingDelete && (
         <ConfirmModal
-          title="Удалить термин?"
+          title={pendingDelete.kind === 'section' ? 'Удалить глоссарий?' : 'Удалить термин?'}
           message={
             <>
-              <p className="modal__text">Термин «{pendingDelete.term}» будет удалён вместе с определением.</p>
+              <p className="modal__text">
+                {pendingDelete.kind === 'section'
+                  ? `Глоссарий «${pendingDelete.item.title || 'Без названия'}» будет удалён вместе со всеми терминами (${pendingDelete.item.termsCount ?? 0}).`
+                  : `Термин «${pendingDelete.item.term}» будет удалён вместе с определением.`}
+              </p>
               <p className="modal__text modal__text--muted">Действие нельзя отменить.</p>
             </>
           }
@@ -343,7 +463,7 @@ export default function GlossaryBlock({ block }) {
         />
       )}
 
-      {importOpen && (
+      {canEdit && importOpen && (
         <CsvImportModal
           title="Импорт терминов из CSV"
           hint="Один термин — одна строка. Файл читается локально, в браузере."

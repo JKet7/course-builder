@@ -17,6 +17,7 @@ export default function TermList({
   query,
   alphabetical,
   canEdit,
+  open = false,
   onSelect,
   onQueryChange,
   onAlphabeticalChange,
@@ -75,7 +76,11 @@ export default function TermList({
   };
 
   return (
-    <aside className="glossary-panel glossary-panel--terms" aria-label="Список терминов">
+    <aside
+      id="glossary-terms"
+      className={open ? 'glossary-panel glossary-panel--terms is-open' : 'glossary-panel glossary-panel--terms'}
+      aria-label="Список терминов"
+    >
       <div className="glossary-panel__head">
         <h2 className="glossary-panel__title">Термины</h2>
         <span className="glossary-panel__count">{terms.length}</span>

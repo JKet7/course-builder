@@ -240,7 +240,9 @@ function PrintGlossary({ block }) {
     <dl className="print-glossary">
       {terms.map((term) => (
         <div className="print-glossary__item" key={term.id}>
-          <dt>{term.term}</dt>
+          <dt>
+            <MemoTitle title={term.term} titleDoc={term.titleDoc} className="print-glossary__term" />
+          </dt>
           <dd>
             <PrintContents contents={contentBodyContents(term.definition, term.id)} />
           </dd>

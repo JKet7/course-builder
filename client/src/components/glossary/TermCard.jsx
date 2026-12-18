@@ -1,8 +1,11 @@
-import { useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Icon from '../ui/Icon.jsx';
 import ContentGrid from '../content/ContentGrid.jsx';
 import RelatedTerms from './RelatedTerms.jsx';
+import MemoTitle, { memoTitleDoc } from '../memo/MemoTitle.jsx';
+import TiptapEditor from '../editor/TiptapEditor.jsx';
 import useAutoSave, { SAVE_STATUS_LABELS } from '../content/useAutoSave.js';
+import { docToText } from '../../utils/helpers.js';
 import {
   CONTENT_BODY_VERSION,
   contentBodyContents,
@@ -12,6 +15,10 @@ import {
 
 /**
  * Карточка термина: название и содержимое определения.
+ *
+ * Заголовок — такое же форматированное поле, как в карточке памятки: Tiptap
+ * хранит разметку (жирный, курсив, ссылки, выравнивание) в titleDoc, а простой
+ * текст дублируется в term — по нему строится список слева и поиск.
  *
  * Определение — не одно текстовое поле, а набор фрагментов (текст, картинка,
  * видео, таблица, важное, код, диалог, чек-лист): та же сетка, что у слайда
@@ -25,14 +32,24 @@ export default function TermCard({
   onDelete,
   onLinkClick,
   related = [],
+  sections = [],
+  onSelectRelated,
   highlighted = false,
   checklistBlockId = null,
 }) {
   const [draft, setDraft] = useState(() => ({
     term: term.term ?? '',
+    titleDoc: memoTitleDoc(term.term, term.titleDoc),
     body: normalizeContentBody(term.definition, term.id),
   }));
   const [error, setError] = useState(null);
+
+  // Заголовок и определение сохраняются одним patch: обработчик Tiptap может
+  // вызваться с замыканием первого рендера, поэтому свежие данные держим в ref.
+  const draftRef = useRef(draft);
+  useEffect(() => {
+    draftRef.current = draft;
+  }, [draft]);
 
   const { status, queue } = useAutoSave((patch) => onSave(term.id, patch));
 
@@ -40,46 +57,74 @@ export default function TermCard({
   const viewContents = useMemo(() => contentBodyContents(term.definition, term.id), [term.definition, term.id]);
   const contents = canEdit ? draft.body.contents : viewContents;
 
-  /** Сохраняет тело карточки и ставит его в очередь автосохранения. */
-  const applyBody = (nextContents, title = draft.term) => {
-    const value = title.trim();
-    const body = { version: CONTENT_BODY_VERSION, contents: nextContents };
-    const next = { term: title, body };
-
+  /** Ставит новый черновик и в state, и в ref для следующих сохранений. */
+  const commitDraft = useCallback((next) => {
+    draftRef.current = next;
     setDraft(next);
+  }, []);
 
-    if (!value) {
-      setError('Термин не может быть пустым');
-      return;
-    }
+  /** Сохраняет определение карточки и ставит его в очередь автосохранения. */
+  const applyBody = useCallback(
+    (nextContents) => {
+      const current = draftRef.current;
+      const value = current.term.trim();
+      const body = { version: CONTENT_BODY_VERSION, contents: nextContents };
+      const next = { ...current, body };
 
-    setError(null);
-    queue({ term: value, definition: body });
-  };
+      commitDraft(next);
 
-  const applyTerm = (value) => applyBody(draft.body.contents, value);
+      if (!value) {
+        setError('Термин не может быть пустым');
+        return;
+      }
+
+      setError(null);
+      queue({ term: value, titleDoc: current.titleDoc, definition: body });
+    },
+    [commitDraft, queue],
+  );
+
+  /** Заголовок меняется как форматированный текст (Tiptap JSON). */
+  const applyTitle = useCallback(
+    (titleDoc) => {
+      const current = draftRef.current;
+      const title = docToText(titleDoc);
+      const next = { ...current, term: title, titleDoc };
+
+      commitDraft(next);
+
+      if (!title) {
+        setError('Термин не может быть пустым');
+        return;
+      }
+
+      setError(null);
+      queue({ term: title, titleDoc, definition: current.body });
+    },
+    [commitDraft, queue],
+  );
 
   const handleAddContent = (type, index) => {
     const fragment = createBodyContent(type);
-    const next = [...draft.body.contents];
+    const next = [...draftRef.current.body.contents];
     next.splice(index ?? next.length, 0, fragment);
     applyBody(next);
   };
 
   const handleSaveContent = (contentId, data) => {
-    applyBody(draft.body.contents.map((item) => (item.id === contentId ? { ...item, data } : item)));
+    applyBody(draftRef.current.body.contents.map((item) => (item.id === contentId ? { ...item, data } : item)));
   };
 
   const handleWidthChange = (contentId, width) => {
-    applyBody(draft.body.contents.map((item) => (item.id === contentId ? { ...item, width } : item)));
+    applyBody(draftRef.current.body.contents.map((item) => (item.id === contentId ? { ...item, width } : item)));
   };
 
   const handleDeleteContent = (contentId) => {
-    applyBody(draft.body.contents.filter((item) => item.id !== contentId));
+    applyBody(draftRef.current.body.contents.filter((item) => item.id !== contentId));
   };
 
   const handleReorder = (orderedIds) => {
-    const byId = new Map(draft.body.contents.map((item) => [item.id, item]));
+    const byId = new Map(draftRef.current.body.contents.map((item) => [item.id, item]));
     applyBody(orderedIds.map((id) => byId.get(id)).filter(Boolean));
   };
 
@@ -89,15 +134,24 @@ export default function TermCard({
         className={`term-card term-card--view${highlighted ? ' is-link-target' : ''}`}
         data-term-id={term.id}
       >
-        <h3 className="term-card__title">{term.term}</h3>
+        <MemoTitle
+          title={term.term}
+          titleDoc={term.titleDoc}
+          className="term-card__title"
+          onLinkClick={onLinkClick}
+        />
+
+        <hr className="term-card__divider" />
+
         <ContentGrid
           contents={viewContents}
           canEdit={false}
+          emptyViewHint="Определение пока не добавлено"
           checklistBlockId={checklistBlockId}
           onLinkClick={onLinkClick}
         />
 
-        <RelatedTerms terms={related} />
+        <RelatedTerms terms={related} sections={sections} onSelect={onSelectRelated} />
       </article>
     );
   }
@@ -105,13 +159,14 @@ export default function TermCard({
   return (
     <article className={`term-card${highlighted ? ' is-link-target' : ''}`} data-term-id={term.id}>
       <header className="term-card__head">
-        <input
-          className="input term-card__input"
-          value={draft.term}
-          placeholder="Термин"
-          aria-label="Термин"
-          onChange={(event) => applyTerm(event.target.value)}
-        />
+        <div className="term-card__input">
+          <TiptapEditor
+            value={draft.titleDoc}
+            placeholder="Термин"
+            className="term-card__title-editor"
+            onChange={applyTitle}
+          />
+        </div>
 
         <span className={`content-editor__status content-editor__status--${status}`} role="status">
           {SAVE_STATUS_LABELS[status]}
@@ -127,6 +182,8 @@ export default function TermCard({
           {error}
         </span>
       )}
+
+      <hr className="term-card__divider" />
 
       <div className="term-card__body">
         <ContentGrid
@@ -144,7 +201,7 @@ export default function TermCard({
         />
       </div>
 
-      <RelatedTerms terms={related} />
+      <RelatedTerms terms={related} sections={sections} onSelect={onSelectRelated} />
     </article>
   );
 }

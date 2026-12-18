@@ -360,6 +360,19 @@
   font-weight: 700;
 }
 
+/* Заголовок термина — форматированный (titleDoc), как у карточек памятки */
+.print-glossary__term p,
+.print-glossary__term h1,
+.print-glossary__term h2,
+.print-glossary__term h3 {
+  margin: 0;
+  font-size: 1em;
+}
+
+.print-glossary__term p + p {
+  margin-top: 3px;
+}
+
 .print-glossary dd {
   margin: 2px 0 0;
   color: #334155;
