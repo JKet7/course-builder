@@ -1183,7 +1183,7 @@ try {
     'header (css): панель инструментов не наезжает на содержание',
     globalsCss.includes('--toolbar-h: 0px') &&
       /\.test-side \{[^}]*var\(--toolbar-h\)/.test(globalsCss) &&
-      /\.glossary-letters \{[^}]*var\(--toolbar-h\)/.test(globalsCss),
+      /\.glossary-panel \{[^}]*var\(--toolbar-h\)/.test(globalsCss),
   );
 
   seed(useBlockStore, {
@@ -3756,49 +3756,187 @@ try {
     contentCount: 3,
   };
 
+  // Переработка глоссария: слева термины активного глоссария, в центре
+  // выбранный термин, справа «Содержание» со списком глоссариев.
+  const glossarySections = [
+    { id: 'gs-1', blockId: 'block-glossary', title: 'Термины продаж', order: 0, termsCount: 2 },
+    { id: 'gs-2', blockId: 'block-glossary', title: 'IT-словарь', order: 1, termsCount: 1 },
+  ];
+
+  const glossaryTerms = [
+    { id: 't-1', blockId: 'block-glossary', sectionId: 'gs-1', term: 'Яблоко', definition: docWith('Плод'), related: ['t-2'], order: 2 },
+    { id: 't-2', blockId: 'block-glossary', sectionId: 'gs-1', term: 'Акт', definition: docWith('Документ проверки'), related: ['t-1'], order: 0 },
+    { id: 't-3', blockId: 'block-glossary', sectionId: 'gs-2', term: 'Ёж', definition: docWith('Животное'), related: [], order: 0 },
+  ];
+
   seed(useGlossaryStore, {
     blockId: 'block-glossary',
-    terms: [
-      { id: 't-1', blockId: 'block-glossary', term: 'Яблоко', definition: docWith('Плод') },
-      { id: 't-2', blockId: 'block-glossary', term: 'Акт', definition: docWith('Документ проверки') },
-      { id: 't-3', blockId: 'block-glossary', term: 'Ёж', definition: docWith('Животное') },
-    ],
+    sections: glossarySections,
+    terms: glossaryTerms,
+    activeSectionId: 'gs-1',
+    activeTermId: 't-1',
+    lastTermBySection: { 'gs-1': 't-1' },
     loading: false,
     loaded: true,
     error: null,
   });
 
   const glossaryView = render(GlossaryBlock, '/block/block-glossary', { block: glossaryBlockData });
-  check(
-    'glossary (view): алфавит и разделители букв',
-    glossaryView.indexOf('Акт') < glossaryView.indexOf('Ёж') && glossaryView.includes('glossary-group__letter'),
+
+  // Левая панель — только термины активного глоссария
+  const glossaryTermsPanel = glossaryView.slice(
+    glossaryView.indexOf('glossary-panel--terms'),
+    glossaryView.indexOf('glossary__main'),
   );
-  check('glossary (view): определения', glossaryView.includes('Документ проверки'));
+  // Центральная колонка — выбранный термин (срез до конца: навигация и «Связанные термины»)
+  const glossaryMain = glossaryView.slice(glossaryView.indexOf('glossary__main'));
+  const glossarySectionsPanel = glossaryView.slice(glossaryView.indexOf('glossary-panel--sections'));
+  const activeTermIndex = glossaryView.indexOf('glossary-term is-active');
+
   check(
-    'glossary (view): указатель букв для навигации',
-    glossaryView.includes('class="glossary-letters"') &&
-      glossaryView.includes('glossary-layout') &&
-      glossaryView.includes('Перейти к букве А') &&
-      glossaryView.includes('id="glossary-letter-А"'),
+    'glossary (view): три колонки — термины, термин, содержание',
+    glossaryView.includes('glossary-layout') &&
+      glossaryView.includes('glossary-panel--terms') &&
+      glossaryView.includes('glossary-panel--sections') &&
+      glossaryView.includes('glossary__main'),
+  );
+  check(
+    'glossary (view): в списке термины активного глоссария по алфавиту',
+    glossaryTermsPanel.indexOf('Акт') !== -1 &&
+      glossaryTermsPanel.indexOf('Акт') < glossaryTermsPanel.indexOf('Яблоко') &&
+      !glossaryTermsPanel.includes('Ёж'),
+    glossaryTermsPanel.slice(0, 160),
+  );
+  check(
+    'glossary (view): поиск и галочка «В алфавитном порядке»',
+    glossaryTermsPanel.includes('Поиск по терминам') &&
+      glossaryTermsPanel.includes('В алфавитном порядке') &&
+      glossaryTermsPanel.includes('glossary-check'),
+  );
+  check('glossary (view): указателя букв нет при алфавитном порядке', !glossaryView.includes('glossary-letters'));
+  check(
+    'glossary (view): выбранный термин в центре, остальные скрыты',
+    glossaryMain.includes('term-card--view') &&
+      glossaryMain.includes('Плод') &&
+      !glossaryMain.includes('Документ проверки'),
+  );
+  check(
+    'glossary (view): активный термин выделен в списке',
+    activeTermIndex !== -1 && glossaryView.slice(activeTermIndex, activeTermIndex + 200).includes('>Яблоко<'),
+    activeTermIndex === -1 ? 'нет glossary-term is-active' : glossaryView.slice(activeTermIndex, activeTermIndex + 120),
+  );
+  check(
+    'glossary (view): навигация «Пред. / След.» по терминам раздела',
+    glossaryMain.includes('glossary-nav') && glossaryMain.includes('2 / 2') && glossaryMain.includes('Пред.'),
+  );
+  check(
+    'glossary (view): связанные термины — кнопки с подсказкой глоссария',
+    glossaryMain.includes('term-card__related') &&
+      glossaryMain.includes('Связанные термины') &&
+      glossaryMain.includes('related-term related-term--link') &&
+      glossaryMain.includes('title="Глоссарий: Термины продаж"'),
+  );
+  check(
+    'glossary (view): содержание — глоссарии со счётчиками и активным пунктом',
+    glossarySectionsPanel.includes('Содержание') &&
+      glossarySectionsPanel.includes('Термины продаж') &&
+      glossarySectionsPanel.includes('IT-словарь') &&
+      glossarySectionsPanel.includes('slide-list__count">2<') &&
+      glossarySectionsPanel.includes('slide-list__count">1<') &&
+      glossarySectionsPanel.includes('slide-list__item is-active') &&
+      !glossarySectionsPanel.includes('Новый глоссарий'),
   );
 
+  // Термин не выбран и пустой глоссарий — подсказки в центральной колонке
+  seed(useGlossaryStore, { activeTermId: null });
+  const glossaryNoTerm = render(GlossaryBlock, '/block/block-glossary', { block: glossaryBlockData });
+  check(
+    'glossary (view): без выбранного термина — подсказка',
+    glossaryNoTerm.includes('Выберите термин из списка слева') && !glossaryNoTerm.includes('term-card'),
+  );
+
+  seed(useGlossaryStore, {
+    sections: [{ id: 'gs-empty', blockId: 'block-glossary', title: 'Пустой глоссарий', order: 0, termsCount: 0 }],
+    terms: [],
+    activeSectionId: 'gs-empty',
+    activeTermId: null,
+  });
+  const glossaryEmptySection = render(GlossaryBlock, '/block/block-glossary', { block: glossaryBlockData });
+  check(
+    'glossary (view): пустой глоссарий — своя подсказка',
+    glossaryEmptySection.includes('В этом глоссарии пока нет терминов') &&
+      glossaryEmptySection.includes('В разделе пока нет терминов'),
+  );
+
+  seed(useGlossaryStore, {
+    blockId: 'block-glossary',
+    sections: glossarySections,
+    terms: glossaryTerms,
+    activeSectionId: 'gs-1',
+    activeTermId: 't-1',
+    lastTermBySection: { 'gs-1': 't-1' },
+    loading: false,
+    loaded: true,
+    error: null,
+  });
   seed(useUiStore, { uiMode: 'edit' });
   const glossaryEdit = render(GlossaryBlock, '/block/block-glossary', { block: glossaryBlockData });
   check(
     'glossary (edit): поиск, импорт и новый термин',
     glossaryEdit.includes('Поиск по терминам') &&
       glossaryEdit.includes('Импорт CSV') &&
-      glossaryEdit.includes('Новый термин'),
+      glossaryEdit.includes('Новый термин') &&
+      glossaryEdit.includes('В алфавитном порядке'),
   );
   check(
-    'glossary (edit): указателя букв нет — порядок создания',
-    !glossaryEdit.includes('glossary-letters') && glossaryEdit.includes('glossary-layout--plain'),
+    'glossary (edit): глоссарии создаются, переименовываются и перетаскиваются',
+    glossaryEdit.includes('Новый глоссарий') &&
+      glossaryEdit.includes('Переименовать глоссарий «Термины продаж»') &&
+      glossaryEdit.includes('Удалить глоссарий «IT-словарь»') &&
+      glossaryEdit.includes('glossary-sections') &&
+      glossaryEdit.includes('slide-list__item is-active is-draggable'),
+  );
+  check(
+    'glossary (edit): указателя букв нет, пока список по алфавиту',
+    !glossaryEdit.includes('glossary-letters') && glossaryEdit.includes('type="checkbox"'),
+  );
+  check(
+    'glossary (edit): карточка термина — заголовок и удаление',
+    glossaryEdit.includes('term-card__head') &&
+      glossaryEdit.includes('aria-label="Удалить термин"') &&
+      glossaryEdit.includes('term-card__divider') &&
+      glossaryEdit.includes('term-card__body'),
   );
   check(
     'glossary (edit): панель инструментов у определений',
     glossaryEdit.includes('role="toolbar"') &&
       glossaryEdit.includes('Жирный') &&
       !glossaryEdit.includes('Добавить контент'),
+  );
+
+  // Ручной порядок (галочка снята): термины перетаскиваются, появляется указатель букв
+  const { default: TermList } = await vite.ssrLoadModule('/src/components/glossary/TermList.jsx');
+  const termListManual = renderToStaticMarkup(
+    React.createElement(TermList, {
+      terms: [glossaryTerms[0], glossaryTerms[1]],
+      activeTermId: 't-1',
+      query: '',
+      alphabetical: false,
+      canEdit: true,
+      open: false,
+      onSelect: () => {},
+      onQueryChange: () => {},
+      onAlphabeticalChange: () => {},
+      onReorder: () => {},
+    }),
+  );
+  check(
+    'glossary (list): ручной порядок — перетаскивание и указатель букв',
+    termListManual.includes('glossary-letters') &&
+      termListManual.includes('Перейти к букве Я') &&
+      termListManual.includes('Перейти к букве А') &&
+      termListManual.includes('glossary-terms__item is-draggable') &&
+      termListManual.includes('draggable="true"'),
   );
 
   // Глоссарий и памятка: тело карточки — все типы контента, как у слайда теории
@@ -3887,10 +4025,30 @@ try {
 
   seed(useGlossaryStore, {
     blockId: 'block-glossary',
+    sections: [{ id: 'gs-rich', blockId: 'block-glossary', title: 'Термины продаж', order: 0, termsCount: 2 }],
     terms: [
-      { id: 't-rich', blockId: 'block-glossary', term: 'Эвакуация', definition: richBody },
-      { id: 't-plain', blockId: 'block-glossary', term: 'Акт', definition: docWith('Документ проверки') },
+      {
+        id: 't-rich',
+        blockId: 'block-glossary',
+        sectionId: 'gs-rich',
+        term: 'Эвакуация',
+        definition: richBody,
+        related: ['t-plain'],
+        order: 1,
+      },
+      {
+        id: 't-plain',
+        blockId: 'block-glossary',
+        sectionId: 'gs-rich',
+        term: 'Акт',
+        definition: docWith('Документ проверки'),
+        related: [],
+        order: 0,
+      },
     ],
+    activeSectionId: 'gs-rich',
+    activeTermId: 't-rich',
+    lastTermBySection: { 'gs-rich': 't-rich' },
     loading: false,
     loaded: true,
     error: null,
@@ -3900,9 +4058,12 @@ try {
   const glossaryRichView = render(GlossaryBlock, '/block/block-glossary', { block: glossaryBlockData });
   check(
     'glossary (view): определение из нескольких фрагментов',
-    glossaryRichView.includes('Инструкция по охране труда') &&
+    glossaryRichView.includes('term-card--view') &&
+      glossaryRichView.includes('Инструкция по охране труда') &&
       glossaryRichView.includes('Схема выхода') &&
-      glossaryRichView.includes('Документ проверки'),
+      glossaryRichView.includes('src="/uploads/plan.png"') &&
+      glossaryRichView.includes('Взять огнетушитель') &&
+      !glossaryRichView.includes('Документ проверки'),
   );
 
   seed(useUiStore, { uiMode: 'edit' });
@@ -4094,23 +4255,51 @@ try {
         title: 'Глоссарий',
         description: '',
         coverImage: null,
-        terms: [
-          { id: 'pb-t2', term: 'Эвакуация', definition: printDoc('Выход из здания') },
-          { id: 'pb-t1', term: 'Огнетушитель', definition: printDoc('Средство тушения') },
+        // Сервер печати отдаёт разделы (glossarySections), плоский terms — старые данные
+        glossarySections: [
           {
-            id: 'pb-t3',
-            term: 'Инструктаж',
-            definition: {
-              version: 2,
-              contents: [
-                {
-                  id: 'pb-f2',
-                  type: 'important',
-                  width: 100,
-                  data: printDoc('Проводится раз в квартал'),
+            id: 'pb-s1',
+            title: 'Термины пожарной безопасности',
+            order: 0,
+            terms: [
+              {
+                id: 'pb-t2',
+                term: 'Эвакуация',
+                definition: printDoc('Выход из здания'),
+                related: ['pb-t3'],
+                order: 1,
+              },
+              {
+                id: 'pb-t1',
+                term: 'Огнетушитель',
+                definition: printDoc('Средство тушения'),
+                related: ['pb-t2'],
+                order: 0,
+              },
+            ],
+          },
+          {
+            id: 'pb-s2',
+            title: 'Действия при пожаре',
+            order: 1,
+            terms: [
+              {
+                id: 'pb-t3',
+                term: 'Инструктаж',
+                order: 0,
+                definition: {
+                  version: 2,
+                  contents: [
+                    {
+                      id: 'pb-f2',
+                      type: 'important',
+                      width: 100,
+                      data: printDoc('Проводится раз в квартал'),
+                    },
+                  ],
                 },
-              ],
-            },
+              },
+            ],
           },
         ],
       },
@@ -4171,8 +4360,19 @@ try {
 
   const glossarySlice = printHtml.slice(printHtml.indexOf('print-glossary'));
   check(
+    'print: глоссарии по порядку и со своими названиями',
+    glossarySlice.includes('1. Термины пожарной безопасности') &&
+      glossarySlice.includes('2. Действия при пожаре') &&
+      glossarySlice.indexOf('Термины пожарной безопасности') < glossarySlice.indexOf('Действия при пожаре'),
+  );
+  check(
     'print: глоссарий по алфавиту',
     glossarySlice.indexOf('Огнетушитель') !== -1 && glossarySlice.indexOf('Огнетушитель') < glossarySlice.indexOf('Эвакуация'),
+  );
+  check(
+    'print: связанные термины печатаются названиями',
+    glossarySlice.includes('Связанные термины: Эвакуация') &&
+      glossarySlice.includes('Связанные термины: Инструктаж'),
   );
   check(
     'print: глоссарий — определение из фрагментов',

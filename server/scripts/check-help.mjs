@@ -236,10 +236,32 @@ const glossaryBlock = {
   type: 'glossary',
   title: 'Глоссарий',
   updatedAt: '2026-11-09T09:00:00.000Z',
-  terms: [
-    { id: 'gterm1', term: 'Охрана труда', definition: notedDoc('система', 'n20', 'Набор мероприятий') },
-    { id: 'gterm2', term: 'Инструктаж', definition: doc('Проводится при приёме') },
+  glossarySections: [
+    {
+      id: 'gs1',
+      title: 'Термины продаж',
+      order: 0,
+      terms: [
+        { id: 'gterm1', term: 'Охрана труда', definition: notedDoc('система', 'n20', 'Набор мероприятий') },
+        { id: 'gterm2', term: 'Инструктаж', definition: doc('Проводится при приёме') },
+      ],
+    },
+    {
+      id: 'gs2',
+      title: 'IT-словарь',
+      order: 1,
+      terms: [{ id: 'gterm3', term: 'Сервер', definition: notedDoc('машина', 'n21', 'Стоит в стойке') }],
+    },
   ],
+};
+
+// Старый блок без разделов: плоский список терминов должен читаться как раньше
+const legacyGlossaryBlock = {
+  id: 'g2',
+  type: 'glossary',
+  title: 'Старый глоссарий',
+  updatedAt: '2026-11-09T09:00:00.000Z',
+  terms: [{ id: 'old1', term: 'Проба', definition: notedDoc('образец', 'n22', 'Берётся со склада') }],
 };
 
 const testBlock = {
@@ -294,11 +316,22 @@ check(
 
 const glossaryNotes = collectBlockNotes(glossaryBlock);
 check(
-  'notes (glossary): term place with name',
-  glossaryNotes.length === 1 &&
-    glossaryNotes[0].place === 'термин «Охрана труда»' &&
-    glossaryNotes[0].href === '/block/g1?term=gterm1',
+  'notes (glossary): term place with section and name',
+  glossaryNotes.length === 2 &&
+    glossaryNotes[0].place === 'глоссарий «Термины продаж», термин «Охрана труда»' &&
+    glossaryNotes[0].href === '/block/g1?term=gterm1' &&
+    glossaryNotes[1].place === 'глоссарий «IT-словарь», термин «Сервер»' &&
+    glossaryNotes[1].href === '/block/g1?term=gterm3',
   JSON.stringify(glossaryNotes),
+);
+
+const legacyGlossaryNotes = collectBlockNotes(legacyGlossaryBlock);
+check(
+  'notes (glossary legacy): flat terms keep old place',
+  legacyGlossaryNotes.length === 1 &&
+    legacyGlossaryNotes[0].place === 'термин «Проба»' &&
+    legacyGlossaryNotes[0].href === '/block/g2?term=old1',
+  JSON.stringify(legacyGlossaryNotes),
 );
 
 const testNotes = collectBlockNotes(testBlock);
@@ -437,6 +470,8 @@ check(
       HELP_COURSE_SELECT.blocks.select.questions.select.explanation &&
       HELP_COURSE_SELECT.blocks.select.memoSlides.select.cells.select.body &&
       HELP_COURSE_SELECT.blocks.select.memoSlides.select.cells.select.titleDoc &&
+      HELP_COURSE_SELECT.blocks.select.glossarySections.select.title &&
+      HELP_COURSE_SELECT.blocks.select.glossarySections.select.terms.select.definition &&
       HELP_COURSE_SELECT.blocks.select.terms.select.definition &&
       HELP_COURSE_SELECT.blocks.select.updatedAt,
   ),

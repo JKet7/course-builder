@@ -346,8 +346,18 @@
   }
 }
 
+/* Раздел глоссария: название, затем термины по алфавиту */
 .print-glossary {
   margin: 12px 0 0;
+}
+
+.print-glossary__title {
+  margin: 0 0 8px;
+  font-size: 16px;
+}
+
+.print-glossary__list {
+  margin: 0;
 }
 
 .print-glossary__item {
@@ -376,6 +386,12 @@
 .print-glossary dd {
   margin: 2px 0 0;
   color: #334155;
+}
+
+.print-glossary__related {
+  margin: 6px 0 0;
+  font-size: 12px;
+  color: #64748b;
 }
 
 .print-doc__footer {

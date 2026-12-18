@@ -228,28 +228,66 @@ function PrintMemo({ block }) {
   ));
 }
 
-/** Блок «Глоссарий»: термины по алфавиту (как в редакторе). */
+/**
+ * Блок «Глоссарий»: глоссарии (разделы) по порядку, внутри — термины
+ * по алфавиту, как в блоке. Плоский список terms — старые данные и тесты.
+ */
 function PrintGlossary({ block }) {
-  const terms = useMemo(() => sortTerms(block.terms), [block.terms]);
+  const sections = useMemo(
+    () => (block.glossarySections ?? []).map((section) => ({ ...section, terms: section.terms ?? [] })),
+    [block.glossarySections],
+  );
+  const flat = useMemo(() => block.terms ?? [], [block.terms]);
 
-  if (terms.length === 0) {
+  // id → термин: строка «Связанные термины» печатается названиями, не id
+  const titlesById = useMemo(() => {
+    const map = new Map();
+    for (const term of [...flat, ...sections.flatMap((section) => section.terms)]) {
+      map.set(term.id, term.term);
+    }
+    return map;
+  }, [flat, sections]);
+
+  const renderItem = (term) => {
+    const related = (Array.isArray(term.related) ? term.related : [])
+      .map((id) => titlesById.get(id))
+      .filter(Boolean);
+
+    return (
+      <div className="print-glossary__item" key={term.id}>
+        <dt>
+          <MemoTitle title={term.term} titleDoc={term.titleDoc} className="print-glossary__term" />
+        </dt>
+        <dd>
+          <PrintContents contents={contentBodyContents(term.definition, term.id)} />
+          {related.length > 0 && (
+            <p className="print-glossary__related">Связанные термины: {related.join(', ')}</p>
+          )}
+        </dd>
+      </div>
+    );
+  };
+
+  if (sections.length > 0) {
+    return sections.map((section, index) => (
+      <section className="print-glossary" key={section.id}>
+        <h3 className="print-glossary__title">
+          {index + 1}. {section.title || 'Глоссарий без названия'}
+        </h3>
+        {section.terms.length > 0 ? (
+          <dl className="print-glossary__list">{sortTerms(section.terms).map(renderItem)}</dl>
+        ) : (
+          <p className="print-empty">В этом глоссарии пока нет терминов.</p>
+        )}
+      </section>
+    ));
+  }
+
+  if (flat.length === 0) {
     return <p className="print-empty">В блоке пока нет терминов.</p>;
   }
 
-  return (
-    <dl className="print-glossary">
-      {terms.map((term) => (
-        <div className="print-glossary__item" key={term.id}>
-          <dt>
-            <MemoTitle title={term.term} titleDoc={term.titleDoc} className="print-glossary__term" />
-          </dt>
-          <dd>
-            <PrintContents contents={contentBodyContents(term.definition, term.id)} />
-          </dd>
-        </div>
-      ))}
-    </dl>
-  );
+  return <dl className="print-glossary__list">{sortTerms(flat).map(renderItem)}</dl>;
 }
 
 /** Один блок документа: заголовок, описание, обложка и содержимое по типу. */

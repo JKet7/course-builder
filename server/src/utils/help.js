@@ -3,8 +3,8 @@
  *
  * Собирает по курсу две вещи, не загружая карту ссылок:
  * - сноски (примечания) самого блока — с номером, текстом и местом
- *   («слайд 2», «вопрос 3», «слайд 1», «термин «…»»), чтобы автор видел
- *   все пояснения сразу и мог перейти к нужному месту;
+ *   («слайд 2», «вопрос 3», «слайд 1», «глоссарий «…», термин «…»»),
+ *   чтобы автор видел все пояснения сразу и мог перейти к нужному месту;
  * - обратные ссылки — где этот блок упоминается (внутренние ссылки
  *   из других блоков курса, поставленные в Правке 6).
  *
@@ -163,16 +163,40 @@ function blockPlaces(block) {
   }
 
   if (block?.type === 'glossary') {
-    return (block.terms ?? []).map((term) => ({
-      place: `термин «${clip(term.term, 60)}»`,
-      href: `/block/${blockId}?term=${encodeURIComponent(term.id)}`,
-      items: [
-        // Заголовок термина — тоже Tiptap-документ: ссылки и примечания
-        // в нём попадают в справку наравне с описанием.
-        ...(term.titleDoc?.type === 'doc' ? [term.titleDoc] : []),
-        ...contentBodyItems(term.definition).flatMap(contentItems),
-      ],
-    }));
+    const spots = [];
+    const seen = new Set();
+    const collect = (term, place) => {
+      if (!term) return;
+      if (term.id && seen.has(term.id)) return;
+      if (term.id) seen.add(term.id);
+
+      spots.push({
+        place,
+        href: `/block/${blockId}?term=${encodeURIComponent(term.id)}`,
+        items: [
+          // Заголовок термина — тоже Tiptap-документ: ссылки и примечания
+          // в нём попадают в справку наравне с описанием.
+          ...(term.titleDoc?.type === 'doc' ? [term.titleDoc] : []),
+          ...contentBodyItems(term.definition).flatMap(contentItems),
+        ],
+      });
+    };
+
+    // Разделы глоссария (переработка): термин называется вместе со своим
+    // глоссарием, чтобы в «Содержании» справки было видно, где он лежит.
+    for (const section of block.glossarySections ?? []) {
+      const sectionTitle = clip(section.title, 60) || 'Без названия';
+      for (const term of section.terms ?? []) {
+        collect(term, `глоссарий «${sectionTitle}», термин «${clip(term.term, 60)}»`);
+      }
+    }
+
+    // Старый блок без разделов: плоский список терминов — как раньше.
+    for (const term of block.terms ?? []) {
+      collect(term, `термин «${clip(term.term, 60)}»`);
+    }
+
+    return spots;
   }
 
   return [];
@@ -318,6 +342,20 @@ export const HELP_COURSE_SELECT = {
           },
         },
       },
+      // Разделы глоссария (переработка): примечания и ссылки терминов
+      glossarySections: {
+        orderBy: [{ order: 'asc' }, { id: 'asc' }],
+        select: {
+          id: true,
+          title: true,
+          order: true,
+          terms: {
+            orderBy: [{ order: 'asc' }, { id: 'asc' }],
+            select: { id: true, term: true, titleDoc: true, definition: true },
+          },
+        },
+      },
+      // Старые блоки без разделов: плоский список терминов
       terms: {
         orderBy: [{ term: 'asc' }, { id: 'asc' }],
         select: { id: true, term: true, titleDoc: true, definition: true },

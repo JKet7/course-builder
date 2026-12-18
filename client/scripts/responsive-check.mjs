@@ -3,8 +3,9 @@
  *
  * Читает index.html и CSS (globals.css, print.css) и проверяет, что у каждой
  * сетки есть правило для планшета (900), телефона (640) и узкого телефона
- * (480): сетки сводятся к одной колонке, указатель глоссария уходит в
- * горизонтальный скролл, длинные строки не растягивают страницу.
+ * (480): сетки сводятся к одной колонке, панели глоссария на планшете уходят
+ * в общий поток и открываются кнопкой «Список терминов», длинные строки не
+ * растягивают страницу.
  *
  * Запуск: node scripts/responsive-check.mjs
  */
@@ -20,6 +21,8 @@ const html = read('index.html');
 const globals = read('src/styles/globals.css');
 const print = read('src/styles/print.css');
 const glossarySource = read('src/components/editor/GlossaryBlock.jsx');
+const termListSource = read('src/components/glossary/TermList.jsx');
+const sectionsSource = read('src/components/glossary/SectionsPanel.jsx');
 const printSource = read('src/pages/PrintCoursePage.jsx');
 
 /** Все @media-блоки файла: { query, body }. Вложенных @media в стилях нет. */
@@ -111,7 +114,7 @@ for (const width of [900, 640, 480]) {
 const gridColumns = [
   ['теория: контент и панель слайдов', tablet, '.theory__layout'],
   ['тест: панель групп над вопросами', tablet, '.test-layout'],
-  ['глоссарий: указатель над терминами', tablet, '.glossary-layout'],
+  ['глоссарий: термины, термин и содержание в одну колонку', tablet, '.glossary-layout'],
   ['курсы: карточки в одну колонку', phone, '.course-grid'],
   ['курс: список блоков и превью в одну колонку', tablet, '.course-layout'],
   ['памятка: слайд и содержание в одну колонку', tablet, '.memo-layout'],
@@ -159,38 +162,66 @@ check(
 
 check('панель инструментов: горизонтальная прокрутка', has(rule(phone, '.toolbar'), 'overflow-x', 'auto'));
 
-// 3. Глоссарий: указатель по буквам (сайдбар → горизонтальный скролл)
-const lettersBase = rule(globals, '.glossary-letters');
-const lettersTablet = rule(tablet, '.glossary-letters');
+// 3. Глоссарий: три колонки на десктопе, на планшете одна колонка и
+// кнопка «Список терминов» вместо постоянной левой панели
+const glossaryLayout = rule(globals, '.glossary-layout');
+const glossaryPanel = rule(globals, '.glossary-panel');
 
 check(
-  'глоссарий: указатель — колонка и sticky на десктопе',
-  has(lettersBase, 'flex-direction', 'column') && has(lettersBase, 'position', 'sticky'),
-  lettersBase,
+  'глоссарий: раскладка в три колонки — термины, термин, содержание',
+  has(glossaryLayout, 'grid-template-columns', '240px') &&
+    has(glossaryLayout, 'grid-template-columns', 'minmax(0, 1fr)') &&
+    has(glossaryLayout, 'grid-template-columns', '260px'),
+  glossaryLayout,
 );
 
 check(
-  'глоссарий: на планшете указатель — строка с горизонтальным скроллом',
-  has(lettersTablet, 'flex-direction', 'row') && has(lettersTablet, 'overflow-x', 'auto'),
-  lettersTablet,
+  'глоссарий: панели закреплены под шапкой и тулбаром',
+  has(glossaryPanel, 'position', 'sticky') &&
+    has(glossaryPanel, 'top', 'var(--toolbar-h)') &&
+    has(glossaryPanel, 'max-height', '100vh') &&
+    has(glossaryPanel, 'overflow-y', 'auto'),
+  glossaryPanel,
 );
 
 check(
-  'глоссарий: раскладка «указатель + термины»',
-  has(rule(globals, '.glossary-layout'), 'grid-template-columns', '40px'),
+  'глоссарий: кнопка «Список терминов» скрыта на десктопе',
+  has(rule(globals, '.glossary-toggle'), 'display', 'none'),
+  rule(globals, '.glossary-toggle'),
 );
 
 check(
-  'глоссарий: одна колонка, когда букв нет',
-  has(rule(globals, '.glossary-layout--plain'), 'grid-template-columns', 'minmax(0, 1fr)'),
+  'глоссарий: на планшете панели в общем потоке',
+  has(rule(tablet, '.glossary-panel'), 'position', 'static') &&
+    has(rule(tablet, '.glossary-panel'), 'max-height', 'none'),
+  rule(tablet, '.glossary-panel'),
 );
 
 check(
-  'глоссарий: разметка указателя в компоненте',
-  glossarySource.includes('glossary-letters') &&
-    glossarySource.includes('glossary-letter') &&
-    glossarySource.includes('glossary-groups') &&
-    glossarySource.includes('scrollIntoView'),
+  'глоссарий: на планшете список терминов открывается кнопкой',
+  has(rule(tablet, '.glossary-toggle'), 'display', 'inline-flex') &&
+    has(rule(tablet, '.glossary-panel--terms'), 'display', 'none') &&
+    has(rule(tablet, '.glossary-panel--terms.is-open'), 'display', 'flex'),
+  `${rule(tablet, '.glossary-toggle')} | ${rule(tablet, '.glossary-panel--terms')}`,
+);
+
+check(
+  'глоссарий: разметка панелей в компонентах',
+  glossarySource.includes('glossary-layout') &&
+    glossarySource.includes('glossary-toggle') &&
+    glossarySource.includes('glossary__main') &&
+    termListSource.includes('glossary-panel glossary-panel--terms') &&
+    termListSource.includes('glossary-terms') &&
+    sectionsSource.includes('glossary-panel glossary-panel--sections') &&
+    sectionsSource.includes('glossary-sections'),
+);
+
+check(
+  'глоссарий: указатель букв — только при ручном порядке',
+  termListSource.includes("const letters = alphabetical ? []") &&
+    termListSource.includes('glossary-letters') &&
+    termListSource.includes('glossary-letter') &&
+    termListSource.includes('scrollIntoView'),
 );
 
 check(
@@ -237,7 +268,7 @@ const stickyPanels = [
   ['тест: группы вопросов', '.test-side'],
   ['курс: список блоков', '.course-layout__side'],
   ['курс: превью блока', '.course-layout__preview'],
-  ['глоссарий: указатель букв', '.glossary-letters'],
+  ['глоссарий: панели терминов и содержания', '.glossary-panel'],
   ['редактор: панель инструментов', '.toolbar'],
 ];
 
@@ -263,7 +294,7 @@ check(
 
 check(
   'содержание не уезжает под панель инструментов',
-  ['.theory__side', '.test-side', '.glossary-letters'].every((selector) =>
+  ['.theory__side', '.test-side', '.glossary-panel'].every((selector) =>
     String(valueOf(rule(globals, selector), 'top')).includes('var(--toolbar-h)'),
   ),
 );
@@ -280,7 +311,8 @@ check(
   'планшет: закрепление панелей снято, они идут в общем потоке',
   has(rule(atWidth(globalsMedia, 900), '.theory__side'), 'position', 'static') &&
     has(rule(atWidth(globalsMedia, 900), '.test-side'), 'position', 'static') &&
-    has(rule(atWidth(globalsMedia, 900), '.course-layout__side'), 'position', 'static'),
+    has(rule(atWidth(globalsMedia, 900), '.course-layout__side'), 'position', 'static') &&
+    has(rule(atWidth(globalsMedia, 900), '.glossary-panel'), 'position', 'static'),
 );
 
 const headerMargins =
@@ -288,8 +320,17 @@ const headerMargins =
 
 check(
   'внутренние переходы: цель не прячется под шапкой и тулбаром',
-  headerMargins.length >= 2 && globals.includes('[data-content-id],'),
+  headerMargins.length >= 1 &&
+    globals.includes('[data-content-id],') &&
+    globals.includes('[data-term-id],') &&
+    globals.includes('[data-memo-id]'),
   `scroll-margin-top с var(--app-header-h) и var(--toolbar-h): ${headerMargins.length}`,
+);
+
+check(
+  'глоссарий: переход по букве прокручивает список внутри панели',
+  termListSource.includes("querySelectorAll('li[data-term-id]')") &&
+    termListSource.includes("block: 'nearest'"),
 );
 
 // 6. Медиа и длинные строки не создают горизонтальный скролл

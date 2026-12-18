@@ -50,7 +50,22 @@ const PRINT_MEMO_SLIDE_SELECT = {
 const PRINT_TERM_SELECT = {
   id: true,
   term: true,
+  titleDoc: true,
   definition: true,
+  related: true,
+  order: true,
+};
+
+// Раздел глоссария (глоссарий) — верхний уровень блока; термины внутри
+// печатаются по алфавиту, поэтому клиент сортирует их сам.
+const PRINT_GLOSSARY_SECTION_SELECT = {
+  id: true,
+  title: true,
+  order: true,
+  terms: {
+    orderBy: [{ order: 'asc' }, { id: 'asc' }],
+    select: PRINT_TERM_SELECT,
+  },
 };
 
 const PRINT_BLOCK_SELECT = {
@@ -63,7 +78,10 @@ const PRINT_BLOCK_SELECT = {
   slides: { orderBy: [{ order: 'asc' }, { id: 'asc' }], select: PRINT_SLIDE_SELECT },
   questions: { orderBy: [{ order: 'asc' }], select: QUESTION_SELECT },
   memoSlides: { orderBy: [{ order: 'asc' }, { id: 'asc' }], select: PRINT_MEMO_SLIDE_SELECT },
-  terms: { orderBy: [{ term: 'asc' }], select: PRINT_TERM_SELECT },
+  glossarySections: {
+    orderBy: [{ order: 'asc' }, { id: 'asc' }],
+    select: PRINT_GLOSSARY_SECTION_SELECT,
+  },
 };
 
 export const COURSE_PRINT_SELECT = {
@@ -112,7 +130,15 @@ function toPrintBlock(block) {
         })),
       };
     case 'glossary':
-      return { ...base, terms: block.terms ?? [] };
+      return {
+        ...base,
+        glossarySections: (block.glossarySections ?? []).map((section) => ({
+          id: section.id,
+          title: section.title,
+          order: section.order,
+          terms: section.terms ?? [],
+        })),
+      };
     default:
       return base;
   }
