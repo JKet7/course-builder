@@ -10,6 +10,11 @@
  *
  * Модуль чистый: работает с объектами Prisma (или их копиями), в базу не
  * ходит. Поэтому его проверяет server/scripts/check-help.mjs без сервера.
+ *
+ * Фрагмент «Аудио» (ТЗ «Аудио», п. 3.1) сносок не даёт: в его data нет notes и
+ * links, поэтому collectPlainNotes/collectPlainLinks возвращают пустые списки.
+ * При этом он учитывается в blockUpdatedAt (перебор contents по updatedAt) и в
+ * проверке «блок не пустой» (блок с таким фрагментом уже считается заполненным).
  */
 
 import { contentBodyItems } from './contentBody.js';

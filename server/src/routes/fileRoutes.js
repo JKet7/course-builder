@@ -9,7 +9,7 @@ const auditFile = audit('File');
 
 router.use(requireAuth);
 
-// Картинки (до 5 МБ) и видео (до 200 МБ) для фрагментов: только admin/editor
+// Картинки (до 5 МБ), видео и аудио (до 200 МБ) для фрагментов: только admin/editor
 router.post('/', editorOnly, auditFile, uploadOneFile, createFile);
 router.delete('/:id', editorOnly, auditFile, deleteFile);
 

@@ -36,6 +36,9 @@ app.use(
   '/uploads',
   express.static(UPLOADS_DIR, {
     maxAge: '7d',
+    // Range-запросы (Accept-Ranges: bytes) нужны для перемотки длинных аудио:
+    // браузер догружает файл кусками и прыгает по времени, не скачивая всё.
+    acceptRanges: true,
     setHeaders: (res, filePath) => {
       if (filePath.toLowerCase().endsWith('.svg')) {
         res.setHeader('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'");

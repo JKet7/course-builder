@@ -6,12 +6,31 @@
  */
 
 import { docFromText, emptyDoc, isTiptapDoc } from './tiptap.js';
+import { AUDIO_MIME_ALIASES, AUDIO_MIME_EXT } from './uploads.js';
 
 /** Текущая версия формата TheoryContent.data. */
 export const CURRENT_DATA_VERSION = 1;
 
 /** Типы фрагментов контента слайда. */
-export const CONTENT_TYPES = ['text', 'table', 'image', 'video', 'important', 'checklist', 'code', 'replica'];
+export const CONTENT_TYPES = [
+  'text',
+  'table',
+  'image',
+  'video',
+  'audio',
+  'important',
+  'checklist',
+  'code',
+  'replica',
+];
+
+/**
+ * Блоки, в которых живут фрагменты контента: «Теория» (TheoryContent) и карточки
+ * «Памятка»/«Глоссарий» (тело карточки, contentBody v2). У «Теста» фрагментов
+ * нет вовсе — только вопросы, поэтому новый тип контента («Аудио») в тест не
+ * попадает: 400, как у видео и остальных не-тестовых типов.
+ */
+export const CONTENT_BLOCK_TYPES = ['theory', 'memo', 'glossary'];
 
 /** Допустимые ширины колонки в ряду (максимум 3 колонки). */
 export const CONTENT_WIDTHS = [33, 50, 66, 100];
@@ -87,6 +106,9 @@ export function defaultContentData(type) {
       };
     case 'video':
       return { url: '', caption: '', align: 'center', notes: [], links: [] };
+    case 'audio':
+      // Черновик: url заполняет редактор после загрузки файла или ввода ссылки
+      return { fileId: null, url: '', title: '', duration: 0, mimeType: '', size: 0, align: 'center' };
     case 'checklist':
       return { title: 'Чек-лист', columns: 1, items: [{ id: '1', text: '', checked: false }], notes: [], links: [] };
     case 'code':
@@ -660,6 +682,70 @@ const CONTENT_NORMALIZERS = {
   replica: normalizeDialog,
 };
 
+/* ------------------------------------------------------------ аудио (ТЗ «Аудио») */
+
+/** Выравнивание аудио внутри колонки (как у видео). */
+export const AUDIO_ALIGNS = ['left', 'center', 'right'];
+
+/** Подпись аудио — не длиннее 200 символов. */
+export const AUDIO_TITLE_LIMIT = 200;
+
+/** Белый список MIME фрагмента «Аудио»: те же форматы, что принимает загрузка файлов. */
+export const AUDIO_MIME_TYPES = Object.keys(AUDIO_MIME_EXT).filter(
+  (mime) => !AUDIO_MIME_ALIASES[mime],
+);
+
+/** Потолки duration и size — защита от мусора в JSON (40 минут и 200 МБ — в пределах). */
+export const AUDIO_LIMITS = { duration: 24 * 60 * 60, size: 10 * 1024 * 1024 * 1024 };
+
+/** Ссылка на аудио: только свой файл (/uploads/…) или прямой http(s)-адрес. */
+const AUDIO_URL_PATTERN = /^(\/uploads\/\S+|https?:\/\/\S+)$/i;
+
+/** Секунды с шагом 0.1; 0 — длительность ещё неизвестна (до loadedmetadata). */
+function normalizeAudioDuration(value) {
+  const number = Number(value);
+  if (!Number.isFinite(number) || number < 0) return 0;
+  return Math.min(Math.round(number * 10) / 10, AUDIO_LIMITS.duration);
+}
+
+/**
+ * Фрагмент «Аудио»: ссылка, подпись, длительность, выравнивание.
+ *
+ * В отличие от картинки и видео, неверный url или align — ошибка 400: запись
+ * должна ссылаться на файл, а черновик без ссылки редактор не отправляет
+ * (п. 6.5 ТЗ). Пустые данные (POST /api/contents без data) дают черновик
+ * с url: '' — их возвращает defaultContentData.
+ */
+function normalizeAudio(data) {
+  const url = asText(data.url).trim();
+
+  if (!AUDIO_URL_PATTERN.test(url)) {
+    return { ok: false, message: 'Ссылка на аудио: нужен адрес /uploads/… или http(s)://…' };
+  }
+
+  const align = asText(data.align, 'center');
+
+  if (!AUDIO_ALIGNS.includes(align)) {
+    return { ok: false, message: `Выравнивание: допустимые значения — ${AUDIO_ALIGNS.join(', ')}` };
+  }
+
+  const mimeType = asText(data.mimeType);
+  const fileId = asText(data.fileId).trim();
+
+  return {
+    ok: true,
+    data: {
+      fileId: fileId || null,
+      url,
+      title: asText(data.title).slice(0, AUDIO_TITLE_LIMIT),
+      duration: normalizeAudioDuration(data.duration),
+      mimeType: AUDIO_MIME_TYPES.includes(mimeType) ? mimeType : '',
+      size: asInt(data.size, 0, AUDIO_LIMITS.size, 0),
+      align,
+    },
+  };
+}
+
 /* --------------------------------------------------------- «Важное» (оформление) */
 
 /** Пределы оформления блока «Важное» (совпадает с client/src/utils/important.js). */
@@ -711,6 +797,10 @@ export function normalizeContentData(type, data) {
 
   const merged = { ...defaultContentData(type), ...data };
   const normalize = CONTENT_NORMALIZERS[type];
+
+  // Аудио — единственный тип, который проверяет ссылку и выравнивание строго
+  // (400 вместо подстановки значения по умолчанию).
+  if (type === 'audio') return normalizeAudio(merged);
 
   return { ok: true, data: normalize ? normalize(merged) : merged };
 }
