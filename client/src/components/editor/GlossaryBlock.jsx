@@ -5,6 +5,7 @@ import Icon from '../ui/Icon.jsx';
 import CsvImportModal from '../block/CsvImportModal.jsx';
 import TermCard from '../glossary/TermCard.jsx';
 import TermList from '../glossary/TermList.jsx';
+import TermNavigation from '../glossary/TermNavigation.jsx';
 import SectionsPanel from '../glossary/SectionsPanel.jsx';
 import { useInternalLink } from '../content/useInternalLink.js';
 import Toolbar from './toolbar/Toolbar.jsx';
@@ -101,6 +102,44 @@ export default function GlossaryBlock({ block }) {
     handledTerm.current = targetTermId;
     openTerm(targetTermId);
   }, [targetTermId, terms, openTerm]);
+
+  // Навигация «Пред. / След.» идёт по тому же списку, что видит пользователь;
+  // если активный термин скрыт фильтром — по всему разделу.
+  const navList = useMemo(() => {
+    const found = visible.findIndex((term) => term.id === activeTermId);
+    return found >= 0 ? visible : list;
+  }, [visible, list, activeTermId]);
+
+  const navIndex = navList.findIndex((term) => term.id === activeTermId);
+
+  const relatedTerms = useMemo(
+    () => (activeTerm?.related ?? []).map((id) => findTerm(terms, id)).filter(Boolean),
+    [activeTerm, terms],
+  );
+
+  const stepTerm = (delta) => {
+    const next = navList[navIndex + delta];
+    if (navIndex >= 0 && next) setActiveTerm(next.id);
+  };
+
+  // Горячие клавиши ← / → — как в iSpring; в полях ввода и редактора не мешаем
+  useEffect(() => {
+    const handler = (event) => {
+      if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+      if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+
+      const target = event.target;
+      const tag = target?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target?.isContentEditable) return;
+      if (navIndex < 0 || navList.length < 2) return;
+
+      event.preventDefault();
+      stepTerm(event.key === 'ArrowLeft' ? -1 : 1);
+    };
+
+    window.addEventListener('keydown', handler);
+    return () => window.removeEventListener('keydown', handler);
+  });
 
   const handleAdd = async (event) => {
     event.preventDefault();
@@ -250,16 +289,28 @@ export default function GlossaryBlock({ block }) {
 
           <div className="glossary__main">
             {activeTerm ? (
-              <TermCard
-                key={activeTerm.id}
-                term={activeTerm}
-                canEdit={canEdit}
-                checklistBlockId={block.id}
-                highlighted={activeTerm.id === targetTermId}
-                onLinkClick={onInternalLink}
-                onSave={updateTerm}
-                onDelete={() => setPendingDelete(activeTerm)}
-              />
+              <>
+                <TermCard
+                  key={activeTerm.id}
+                  term={activeTerm}
+                  canEdit={canEdit}
+                  checklistBlockId={block.id}
+                  related={relatedTerms}
+                  highlighted={activeTerm.id === targetTermId}
+                  onLinkClick={onInternalLink}
+                  onSave={updateTerm}
+                  onDelete={() => setPendingDelete(activeTerm)}
+                />
+
+                {navList.length > 1 && navIndex >= 0 && (
+                  <TermNavigation
+                    index={navIndex}
+                    total={navList.length}
+                    onPrev={() => stepTerm(-1)}
+                    onNext={() => stepTerm(1)}
+                  />
+                )}
+              </>
             ) : (
               <div className="empty-state empty-state--center glossary-term-empty">
                 <Icon name="book" size={32} />

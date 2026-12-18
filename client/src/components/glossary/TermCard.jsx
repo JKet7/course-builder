@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import Icon from '../ui/Icon.jsx';
 import ContentGrid from '../content/ContentGrid.jsx';
+import RelatedTerms from './RelatedTerms.jsx';
 import useAutoSave, { SAVE_STATUS_LABELS } from '../content/useAutoSave.js';
 import {
   CONTENT_BODY_VERSION,
@@ -23,6 +24,7 @@ export default function TermCard({
   onSave,
   onDelete,
   onLinkClick,
+  related = [],
   highlighted = false,
   checklistBlockId = null,
 }) {
@@ -94,6 +96,8 @@ export default function TermCard({
           checklistBlockId={checklistBlockId}
           onLinkClick={onLinkClick}
         />
+
+        <RelatedTerms terms={related} />
       </article>
     );
   }
@@ -139,6 +143,8 @@ export default function TermCard({
           onLinkClick={onLinkClick}
         />
       </div>
+
+      <RelatedTerms terms={related} />
     </article>
   );
 }

@@ -5288,6 +5288,43 @@ input.slide-head__title {
   align-self: flex-start;
 }
 
+/* Связанные термины внизу карточки */
+.term-card__related {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 10px;
+  border-top: 1px solid var(--color-border);
+}
+
+.term-card__related-title {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--color-text-muted);
+}
+
+.term-card__related-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.related-term {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 10px;
+  font-size: 13px;
+  color: var(--color-primary);
+  background: var(--color-surface-alt);
+  border-radius: 999px;
+}
+
+/* Навигация «Пред. / След.» под карточкой термина */
+.glossary-nav {
+  flex: 0 0 auto;
+}
+
 /* Импорт CSV */
 
 .csv-import {
