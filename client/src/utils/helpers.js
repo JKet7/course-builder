@@ -48,16 +48,31 @@ export function pluralize(count, forms) {
   return forms[2];
 }
 
-const BLOCK_BADGE_COLORS = {
-  theory: 'badge--blue',
-  test: 'badge--green',
-  memo: 'badge--orange',
-  glossary: 'badge--purple',
+/**
+ * Палитра типов блоков: один список имён цвета на бейдж (редактор),
+ * превью и рамку карточки в режиме чтения. Сами цвета рамки живут
+ * в переменных --color-block-* (styles/themes.css), бейджа — в .badge--*.
+ */
+const BLOCK_TYPE_COLORS = {
+  theory: 'blue',
+  test: 'green',
+  memo: 'orange',
+  glossary: 'purple',
 };
+
+/** Имя цвета типа блока: blue | green | orange | purple | gray. */
+export function getBlockTypeColor(type) {
+  return BLOCK_TYPE_COLORS[type] ?? 'gray';
+}
 
 /** CSS-класс бейджа по типу блока. */
 export function getBlockBadgeColor(type) {
-  return BLOCK_BADGE_COLORS[type] ?? 'badge--gray';
+  return `badge--${getBlockTypeColor(type)}`;
+}
+
+/** CSS-класс цветной рамки карточки блока в режиме чтения. */
+export function getBlockFrameColor(type) {
+  return `block-item--${getBlockTypeColor(type)}`;
 }
 
 /** Допустимые типы блоков (совпадает с server/src/controllers/blockController.js). */
@@ -85,6 +100,30 @@ const BLOCK_TYPE_ICONS = {
 /** Иконка типа блока (имя из ui/Icon.jsx). */
 export function getBlockIcon(type) {
   return BLOCK_TYPE_ICONS[type] ?? 'layers';
+}
+
+/**
+ * Кнопка перехода к блоку: подписи и подсказки по статусу прогресса читателя.
+ * Один список на карточку блока и превью, чтобы редактор и чтение не разошлись.
+ */
+export const BLOCK_ACTION_LABELS = {
+  not_started: 'Начать',
+  in_progress: 'Продолжить',
+  completed: 'Сначала',
+};
+
+export const BLOCK_ACTION_HINTS = {
+  not_started: 'Открыть блок',
+  in_progress: 'Продолжить с места остановки',
+  completed: 'Открыть блок заново',
+};
+
+/**
+ * Статус блока для кнопки перехода: сохранённый прогресс читателя
+ * (`block.progress.status`), а пока его нет — отметки чек-листа блока.
+ */
+export function getBlockActionStatus(block) {
+  return block?.progress?.status ?? (block?.checklistProgress ? 'in_progress' : 'not_started');
 }
 
 const BLOCK_CONTENT_FORMS = {

@@ -1145,6 +1145,41 @@ code {
   box-shadow: 0 6px 18px rgba(15, 23, 42, 0.1);
 }
 
+/* Режим чтения (uiMode = view или роль читателя): тип блока показывает цветная
+   рамка, бейджа и счётчика в карточке нет. Цвета — переменные --color-block-*
+   из themes.css (светлая и тёмная тема), они же у бейджей в редакторе. */
+.block-item--view {
+  border-width: 2px;
+}
+
+.block-item--view.block-item--blue {
+  border-color: var(--color-block-theory);
+}
+
+.block-item--view.block-item--green {
+  border-color: var(--color-block-test);
+}
+
+.block-item--view.block-item--orange {
+  border-color: var(--color-block-memo);
+}
+
+.block-item--view.block-item--purple {
+  border-color: var(--color-block-glossary);
+}
+
+/* Тип не задан или неизвестен — нейтральная рамка как в редакторе */
+.block-item--view.block-item--gray {
+  border-color: var(--color-border);
+}
+
+/* Наведение и выбранная карточка подсвечиваются основной темой и в чтении */
+.block-item--view:hover,
+.block-item--view.is-active {
+  border-color: var(--color-primary);
+  box-shadow: 0 6px 18px rgba(15, 23, 42, 0.1);
+}
+
 .block-item__main {
   display: flex;
   flex-direction: column;
@@ -1156,8 +1191,10 @@ code {
   text-decoration: none;
 }
 
+/* Длинное слово без пробелов не растягивает карточку на 375 px */
 .block-item__title {
   font-size: 16px;
+  overflow-wrap: anywhere;
   transition: color 0.15s ease;
 }
 
@@ -1177,9 +1214,19 @@ code {
   color: var(--color-text-muted);
 }
 
+/* Описание блока есть только в чтении: в редакторе строки нет в разметке */
+.block-item__description {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--color-text-muted);
+  overflow-wrap: anywhere;
+}
+
 .block-item__actions {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 4px;
 }
 
@@ -1280,9 +1327,11 @@ code {
   );
 }
 
+/* Длинное слово без пробелов не вылезает из превью на 375 px */
 .block-preview__title {
   font-size: 26px;
   color: #fff;
+  overflow-wrap: anywhere;
 }
 
 .block-preview__description {
@@ -1290,11 +1339,66 @@ code {
   font-size: 15px;
   line-height: 1.45;
   color: rgba(255, 255, 255, 0.9);
+  overflow-wrap: anywhere;
 }
 
 .block-preview__count {
   font-size: 13px;
   color: rgba(255, 255, 255, 0.78);
+}
+
+/* Режим чтения (uiMode = view или роль читателя): тип блока в превью показывает
+   цветная рамка, бейджа и счётчика в разметке нет. Цвета — те же переменные
+   --color-block-* из themes.css, что у рамки карточки блока (.block-item--view). */
+.block-preview--view {
+  border-width: 2px;
+}
+
+.block-preview--view.block-preview--blue {
+  border-color: var(--color-block-theory);
+}
+
+.block-preview--view.block-preview--green {
+  border-color: var(--color-block-test);
+}
+
+.block-preview--view.block-preview--orange {
+  border-color: var(--color-block-memo);
+}
+
+.block-preview--view.block-preview--purple {
+  border-color: var(--color-block-glossary);
+}
+
+/* Тип не задан или неизвестен — нейтральная рамка как в редакторе */
+.block-preview--view.block-preview--gray {
+  border-color: var(--color-border);
+}
+
+/* Кнопка перехода в чтении: «Начать › / Продолжить › / Сначала ›» поверх
+   затемнения превью, поэтому светлая плашка с тёмным текстом. */
+.block-preview__action {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 4px;
+  padding: 7px 16px;
+  font-size: 14px;
+  font-weight: 600;
+  color: #0f172a;
+  background: #fff;
+  border-radius: 999px;
+  transition: background-color 0.15s ease;
+}
+
+.block-preview__action:hover {
+  text-decoration: none;
+  background: rgba(255, 255, 255, 0.85);
+}
+
+.block-preview__action:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 2px;
 }
 
 /* Бейдж поверх превью: белый текст на цветном фоне типа */

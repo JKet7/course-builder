@@ -27,6 +27,13 @@
   /* Рамка блока «Важное» — на 18 % темнее фона (см. utils/important.js) */
   --color-important-border: #cfbec7;
 
+  /* Цвета типов блоков — цветная рамка карточки и превью в режиме чтения,
+     имена цветов те же, что у бейджей (.badge--blue / --green / --orange / --purple) */
+  --color-block-theory: #2563eb;
+  --color-block-test: #16a34a;
+  --color-block-memo: #ea580c;
+  --color-block-glossary: #7c3aed;
+
   --shadow-card: 0 1px 3px rgba(15, 23, 42, 0.08);
 }
 
@@ -48,6 +55,12 @@
 
   --color-important: #4a1d3a;
   --color-important-border: #3d1830;
+
+  /* В тёмной теме цвета типов светлее: рамка читается на тёмной поверхности */
+  --color-block-theory: #60a5fa;
+  --color-block-test: #4ade80;
+  --color-block-memo: #fb923c;
+  --color-block-glossary: #a78bfa;
 
   --shadow-card: 0 1px 3px rgba(0, 0, 0, 0.4);
 }

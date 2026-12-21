@@ -2,29 +2,24 @@ import { Link } from 'react-router-dom';
 import Icon from '../ui/Icon.jsx';
 import Menu from '../ui/Menu.jsx';
 import BlockBadge from './BlockBadge.jsx';
-import { getBlockContentLabel } from '../../utils/helpers.js';
-
-/**
- * Подписи кнопки действия. Статус приходит из прогресса читателя
- * (`block.progress.status`); пока прогресс не начат, показываем «Начать».
- */
-const ACTION_LABELS = {
-  not_started: 'Начать',
-  in_progress: 'Продолжить',
-  completed: 'Сначала',
-};
-
-const ACTION_HINTS = {
-  not_started: 'Открыть блок',
-  in_progress: 'Продолжить с места остановки',
-  completed: 'Открыть блок заново',
-};
+import {
+  BLOCK_ACTION_HINTS,
+  BLOCK_ACTION_LABELS,
+  getBlockActionStatus,
+  getBlockContentLabel,
+  getBlockFrameColor,
+  getBlockTypeLabel,
+} from '../../utils/helpers.js';
 
 /**
  * Карточка блока в левой панели страницы курса.
- * block: { id, type, title, contentCount, progress?, checklistProgress? }
+ * block: { id, type, title, description, contentCount, progress?, checklistProgress? }
  * checklistProgress — в блоке есть сохранённые отметки чек-листа (Правка 10);
  * тогда показывается кнопка «Сначала», сбрасывающая прогресс.
+ * canEdit — режим редактора (роль редактора и uiMode = edit): тогда видны
+ * бейдж типа, счётчик содержимого и меню ⋮, а рамка нейтральная. В чтении
+ * (роль читателя или uiMode = view) тип показывает цветная рамка, а внутри —
+ * название, описание и кнопка перехода; бейджа, счётчика и ⋮ в DOM нет.
  * onSelect — показать блок в превью (наведение и фокус);
  * onEdit/onDownload/onDuplicate/onDelete — действия редактора, без них меню скрыто.
  * Ручки-грипа нет: строку целиком тянет родитель (BlockList), поэтому
@@ -32,6 +27,7 @@ const ACTION_HINTS = {
  */
 export default function BlockCard({
   block,
+  canEdit = false,
   active = false,
   onSelect,
   onEdit,
@@ -42,16 +38,27 @@ export default function BlockCard({
   dragging = false,
   dropTarget = false,
 }) {
+  const reading = !canEdit;
   const progressActive = Boolean(block.checklistProgress);
-  const status = block.progress?.status ?? (progressActive ? 'in_progress' : 'not_started');
-  const action = ACTION_LABELS[status] ?? ACTION_LABELS.not_started;
-  const hasMenu = Boolean(onEdit || onDownload || onDuplicate || onDelete);
+  const status = getBlockActionStatus(block);
+  const action = BLOCK_ACTION_LABELS[status] ?? BLOCK_ACTION_LABELS.not_started;
+  const hasMenu = canEdit && Boolean(onEdit || onDownload || onDuplicate || onDelete);
+  const className = [
+    'block-item',
+    reading ? 'block-item--view' : '',
+    reading ? getBlockFrameColor(block.type) : '',
+    active ? 'is-active' : '',
+    dragging ? 'is-dragging' : '',
+    dropTarget ? 'is-drop-target' : '',
+  ]
+    .filter(Boolean)
+    .join(' ');
 
   return (
     <article
-      className={['block-item', active ? 'is-active' : '', dragging ? 'is-dragging' : '', dropTarget ? 'is-drop-target' : '']
-        .filter(Boolean)
-        .join(' ')}
+      className={className}
+      data-block-type={block.type}
+      aria-label={reading ? `Блок: ${getBlockTypeLabel(block.type).toLowerCase()}` : undefined}
       onMouseEnter={() => onSelect?.(block)}
     >
       <Link
@@ -62,10 +69,14 @@ export default function BlockCard({
       >
         <h3 className="block-item__title">{block.title}</h3>
 
-        <span className="block-item__meta">
-          <BlockBadge type={block.type} />
-          <span className="block-item__count">{getBlockContentLabel(block.type, block.contentCount)}</span>
-        </span>
+        {reading && block.description ? <p className="block-item__description">{block.description}</p> : null}
+
+        {!reading && (
+          <span className="block-item__meta">
+            <BlockBadge type={block.type} />
+            <span className="block-item__count">{getBlockContentLabel(block.type, block.contentCount)}</span>
+          </span>
+        )}
       </Link>
 
       <div className="block-item__actions">
@@ -81,7 +92,7 @@ export default function BlockCard({
           </button>
         )}
 
-        <Link className="block-item__action" to={`/block/${block.id}`} title={ACTION_HINTS[status]}>
+        <Link className="block-item__action" to={`/block/${block.id}`} title={BLOCK_ACTION_HINTS[status]}>
           {action}
           <Icon name="chevronRight" size={14} />
         </Link>

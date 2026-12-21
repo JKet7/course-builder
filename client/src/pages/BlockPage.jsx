@@ -46,7 +46,12 @@ export default function BlockPage() {
 
   const isEditor = useAuthStore((state) => state.isEditor);
   const openModal = useUiStore((state) => state.openModal);
+  const uiMode = useUiStore((state) => state.uiMode);
   const setLinkCourseId = useLinkStore((state) => state.setCourseId);
+
+  // Режим редактора: роль редактора и переключатель «Редактор» (uiMode = edit).
+  // В чтении в шапке блока остаётся только название — без бейджа типа и счётчика.
+  const canEdit = isEditor && uiMode === 'edit';
 
   useEffect(() => {
     fetchBlock(blockId);
@@ -81,7 +86,7 @@ export default function BlockPage() {
       <div className="page__head">
         <h1 className="page__title">{current?.title ?? (notFound || missing ? 'Блок не найден' : 'Загрузка…')}</h1>
 
-        {current && (
+        {current && canEdit && (
           <div className="block-page__meta">
             <BlockBadge type={current.type} />
             <span className="block-page__count">{getBlockContentLabel(current.type, current.contentCount)}</span>

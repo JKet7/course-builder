@@ -513,6 +513,98 @@ check(
     !printSource.includes('<audio'),
 );
 
+// 9. Карточка блока в режиме чтения на узком экране (375 px).
+// Цвет типа показывает рамка (2 px, переменные --color-block-* из themes.css),
+// бейджа и счётчика в разметке чтения нет, а название, описание и кнопки
+// переносятся, поэтому карточка не растягивает страницу.
+const themeVars = read('src/styles/themes.css');
+const blockCardSource = read('src/components/block/BlockCard.jsx');
+const blockPreviewSource = read('src/components/block/BlockPreview.jsx');
+
+const blockColors = [
+  ['blue', '--color-block-theory'],
+  ['green', '--color-block-test'],
+  ['orange', '--color-block-memo'],
+  ['purple', '--color-block-glossary'],
+];
+
+check(
+  'блок в чтении: рамка карточки 2 px, цвет по типу блока',
+  has(rule(globals, '.block-item--view'), 'border-width', '2px') &&
+    blockColors.every(([color, variable]) =>
+      has(rule(globals, `.block-item--view.block-item--${color}`), 'border-color', `var(${variable})`),
+    ),
+  `${rule(globals, '.block-item--view')} | ${rule(globals, '.block-item--view.block-item--blue')}`,
+);
+
+check(
+  'блок в чтении: рамка превью — тот же цвет и толщина',
+  has(rule(globals, '.block-preview--view'), 'border-width', '2px') &&
+    blockColors.every(([color, variable]) =>
+      has(rule(globals, `.block-preview--view.block-preview--${color}`), 'border-color', `var(${variable})`),
+    ),
+  `${rule(globals, '.block-preview--view')} | ${rule(globals, '.block-preview--view.block-preview--blue')}`,
+);
+
+check(
+  'блок в чтении: цвета рамок объявлены в светлой и тёмной теме',
+  blockColors.every(([, variable]) => (themeVars.match(new RegExp(`${variable}:`, 'g')) ?? []).length >= 2),
+  blockColors.map(([, variable]) => `${variable}: ${(themeVars.match(new RegExp(`${variable}:`, 'g')) ?? []).length}`).join(', '),
+);
+
+check(
+  'блок в чтении: на телефоне и узком экране рамка не сбрасывается',
+  [phone, narrow].every((scope) => !scope.includes('.block-item--view') && !scope.includes('.block-preview--view')),
+  'рамка задана только глобальными правилами',
+);
+
+check(
+  'блок в чтении: на 375 px у карточки меньше полей',
+  has(rule(narrow, '.block-item'), 'padding', '14px'),
+  rule(narrow, '.block-item'),
+);
+
+check(
+  'блок в чтении: длинные слова в названии и описании переносятся',
+  has(rule(globals, '.block-item__title'), 'overflow-wrap', 'anywhere') &&
+    has(rule(globals, '.block-item__description'), 'overflow-wrap', 'anywhere'),
+  `${rule(globals, '.block-item__title')} | ${rule(globals, '.block-item__description')}`,
+);
+
+check(
+  'блок в чтении: кнопки карточки переносятся на вторую строку',
+  has(rule(globals, '.block-item__actions'), 'flex-wrap', 'wrap'),
+  rule(globals, '.block-item__actions'),
+);
+
+check(
+  'превью в чтении: заголовок и описание переносятся по словам',
+  has(rule(globals, '.block-preview__title'), 'overflow-wrap', 'anywhere') &&
+    has(rule(globals, '.block-preview__description'), 'overflow-wrap', 'anywhere'),
+  `${rule(globals, '.block-preview__title')} | ${rule(globals, '.block-preview__description')}`,
+);
+
+check(
+  'блок в чтении: в карточке рамка, описание и кнопка, а бейдж и счётчик — только у редактора',
+  blockCardSource.includes('getBlockFrameColor') &&
+    blockCardSource.includes("'block-item--view'") &&
+    blockCardSource.includes('block-item__description') &&
+    blockCardSource.includes('block-item__action') &&
+    blockCardSource.includes('const reading = !canEdit;') &&
+    // Бейдж и счётчик стоят в одном условном блоке `{!reading && (...)}`: в
+    // разметке чтения их нет вовсе, а не скрыты стилями.
+    /!reading && \([\s\S]{0,400}BlockBadge[\s\S]{0,200}block-item__count/.test(blockCardSource),
+);
+
+check(
+  'превью в чтении: бейдж и счётчик — только у редактора, кнопка перехода — в чтении',
+  blockPreviewSource.includes('block-preview--view') &&
+    blockPreviewSource.includes('const reading = !canEdit;') &&
+    /!reading && <BlockBadge/.test(blockPreviewSource) &&
+    /reading \? \([\s\S]{0,400}block-preview__action/.test(blockPreviewSource) &&
+    /\) : \([\s\S]{0,160}block-preview__count/.test(blockPreviewSource),
+);
+
 const failed = results.filter((result) => !result.ok);
 for (const result of results) {
   console.log(`${result.ok ? 'PASS' : 'FAIL'}  ${result.name}${result.detail ? ` — ${result.detail}` : ''}`);

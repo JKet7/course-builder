@@ -158,7 +158,9 @@ try {
   );
   check('modal: предупреждение о блоках', deleteHtml.includes('3 блока'));
 
-  seed(useUiStore, { modal: null });
+  // Режим редактора: роль редактора и переключатель «Редактор» (uiMode = edit),
+  // иначе карточки блоков рисуются как в чтении — цветной рамкой без бейджа.
+  seed(useUiStore, { modal: null, uiMode: 'edit' });
 
   // 8. Страница курса: блоки, счётчики, действия редактора
   const { useBlockStore } = await vite.ssrLoadModule('/src/store/blockStore.js');
@@ -213,9 +215,13 @@ try {
 
   const courseHtml = render(App, '/course/course-1');
 
-  // Превью с обложкой рендерим напрямую: в списке первый блок без картинки
+  // Превью с обложкой рендерим напрямую: в списке первый блок без картинки.
+  // canEdit — вид редактора (бейдж и счётчик); превью в чтении проверяется ниже,
+  // там оно рендерится внутри роутера, потому что содержит кнопку перехода.
   const { default: BlockPreview } = await vite.ssrLoadModule('/src/components/block/BlockPreview.jsx');
-  const previewHtml = renderToStaticMarkup(React.createElement(BlockPreview, { block: sampleBlocks[2] }));
+  const previewHtml = renderToStaticMarkup(
+    React.createElement(BlockPreview, { block: sampleBlocks[2], canEdit: true }),
+  );
   check(
     'preview: обложка, бейдж и описание блока',
     previewHtml.includes('src="/uploads/cover.png"') &&
@@ -249,9 +255,19 @@ try {
       courseHtml.includes(label),
     ),
   );
+  // Menu выводит подпись дважды на меню (кнопка «⋮» и список role="menu"),
+  // поэтому считаем по title — он только у кнопки-триггера.
   check(
     'course: меню блока ⋮ у редактора',
-    (courseHtml.match(/aria-label="Действия с блоком"/g) ?? []).length === 3,
+    (courseHtml.match(/title="Действия с блоком"/g) ?? []).length === 3,
+  );
+  check(
+    'course: рамка карточек в редакторе нейтральная',
+    !courseHtml.includes('block-item--view') && !courseHtml.includes('block-preview--view'),
+  );
+  check(
+    'course: в превью редактора бейдж и счётчик',
+    courseHtml.includes('block-preview__badge') && courseHtml.includes('block-preview__count'),
   );
   check('course: счётчик блоков', courseHtml.includes('page__counter">3<'));
   check(
@@ -268,6 +284,36 @@ try {
   check('course (reader): кнопки «Начать» на месте', readerCourseHtml.includes('block-item__action'));
   check('course (reader): печать доступна', readerCourseHtml.includes('Печать / PDF'));
 
+  // Чтение: тип блока показывает цветная рамка, а бейджа, счётчика и меню ⋮
+  // в разметке нет (условный рендер, а не visibility:hidden).
+  check(
+    'course (reader): рамка карточки по типу блока',
+    ['blue', 'green', 'purple'].every((color) =>
+      readerCourseHtml.includes(`block-item--view block-item--${color}`),
+    ),
+  );
+  check(
+    'course (reader): название и описание блока в карточке',
+    readerCourseHtml.includes('Введение') && readerCourseHtml.includes('block-item__description'),
+  );
+  check(
+    'course (reader): aria-label с типом блока',
+    ['теория', 'тест', 'глоссарий'].every((label) => readerCourseHtml.includes(`aria-label="Блок: ${label}"`)),
+  );
+  check(
+    'course (reader): нет бейджа типа, счётчика и меню ⋮',
+    !readerCourseHtml.includes('badge badge--') &&
+      !readerCourseHtml.includes('block-item__count') &&
+      !readerCourseHtml.includes('title="Действия с блоком"'),
+  );
+  check(
+    'course (reader): превью с цветной рамкой, без бейджа и счётчика',
+    readerCourseHtml.includes('block-preview--view') &&
+      readerCourseHtml.includes('block-preview__action') &&
+      !readerCourseHtml.includes('block-preview__badge') &&
+      !readerCourseHtml.includes('block-preview__count'),
+  );
+
   // Правка 10: сохранённые отметки чек-листа меняют действие блока
   // и добавляют кнопку «Сначала» для сброса прогресса.
   setChecklistItemChecked('block-1', 'content-3', '1', true);
@@ -277,6 +323,12 @@ try {
     progressCourseHtml.includes('>Продолжить') &&
       (progressCourseHtml.match(/block-item__reset/g) ?? []).length === 1 &&
       progressCourseHtml.includes('Сбросить все отметки в чек-листах блока'),
+  );
+  // Превью берёт ту же карточку блока, поэтому кнопка перехода в нём
+  // тоже знает о сохранённой позиции читателя.
+  check(
+    'course (reader): кнопка превью следует прогрессу — «Продолжить»',
+    /block-preview__action[^>]*>Продолжить/.test(progressCourseHtml),
   );
 
   resetChecklistProgress('block-1');
@@ -357,6 +409,138 @@ try {
 
   seed(useUiStore, { modal: null });
 
+  // 8e. Все четыре типа блока: карточка и превью в чтении и в редакторе.
+  // В чтении тип показывает цветная рамка (.block-item--view.block-item--<цвет>,
+  // .block-preview--view.block-preview--<цвет>), а бейджа, счётчика и меню ⋮ нет.
+  // В редакторе — бейдж, счётчик и ⋮ на месте, а рамка нейтральная.
+  const typeBlocks = [
+    {
+      id: 'tb-1',
+      courseId: 'course-1',
+      type: 'theory',
+      title: 'Первый блок',
+      description: 'Описание первого блока',
+      coverImage: null,
+      contentCount: 2,
+      order: 0,
+    },
+    {
+      id: 'tb-2',
+      courseId: 'course-1',
+      type: 'test',
+      title: 'Второй блок',
+      description: 'Описание второго блока',
+      coverImage: null,
+      contentCount: 4,
+      order: 1,
+    },
+    {
+      id: 'tb-3',
+      courseId: 'course-1',
+      type: 'memo',
+      title: 'Третий блок',
+      description: '',
+      coverImage: null,
+      contentCount: 1,
+      order: 2,
+    },
+    {
+      id: 'tb-4',
+      courseId: 'course-1',
+      type: 'glossary',
+      title: 'Четвёртый блок',
+      description: 'Описание четвёртого блока',
+      coverImage: null,
+      contentCount: 7,
+      order: 3,
+    },
+  ];
+
+  seed(useCourseStore, {
+    currentCourse: { ...sampleCourse, blocksCount: 4 },
+    courseLoading: false,
+    courseError: null,
+    courseNotFound: false,
+  });
+  seed(useBlockStore, { courseId: 'course-1', blocks: typeBlocks, loading: false, loaded: true, error: null });
+  seed(useAuthStore, { isEditor: true, isAuthenticated: true });
+
+  // Редактор в режиме чтения (uiMode = view): роль есть, а вид — читательский.
+  seed(useUiStore, { uiMode: 'view', modal: null });
+  const viewTypesHtml = render(App, '/course/course-1');
+
+  check(
+    'course (view): цветная рамка по типу у всех четырёх типов',
+    ['blue', 'green', 'orange', 'purple'].every((color) =>
+      viewTypesHtml.includes(`block-item--view block-item--${color}`),
+    ),
+  );
+  check(
+    'course (view): aria-label с типом у каждого блока',
+    ['теория', 'тест', 'памятка', 'глоссарий'].every((label) =>
+      viewTypesHtml.includes(`aria-label="Блок: ${label}"`),
+    ),
+  );
+  check(
+    'course (view): название и описание (пустое описание не рисуется)',
+    ['Первый блок', 'Второй блок', 'Третий блок', 'Четвёртый блок'].every((title) => viewTypesHtml.includes(title)) &&
+      viewTypesHtml.includes('Описание первого блока') &&
+      (viewTypesHtml.match(/class="block-item__description"/g) ?? []).length === 3,
+  );
+  check(
+    'course (view): кнопка перехода у каждого блока',
+    (viewTypesHtml.match(/class="block-item__action"/g) ?? []).length === 4 && viewTypesHtml.includes('>Начать'),
+  );
+  check(
+    'course (view): нет бейджа типа, счётчика и меню ⋮',
+    ['Теория', 'Тест', 'Памятка', 'Глоссарий'].every((label) => !viewTypesHtml.includes(label)) &&
+      !viewTypesHtml.includes('badge badge--') &&
+      !viewTypesHtml.includes('block-item__count') &&
+      !viewTypesHtml.includes('title="Действия с блоком"'),
+  );
+  check(
+    'course (view): превью с цветной рамкой по типу, без бейджа и счётчика',
+    viewTypesHtml.includes('block-preview--view block-preview--blue') &&
+      viewTypesHtml.includes('block-preview__action') &&
+      !viewTypesHtml.includes('block-preview__badge') &&
+      !viewTypesHtml.includes('block-preview__count'),
+  );
+  check('course (view): плитки «Добавить блок» нет', !viewTypesHtml.includes('course-blocks__add'));
+
+  // Редактор в режиме редактора (uiMode = edit): всё как раньше.
+  seed(useUiStore, { uiMode: 'edit', modal: null });
+  const editTypesHtml = render(App, '/course/course-1');
+
+  check(
+    'course (edit): бейджи типов у всех четырёх типов',
+    ['blue', 'green', 'orange', 'purple'].every((color) => editTypesHtml.includes(`badge badge--${color}`)) &&
+      ['Теория', 'Тест', 'Памятка', 'Глоссарий'].every((label) => editTypesHtml.includes(label)),
+  );
+  check(
+    'course (edit): счётчики содержимого у всех четырёх типов',
+    editTypesHtml.includes('2 слайда') &&
+      editTypesHtml.includes('4 вопроса') &&
+      editTypesHtml.includes('1 слайд') &&
+      editTypesHtml.includes('7 терминов'),
+  );
+  check(
+    'course (edit): рамка карточек нейтральная',
+    !editTypesHtml.includes('block-item--view') && !editTypesHtml.includes('block-preview--view'),
+  );
+  check(
+    'course (edit): меню ⋮ у каждого блока',
+    (editTypesHtml.match(/title="Действия с блоком"/g) ?? []).length === 4,
+  );
+  check(
+    'course (edit): в превью бейдж и счётчик',
+    editTypesHtml.includes('block-preview__badge') && editTypesHtml.includes('block-preview__count'),
+  );
+  check('course (edit): плитка «Добавить блок» на месте', editTypesHtml.includes('course-blocks__add'));
+
+  // Возвращаем исходные данные для следующих разделов
+  seed(useCourseStore, { currentCourse: sampleCourse });
+  seed(useBlockStore, { courseId: 'course-1', blocks: sampleBlocks, loading: false, loaded: true, error: null });
+
   // 9. Страница блока «Теория» (Шаг 9)
   const { useContentStore } = await vite.ssrLoadModule('/src/store/contentStore.js');
   const { default: TheoryBlock } = await vite.ssrLoadModule('/src/components/editor/TheoryBlock.jsx');
@@ -425,6 +609,32 @@ try {
   check('block: заголовок и хлебные крошки', blockHtml.includes('Введение') && blockHtml.includes('/course/course-1'));
   check('block: бейдж типа и счётчик', blockHtml.includes('Теория') && blockHtml.includes('3 слайда'));
   check('block: кнопки редактора', blockHtml.includes('К курсу') && blockHtml.includes('Настройки') && blockHtml.includes('Удалить'));
+
+  // Режим чтения: в шапке страницы блока остаётся только название — бейджа
+  // типа и счётчика нет, как и в карточке блока на странице курса.
+  seed(useUiStore, { uiMode: 'view', modal: null });
+  const blockViewHtml = render(App, '/block/block-1');
+  check(
+    'block (view): в шапке только название — без бейджа типа и счётчика',
+    blockViewHtml.includes('Введение') &&
+      !blockViewHtml.includes('block-page__meta') &&
+      !blockViewHtml.includes('block-page__count') &&
+      !blockViewHtml.includes('3 слайда'),
+  );
+  check(
+    'block (view): хлебные крошки и кнопка «К курсу» на месте',
+    blockViewHtml.includes('/course/course-1') && blockViewHtml.includes('К курсу'),
+  );
+  // Читатель без переключателя режимов видит то же самое: только название
+  seed(useAuthStore, { isEditor: false, isAuthenticated: true });
+  seed(useUiStore, { uiMode: 'edit', modal: null });
+  const blockReaderHtml = render(App, '/block/block-1');
+  check(
+    'block (reader): в шапке нет бейджа типа и счётчика',
+    blockReaderHtml.includes('Введение') && !blockReaderHtml.includes('block-page__meta'),
+  );
+  seed(useAuthStore, { isEditor: true, isAuthenticated: true });
+  seed(useUiStore, { uiMode: 'edit', modal: null });
 
   const theoryHtml = render(TheoryBlock, '/block/block-1', { block: theoryBlock });
   check('theory: панель инструментов', theoryHtml.includes('toolbar') && theoryHtml.includes('Добавить контент'));

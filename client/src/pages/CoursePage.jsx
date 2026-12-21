@@ -64,7 +64,13 @@ export default function CoursePage() {
   const reorderBlocks = useBlockStore((state) => state.reorderBlocks);
 
   const openModal = useUiStore((state) => state.openModal);
+  const uiMode = useUiStore((state) => state.uiMode);
   const isEditor = useAuthStore((state) => state.isEditor);
+
+  // Режим редактора: роль редактора и переключатель «Редактор» (uiMode = edit).
+  // В чтении (uiMode = view или роль читателя) карточки блоков показывают тип
+  // цветной рамкой, без бейджа, счётчика и меню ⋮; действия редактора скрыты.
+  const canEdit = isEditor && uiMode === 'edit';
 
   const blockFileRef = useRef(null);
   const [previewId, setPreviewId] = useState(null);
@@ -81,7 +87,6 @@ export default function CoursePage() {
   const blocks = sameCourse ? allBlocks : EMPTY_BLOCKS;
   const loaded = sameCourse && blocksLoaded;
   const loading = courseLoading || (blocksLoading && !loaded);
-  const preview = blocks.find((block) => block.id === previewId) ?? blocks[0] ?? null;
 
   // Правка 10: отметки чек-листов живут в localStorage этого браузера.
   // Revision пересчитывает карточки после кнопки «Сначала».
@@ -93,6 +98,10 @@ export default function CoursePage() {
       })),
     [blocks, checklistRevision],
   );
+
+  // Превью берёт ту же карточку блока: кнопка перехода в чтении знает
+  // о сохранённой позиции читателя (отметки чек-листов).
+  const preview = blockCards.find((block) => block.id === previewId) ?? blockCards[0] ?? null;
 
   useEffect(() => {
     fetchCourse(courseId);
@@ -381,19 +390,20 @@ export default function CoursePage() {
             <BlockList
               blocks={blockCards}
               activeId={preview?.id ?? null}
+              canEdit={canEdit}
               onSelect={(block) => setPreviewId(block.id)}
-              onAdd={isEditor ? () => openModal('block-create', { courseId }) : undefined}
-              onEdit={isEditor ? (block) => openModal('block-edit', block) : undefined}
-              onDownload={isEditor ? handleDownloadBlock : undefined}
-              onDuplicate={isEditor ? handleDuplicate : undefined}
-              onDelete={isEditor ? (block) => openModal('block-delete', block) : undefined}
+              onAdd={canEdit ? () => openModal('block-create', { courseId }) : undefined}
+              onEdit={canEdit ? (block) => openModal('block-edit', block) : undefined}
+              onDownload={canEdit ? handleDownloadBlock : undefined}
+              onDuplicate={canEdit ? handleDuplicate : undefined}
+              onDelete={canEdit ? (block) => openModal('block-delete', block) : undefined}
               onResetChecklist={handleResetChecklist}
-              onReorder={isEditor ? handleReorderBlocks : undefined}
+              onReorder={canEdit ? handleReorderBlocks : undefined}
             />
           </aside>
 
           <div className="course-layout__preview" aria-live="polite">
-            <BlockPreview block={preview} />
+            <BlockPreview block={preview} canEdit={canEdit} />
           </div>
         </div>
       )}

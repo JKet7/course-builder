@@ -6,6 +6,8 @@ import BlockCard from './BlockCard.jsx';
 
 /**
  * Левая панель страницы курса: поиск по названию и список блоков.
+ * canEdit — режим редактора (роль редактора и uiMode = edit): карточки
+ * показывают бейдж типа, счётчик и меню ⋮; в чтении — цветную рамку и описание.
  * onAdd — карточка «Добавить блок» в конце списка (только редактору);
  * остальные действия прокидываются в карточку и рисуют меню ⋮.
  * onReorder(orderedIds) — порядок блоков после drag&drop: ручки-грипа нет,
@@ -16,6 +18,7 @@ import BlockCard from './BlockCard.jsx';
 export default function BlockList({
   blocks,
   activeId,
+  canEdit = false,
   onSelect,
   onAdd,
   onEdit,
@@ -69,6 +72,7 @@ export default function BlockList({
               <BlockCard
                 block={block}
                 active={block.id === activeId}
+                canEdit={canEdit}
                 onSelect={onSelect}
                 onEdit={onEdit ? () => onEdit(block) : undefined}
                 onDownload={onDownload ? () => onDownload(block) : undefined}
