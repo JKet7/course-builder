@@ -4,6 +4,8 @@ import {
   deleteQuestion,
   duplicateQuestion,
   listQuestions,
+  reorderOptions,
+  reorderPairs,
   reorderQuestions,
   updateQuestion,
 } from '../controllers/testQuestionController.js';
@@ -30,12 +32,19 @@ const reorderRules = {
   orderedIds: { required: true, type: 'array', minLength: 1, label: 'Список id' },
 };
 
+// Перестановка вариантов и пар внутри вопроса: тело — только полный порядок id.
+const reorderItemsRules = {
+  orderedIds: { required: true, type: 'array', minLength: 1, label: 'Список id' },
+};
+
 router.use(requireAuth);
 
 router.get('/', listQuestions);
 router.put('/reorder', editorOnly, validate(reorderRules), auditQuestion, reorderQuestions);
 router.post('/', editorOnly, validate(createRules), auditQuestion, createQuestion);
 router.post('/:id/duplicate', editorOnly, auditQuestion, duplicateQuestion);
+router.put('/:id/options/reorder', editorOnly, validate(reorderItemsRules), auditQuestion, reorderOptions);
+router.put('/:id/pairs/reorder', editorOnly, validate(reorderItemsRules), auditQuestion, reorderPairs);
 router.put('/:id', editorOnly, validate(updateRules), auditQuestion, updateQuestion);
 router.delete('/:id', editorOnly, auditQuestion, deleteQuestion);
 

@@ -1340,6 +1340,276 @@ try {
 
   colorRoot.unmount();
   colorEditor.destroy();
+
+  // ===== Перестановка строк вопроса указателем (jsdom) =====
+  // Строки вариантов и пар тянутся указателем, а не нативным HTML5-drag: поля
+  // ввода занимают почти всю строку и блокировали бы его. Жест слушает документ,
+  // поэтому проверяем его целиком: нажатие на поле, сдвиг вниз, линия-индикатор,
+  // бросок и один запрос reorder.
+  const { default: QuestionCard } = await vite.ssrLoadModule('/src/components/test/QuestionCard.jsx');
+
+  const pointerEvent = (type, init = {}) => {
+    const event = new dom.window.MouseEvent(type, {
+      bubbles: true,
+      cancelable: true,
+      clientX: init.x ?? 0,
+      clientY: init.y ?? 0,
+      button: init.button ?? 0,
+    });
+    // MouseEvent в jsdom не знает полей указателя — жест читает их сам.
+    Object.defineProperty(event, 'pointerId', { value: init.pointerId ?? 1, configurable: true });
+    Object.defineProperty(event, 'pointerType', { value: init.pointerType ?? 'mouse', configurable: true });
+    Object.defineProperty(event, 'isPrimary', { value: true, configurable: true });
+    return event;
+  };
+
+  // Строки вопроса идут стопкой по 40 px: центр i-й — 120 + i * 50, верхняя
+  // половина строки — слот «до», нижняя — «после».
+  const ROW_TOP = 100;
+  const ROW_STEP = 50;
+  const rowCenter = (index) => ROW_TOP + index * ROW_STEP + 20;
+  const stubRowRects = (hostNode, selector) => {
+    const rows = [...hostNode.querySelectorAll(selector)];
+    rows.forEach((row, index) => {
+      const top = ROW_TOP + index * ROW_STEP;
+      row.getBoundingClientRect = () => {
+        const rect = { top, bottom: top + 40, left: 0, right: 400, width: 400, height: 40, x: 0, y: top };
+        rect.toJSON = () => rect;
+        return rect;
+      };
+    });
+    return rows;
+  };
+
+  const singleQuestion = {
+    id: 'q-1',
+    type: 'single',
+    data: { text: 'Вопрос' },
+    options: [
+      { id: 'o-1', text: 'Первый', isCorrect: true },
+      { id: 'o-2', text: 'Второй', isCorrect: false },
+      { id: 'o-3', text: 'Третий', isCorrect: false },
+    ],
+    pairs: [],
+    explanation: null,
+    groupId: null,
+  };
+  const matchQuestion = {
+    id: 'q-2',
+    type: 'match',
+    data: { text: 'Соответствие' },
+    options: [],
+    pairs: [
+      { id: 'p-1', left: 'Понятие 1', right: 'Значение 1' },
+      { id: 'p-2', left: 'Понятие 2', right: 'Значение 2' },
+    ],
+    explanation: null,
+    groupId: null,
+  };
+
+  const mountQuestion = async (question) => {
+    const hostNode = document.createElement('div');
+    document.body.appendChild(hostNode);
+    const rootNode = createRoot(hostNode);
+    const calls = { options: [], pairs: [] };
+
+    rootNode.render(
+      createElement(QuestionCard, {
+        question,
+        index: 0,
+        onSave: async () => ({ ok: true }),
+        onReorderOptions: async (id, from, to) => {
+          calls.options.push({ id, from, to });
+          return { ok: true };
+        },
+        onReorderPairs: async (id, from, to) => {
+          calls.pairs.push({ id, from, to });
+          return { ok: true };
+        },
+      }),
+    );
+
+    await waitFor(() => Boolean(hostNode.querySelector('.question-card')));
+    return { hostNode, rootNode, calls };
+  };
+
+  const rowTexts = (hostNode, selector) =>
+    [...hostNode.querySelectorAll(selector)].map((node) => node.value ?? '').join(',');
+  const singleCard = await mountQuestion(singleQuestion);
+  const optionRows = stubRowRects(singleCard.hostNode, '.option-row');
+  const optionField = optionRows[0].querySelector('.option-row__text');
+
+  // Нажатие на поле ввода и сдвиг вниз: строку тянем из любого её места.
+  optionField.dispatchEvent(pointerEvent('pointerdown', { x: 60, y: rowCenter(0) }));
+  document.dispatchEvent(pointerEvent('pointermove', { x: 60, y: rowCenter(0) + 9 }));
+  await waitFor(() => Boolean(singleCard.hostNode.querySelector('.option-row.is-dragging')));
+  check(
+    'строки вопроса: строка варианта тянется из поля ввода вниз',
+    optionRows[0].classList.contains('is-dragging') && document.body.style.cursor === 'grabbing',
+    `${optionRows[0].className} / cursor=${document.body.style.cursor}`,
+  );
+
+  // Пока указатель на строке, родной drag карточки выключен: иначе Chromium
+  // начинает тащить карточку, шлёт pointercancel — и жест строки умирает.
+  const singleCardNode = singleCard.hostNode.querySelector('.question-card');
+  check(
+    'строки вопроса: пока кнопка нажата на строке, карточка не тянется родным drag',
+    singleCardNode.draggable === false,
+    `draggable=${singleCardNode.draggable}`,
+  );
+
+  document.dispatchEvent(pointerEvent('pointermove', { x: 60, y: rowCenter(2) + 10 }));
+  await waitFor(() => optionRows[2].classList.contains('is-drop-after'));
+  check(
+    'строки вопроса: место вставки — под строкой под курсором',
+    optionRows[2].classList.contains('is-drop-after') &&
+      !optionRows[0].classList.contains('is-drop-before') &&
+      !optionRows[1].classList.contains('is-drop-after'),
+    optionRows.map((row) => row.className).join(' | '),
+  );
+
+  document.dispatchEvent(pointerEvent('pointerup', { x: 60, y: rowCenter(2) + 10 }));
+  await waitFor(() => singleCard.calls.options.length > 0);
+  await tick();
+  check(
+    'строки вопроса: бросок меняет порядок и шлёт один reorder',
+    singleCard.calls.options.length === 1 &&
+      singleCard.calls.options[0].id === 'q-1' &&
+      singleCard.calls.options[0].from === 0 &&
+      singleCard.calls.options[0].to === 2 &&
+      rowTexts(singleCard.hostNode, '.option-row__text') === 'Второй,Третий,Первый' &&
+      !singleCard.hostNode.querySelector('.option-row.is-dragging') &&
+      document.body.style.cursor !== 'grabbing',
+    `${JSON.stringify(singleCard.calls.options)} / ${rowTexts(singleCard.hostNode, '.option-row__text')}`,
+  );
+
+  check(
+    'строки вопроса: после броска карточку снова можно тащить за свободные места',
+    singleCardNode.draggable === true,
+    `draggable=${singleCardNode.draggable}`,
+  );
+
+  // Клик, которым закончилось перетаскивание, не отмечает верный вариант.
+  const firstMark = singleCard.hostNode.querySelector('.option-row__mark input');
+  firstMark.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true, cancelable: true }));
+  await tick();
+  check(
+    'строки вопроса: клик после броска не отмечает верный вариант',
+    firstMark.checked === false,
+    `checked=${firstMark.checked}`,
+  );
+
+  singleCard.rootNode.unmount();
+  singleCard.hostNode.remove();
+  // Сдвиг вбок в поле ввода — выделение текста, а не перестановка.
+  const fieldCard = await mountQuestion(singleQuestion);
+  const fieldCardNode = fieldCard.hostNode.querySelector('.question-card');
+  const fieldRows = stubRowRects(fieldCard.hostNode, '.option-row');
+  const fieldInput = fieldRows[0].querySelector('.option-row__text');
+  fieldInput.dispatchEvent(pointerEvent('pointerdown', { x: 60, y: rowCenter(0) }));
+  document.dispatchEvent(pointerEvent('pointermove', { x: 74, y: rowCenter(0) }));
+  await tick();
+  // Карточка не должна «уехать» вместо выделения: её родной drag ещё выключен.
+  const horizontalDraggable = fieldCardNode.draggable;
+  document.dispatchEvent(pointerEvent('pointerup', { x: 74, y: rowCenter(0) }));
+  await tick();
+  check(
+    'строки вопроса: сдвиг вбок в поле — выделение текста, а не перестановка',
+    !fieldCard.hostNode.querySelector('.option-row.is-dragging') && fieldCard.calls.options.length === 0,
+    fieldCard.calls.options.length ? JSON.stringify(fieldCard.calls.options) : 'перестановки нет',
+  );
+  check(
+    'строки вопроса: сдвиг вбок в поле держит карточку неподвижной до отпускания кнопки',
+    horizontalDraggable === false && fieldCardNode.draggable === true,
+    `во время сдвига draggable=${horizontalDraggable}, после отпускания=${fieldCardNode.draggable}`,
+  );
+
+  // Выше списка места для вставки нет: бросок туда ничего не меняет.
+  fieldRows[1].querySelector('.option-row__text').dispatchEvent(
+    pointerEvent('pointerdown', { x: 60, y: rowCenter(1) }),
+  );
+  document.dispatchEvent(pointerEvent('pointermove', { x: 60, y: rowCenter(1) + 9 }));
+  await waitFor(() => Boolean(fieldCard.hostNode.querySelector('.option-row.is-dragging')));
+  document.dispatchEvent(pointerEvent('pointermove', { x: 60, y: ROW_TOP - 60 }));
+  await tick();
+  const outsideIndicator = fieldCard.hostNode.querySelector('.is-drop-before, .is-drop-after');
+  document.dispatchEvent(pointerEvent('pointerup', { x: 60, y: ROW_TOP - 60 }));
+  await tick();
+  check(
+    'строки вопроса: выше списка места вставки нет — порядок не меняется',
+    !outsideIndicator &&
+      fieldCard.calls.options.length === 0 &&
+      rowTexts(fieldCard.hostNode, '.option-row__text') === 'Первый,Второй,Третий',
+    outsideIndicator ? outsideIndicator.className : 'индикатора нет',
+  );
+
+  // Esc отменяет перестановку, начатую указателем.
+  fieldInput.dispatchEvent(pointerEvent('pointerdown', { x: 60, y: rowCenter(0) }));
+  document.dispatchEvent(pointerEvent('pointermove', { x: 60, y: rowCenter(0) + 9 }));
+  await waitFor(() => Boolean(fieldCard.hostNode.querySelector('.option-row.is-dragging')));
+  document.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+  await waitFor(() => !fieldCard.hostNode.querySelector('.option-row.is-dragging'));
+  document.dispatchEvent(pointerEvent('pointermove', { x: 60, y: rowCenter(2) + 10 }));
+  document.dispatchEvent(pointerEvent('pointerup', { x: 60, y: rowCenter(2) + 10 }));
+  await tick();
+  check(
+    'строки вопроса: Esc отменяет перетаскивание',
+    fieldCard.calls.options.length === 0 &&
+      rowTexts(fieldCard.hostNode, '.option-row__text') === 'Первый,Второй,Третий' &&
+      document.body.style.cursor !== 'grabbing',
+    fieldCard.calls.options.length ? JSON.stringify(fieldCard.calls.options) : 'запросов нет',
+  );
+
+  // Родной drag карточки: dragstart приходит на саму карточку, поэтому смотрим,
+  // где нажали, — из поля ввода карточка не тянется, а за шапку тянется.
+  const cardDragStart = (downTarget) => {
+    downTarget.dispatchEvent(pointerEvent('pointerdown', { x: 10, y: 10 }));
+    const start = new dom.window.Event('dragstart', { bubbles: true, cancelable: true });
+    fieldCardNode.dispatchEvent(start);
+    return start.defaultPrevented;
+  };
+  const dragFromQuestion = cardDragStart(fieldCard.hostNode.querySelector('.question-card__question'));
+  const dragFromHead = cardDragStart(fieldCard.hostNode.querySelector('.question-card__head'));
+  check(
+    'карточка вопроса: из поля drag отменяется, за шапку карточка тянется',
+    dragFromQuestion === true && dragFromHead === false,
+    `из поля prevented=${dragFromQuestion}, из шапки prevented=${dragFromHead}`,
+  );
+
+  fieldCard.rootNode.unmount();
+  fieldCard.hostNode.remove();
+  // Пары «Понятие ↔ Значение» тянутся тем же жестом.
+  const matchCard = await mountQuestion(matchQuestion);
+  const pairRows = stubRowRects(matchCard.hostNode, '.pair-row');
+  pairRows[0].querySelector('input').dispatchEvent(pointerEvent('pointerdown', { x: 30, y: rowCenter(0) }));
+  document.dispatchEvent(pointerEvent('pointermove', { x: 30, y: rowCenter(1) + 10 }));
+  await waitFor(() => Boolean(matchCard.hostNode.querySelector('.pair-row.is-dragging')));
+  document.dispatchEvent(pointerEvent('pointermove', { x: 30, y: rowCenter(1) + 10 }));
+  await waitFor(() => pairRows[1].classList.contains('is-drop-after'));
+  check(
+    'строки вопроса: пара тянется из поля и показывает место вставки',
+    pairRows[0].classList.contains('is-dragging') && pairRows[1].classList.contains('is-drop-after'),
+    pairRows.map((row) => row.className).join(' | '),
+  );
+  document.dispatchEvent(pointerEvent('pointerup', { x: 30, y: rowCenter(1) + 10 }));
+  await waitFor(() => matchCard.calls.pairs.length > 0);
+  await tick();
+  const pairLefts = [...matchCard.hostNode.querySelectorAll('.pair-row')]
+    .map((row) => row.querySelector('input').value)
+    .join(',');
+  check(
+    'строки вопроса: бросок пары меняет порядок и шлёт reorder пар',
+    matchCard.calls.pairs.length === 1 &&
+      matchCard.calls.pairs[0].id === 'q-2' &&
+      matchCard.calls.pairs[0].from === 0 &&
+      matchCard.calls.pairs[0].to === 1 &&
+      pairLefts === 'Понятие 2,Понятие 1' &&
+      matchCard.calls.options.length === 0,
+    `${JSON.stringify(matchCard.calls.pairs)} / ${pairLefts}`,
+  );
+
+  matchCard.rootNode.unmount();
+  matchCard.hostNode.remove();
 } finally {
   await vite.close();
 }

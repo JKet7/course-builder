@@ -23,6 +23,7 @@ import {
   BRANCH_QUESTION_TYPES,
   dragReorder,
   incompatibleBranchQuestions,
+  moveItem,
   shortQuestionText,
 } from '../../utils/testEditor.js';
 import { readEditorState, writeEditorState } from '../../utils/testEditorMemory.js';
@@ -59,6 +60,8 @@ export default function TestEditor({ block }) {
   const deleteQuestion = useTestStore((state) => state.deleteQuestion);
   const duplicateQuestion = useTestStore((state) => state.duplicateQuestion);
   const reorderQuestions = useTestStore((state) => state.reorderQuestions);
+  const reorderOptions = useTestStore((state) => state.reorderOptions);
+  const reorderPairs = useTestStore((state) => state.reorderPairs);
 
   const sameBlock = storeBlockId === block.id;
 
@@ -423,6 +426,25 @@ export default function TestEditor({ block }) {
     if (ids) reorderQuestions(block.id, ids);
   };
 
+  /**
+   * Порядок вариантов (kind = 'options') или пар (kind = 'pairs') внутри вопроса.
+   * id берём из свежего состояния стора: полное автосохранение пересоздаёт
+   * варианты и пары с новыми id. Стор меняет порядок сразу и сохраняет его одним
+   * запросом …/reorder, при ошибке возвращает прежний порядок.
+   */
+  const reorderQuestionRows = (kind, questionId, from, to) => {
+    const state = useTestStore.getState();
+    const question = state.questions.find((item) => item.id === questionId);
+    const items = (kind === 'options' ? question?.options : question?.pairs) ?? [];
+    const orderedIds = moveItem(items.map((item) => item.id), from, to);
+
+    if (!orderedIds) return Promise.resolve({ ok: false, message: 'Порядок не изменился' });
+
+    return kind === 'options'
+      ? reorderOptions(questionId, orderedIds)
+      : reorderPairs(questionId, orderedIds);
+  };
+
   const showSkeleton = list.length === 0 && (loading || !sameBlock);
   const showEmpty = sameBlock && loaded && !loading && list.length === 0 && !error;
 
@@ -524,6 +546,10 @@ export default function TestEditor({ block }) {
               }}
               onDeactivate={() => setActiveId(null)}
               onSave={updateQuestion}
+              onReorderOptions={(questionId, from, to) =>
+                reorderQuestionRows('options', questionId, from, to)
+              }
+              onReorderPairs={(questionId, from, to) => reorderQuestionRows('pairs', questionId, from, to)}
               onDuplicate={() => handleDuplicate(question)}
               onDelete={() => setPendingDelete({ kind: 'question', item: question })}
               onDragStart={handleDragStart(question.id)}

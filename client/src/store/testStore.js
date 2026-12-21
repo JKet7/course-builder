@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import api, { checkApi, errorKindOf, getErrorMessage } from '../api/axios.js';
 import { DEFAULT_SETTINGS } from '../utils/testRun.js';
+import { reorderById } from '../utils/testEditor.js';
 
 const EMPTY = {
   blockId: null,
@@ -13,6 +14,10 @@ const EMPTY = {
   /** Характер ошибки загрузки: offline | server | request (см. api/axios.js) */
   errorKind: null,
 };
+
+/** Вопрос с подменённой частью (варианты ответа, пары) — для перестановки. */
+const patchQuestion = (questions, questionId, patch) =>
+  questions.map((question) => (question.id === questionId ? { ...question, ...patch } : question));
 
 
 /**
@@ -211,5 +216,47 @@ export const useTestStore = create((set, get) => ({
   moveQuestion: (blockId, questionId, delta) => {
     const ids = movedIds(get().questions.map((question) => question.id), questionId, delta);
     return ids ? get().reorderQuestions(blockId, ids) : Promise.resolve({ ok: false });
+  },
+
+  /**
+   * PUT /questions/:id/options/reorder — порядок вариантов уходит одним
+   * запросом с полным списком id. Оптимистично: строка сразу встаёт на новое
+   * место, а при ошибке порядок возвращается к прежнему.
+   */
+  reorderOptions: async (questionId, orderedIds) => {
+    const prevOptions = get().questions.find((question) => question.id === questionId)?.options ?? null;
+    const nextOptions = reorderById(prevOptions, orderedIds);
+
+    if (!nextOptions) return { ok: false };
+
+    set({ questions: patchQuestion(get().questions, questionId, { options: nextOptions }) });
+
+    try {
+      const { data } = await api.put(`/questions/${questionId}/options/reorder`, { orderedIds });
+      set({ questions: patchQuestion(get().questions, questionId, { options: data.options }) });
+      return { ok: true, options: data.options };
+    } catch (error) {
+      set({ questions: patchQuestion(get().questions, questionId, { options: prevOptions }) });
+      return { ok: false, message: getErrorMessage(error, 'Не удалось изменить порядок вариантов') };
+    }
+  },
+
+  /** PUT /questions/:id/pairs/reorder — то же для пар «Соответствия» */
+  reorderPairs: async (questionId, orderedIds) => {
+    const prevPairs = get().questions.find((question) => question.id === questionId)?.pairs ?? null;
+    const nextPairs = reorderById(prevPairs, orderedIds);
+
+    if (!nextPairs) return { ok: false };
+
+    set({ questions: patchQuestion(get().questions, questionId, { pairs: nextPairs }) });
+
+    try {
+      const { data } = await api.put(`/questions/${questionId}/pairs/reorder`, { orderedIds });
+      set({ questions: patchQuestion(get().questions, questionId, { pairs: data.pairs }) });
+      return { ok: true, pairs: data.pairs };
+    } catch (error) {
+      set({ questions: patchQuestion(get().questions, questionId, { pairs: prevPairs }) });
+      return { ok: false, message: getErrorMessage(error, 'Не удалось изменить порядок пар') };
+    }
   },
 }));

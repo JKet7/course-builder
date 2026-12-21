@@ -108,6 +108,87 @@ export function dragReorder(ids, dragId, targetId) {
   return next;
 }
 
+/**
+ * Новый порядок элементов по списку id (варианты ответа, пары, вопросы):
+ * копия списка, где элементы идут в порядке orderedIds.
+ * null — наборы id не совпадают (элемент успели удалить или добавить в
+ * другом окне), id повторяются или переставлять нечего: такую перестановку
+ * отправлять нельзя.
+ */
+export function reorderById(items, orderedIds) {
+  const list = items ?? [];
+  const ids = orderedIds ?? [];
+
+  if (!list.length || list.length !== ids.length || new Set(ids).size !== ids.length) return null;
+
+  const byId = new Map(list.map((item) => [item.id, item]));
+  const next = ids.map((id) => byId.get(id));
+
+  return next.every(Boolean) ? next : null;
+}
+
+/**
+ * Перестановка списка по индексам: элемент from встаёт на место to, остальные
+ * сдвигаются, «дыр» не остаётся. Копия списка (исходный не меняется); null —
+ * индексы вне списка или двигать некуда.
+ */
+export function moveItem(items, from, to) {
+  const list = Array.isArray(items) ? items : [];
+
+  if (!Number.isInteger(from) || !Number.isInteger(to)) return null;
+  if (from < 0 || from >= list.length || to < 0 || to >= list.length || from === to) return null;
+
+  const next = [...list];
+  next.splice(to, 0, next.splice(from, 1)[0]);
+  return next;
+}
+
+/**
+ * Слот вставки по курсору: место между строками (0 — перед первой,
+ * items.length — после последней). Курсор в верхней половине строки — слот
+ * перед ней, в нижней — после: так индикатор не прыгает при движении.
+ * null — координат нет.
+ */
+export function dropSlotAt(clientY, rect, index) {
+  if (!Number.isFinite(clientY) || !rect || !Number.isFinite(rect.top)) return null;
+  if (!Number.isInteger(index) || index < 0) return null;
+
+  const height = Number.isFinite(rect.height) ? rect.height : 0;
+  return clientY < rect.top + height / 2 ? index : index + 1;
+}
+
+/** Индекс строки после броска в слот slot (см. moveToSlot). */
+export function slotToIndex(source, slot) {
+  return slot > source ? slot - 1 : slot;
+}
+
+/**
+ * Новый порядок строк, если строку source бросить в слот slot.
+ * null — слот совпадает с текущим местом строки (переставлять нечего) или
+ * индексы вне списка.
+ */
+export function moveToSlot(items, source, slot) {
+  const count = Array.isArray(items) ? items.length : 0;
+  if (!Number.isInteger(source) || !Number.isInteger(slot)) return null;
+  if (slot < 0 || slot > count) return null;
+
+  return moveItem(items, source, slotToIndex(source, slot));
+}
+
+/**
+ * Где рисовать линию-индикатор вставки: строка и сторона ('before' | 'after').
+ * null — индикатора нет: строку не тащим или слот совпадает с её текущим
+ * местом (бросить некуда).
+ */
+export function dropIndicator(count, source, slot) {
+  if (!Number.isInteger(count) || count <= 0) return null;
+  if (!Number.isInteger(source) || !Number.isInteger(slot)) return null;
+  if (source < 0 || source >= count || slot < 0 || slot > count) return null;
+  if (slot === source || slot === source + 1) return null;
+
+  return slot >= count ? { index: count - 1, place: 'after' } : { index: slot, place: 'before' };
+}
+
 /** Короткий текст вопроса для списка переходов и предупреждений. */
 export function shortQuestionText(question, limit = 60) {
   const data = question?.data ?? {};

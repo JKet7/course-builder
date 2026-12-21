@@ -2445,7 +2445,11 @@ try {
       !testEdit.includes('class="question-settings"') &&
       !testEdit.includes('question-settings__title') &&
       !testEdit.includes('Закрыть настройки вопроса') &&
-      !testEdit.includes('Дублировать') &&
+      // «Дублировать» и «Удалить» лежат в меню «⋮», а Menu рендерит пункты
+      // скрытыми (hidden), пока меню не открыто: при входе действий не видно.
+      (testEdit.match(/role="menu"[\s\S]{0,120}?\shidden=""/g) ?? []).length ===
+        (testEdit.match(/role="menu"/g) ?? []).length &&
+      testEdit.includes('Дублировать') &&
       !testEdit.includes('question-card__settings is-active'),
   );
   check(
@@ -2525,12 +2529,54 @@ try {
       !testEdit.includes('(несколько верных)'),
   );
   check('test (edit): лимит вариантов и счётчик', testEdit.includes('Добавить вариант') && testEdit.includes('из 12'));
+  const questionCardSource = await readFile(
+    new URL('../src/components/test/QuestionCard.jsx', import.meta.url),
+    'utf8',
+  );
   check(
-    'test (edit): пары сопоставления перетаскиваются целиком, без ручки',
-    !testEdit.includes('pair-row__grip') &&
-      /class="pair-row"[^>]*\sdraggable="true"/.test(testEdit) &&
+    'test (edit): строки вариантов и пар перетаскиваются целиком, без ручки',
+    !testEdit.includes('__grip') &&
+      // Строки не native-draggable: их тянет жест указателем из QuestionCard,
+      // поэтому строка не мешает тянуть саму карточку.
+      !/class="option-row"[^>]*draggable/.test(testEdit) &&
+      !/class="pair-row"[^>]*draggable/.test(testEdit) &&
+      // 6 строк вариантов (по 3 в q-1 и q-2) и 2 пары: строку тянут целиком,
+      // а с клавиатуры она берётся в фокусе (Tab), о чём говорит подсказка.
+      (testEdit.match(/class="option-row" tabindex="0"/g) ?? []).length === 6 &&
+      (testEdit.match(/class="pair-row" tabindex="0"/g) ?? []).length === 2 &&
+      testEdit.includes('aria-describedby="') &&
+      testEdit.includes('Строка в фокусе: пробел или Enter') &&
       testEdit.includes('Головной убор') &&
       testEdit.includes('Добавить пару'),
+  );
+  check(
+    'test (edit): строка тянется за любое место, включая поля ввода',
+    // Поля ввода — не блокеры жеста: вбок в них выделяют текст, вверх и вниз
+    // тянут строку. Не начинают жест только кнопки, селект перехода, меню и
+    // поле итога (Tiptap).
+    questionCardSource.includes(
+      'const ROW_DRAG_BLOCKERS = \'button, select, a, .menu, .option-row__finish, [contenteditable="true"]\';',
+    ) &&
+      !/const ROW_DRAG_BLOCKERS = '[^']*input/.test(questionCardSource) &&
+      questionCardSource.includes(
+        'const ROW_TEXT_FIELDS = \'input:not([type="radio"]):not([type="checkbox"]):not([type="file"]), textarea\';',
+      ) &&
+      (questionCardSource.match(/onPointerDown=\{onRowPointerDown\}/g) ?? []).length === 2 &&
+      questionCardSource.includes("onRowPointerDown={rowPointerDown('options', optionIndex)}") &&
+      questionCardSource.includes("onRowPointerDown={rowPointerDown('pairs', pairIndex)}") &&
+      // Строка — не цель перетаскивания карточки: иначе она «уезжала» бы
+      // вместе с вопросом.
+      /const DRAG_BLOCKERS =\s*'[^']*\.option-row, \.pair-row'/.test(questionCardSource) &&
+      // Пока кнопка нажата на строке, родной drag карточки выключен: иначе
+      // Chromium тащит карточку, шлёт pointercancel — и жест строки умирает,
+      // не начавшись (проверено в Chrome, см. «Строки вопроса» в README).
+      questionCardSource.includes('if (cardRef.current) cardRef.current.draggable = false;') &&
+      questionCardSource.includes('const setCardDrag = (enabled) => {') &&
+      questionCardSource.includes('      setCardDrag(true);') &&
+      // dragstart приходит на саму карточку, поэтому блокировку смотрим по
+      // месту нажатия, а не по event.target.
+      questionCardSource.includes('if (down?.closest?.(DRAG_BLOCKERS)) {') &&
+      questionCardSource.includes('onPointerDown={handleCardPointerDown}'),
   );
   check(
     'test (edit): обе стороны карточки с картинками',
@@ -2679,6 +2725,22 @@ try {
       !testView.includes('Добавить раздел'),
   );
 
+  // Читатель без перемешивания: варианты первого вопроса идут в сохранённом
+  // порядке — так порядок строк из редактора виден читателю.
+  seed(useTestStore, {
+    settings: { shuffleQuestions: false, shuffleOptions: false, branching: false, result: null },
+  });
+  const orderedView = render(TestBlock, '/block/block-test', { block: testBlockData });
+  check(
+    'test (view): читатель показывает варианты в сохранённом порядке',
+    orderedView.includes('Что такое СИЗ?') &&
+      orderedView.includes('Средства защиты') &&
+      orderedView.includes('Служба знаний') &&
+      orderedView.includes('К итогу') &&
+      orderedView.indexOf('Средства защиты') < orderedView.indexOf('Служба знаний') &&
+      orderedView.indexOf('Служба знаний') < orderedView.indexOf('К итогу'),
+  );
+
   // Ветвление: пользователь не может перепрыгнуть вопрос — панели навигации нет,
   // в шапке только номер вопроса, а ответ фиксирует «Дальше».
   seed(useTestStore, {
@@ -2746,6 +2808,28 @@ try {
       singleHtml.includes('test-question__submit') &&
       /disabled=""[^>]*>\s*Готово/.test(singleHtml) &&
       !singleHtml.includes('test-feedback'),
+  );
+
+  // Без «Перемешивать варианты» порядок в читателе — сохранённый: тот, который
+  // автор задал перетаскиванием строк в редакторе.
+  const savedOrderHtml = render(ReaderQuestion, '/block/block-test', {
+    question: sampleQuestions[0],
+    index: 0,
+    total: 1,
+    answer: null,
+    draft: null,
+    optionOrder: null,
+    onSubmit: testNoop,
+    onDraft: testNoop,
+  });
+  check(
+    'test (reader): без перемешивания варианты идут в сохранённом порядке',
+    savedOrderHtml.includes('Средства защиты') &&
+      savedOrderHtml.includes('Служба знаний') &&
+      savedOrderHtml.includes('К итогу') &&
+      savedOrderHtml.indexOf('Средства защиты') < savedOrderHtml.indexOf('Служба знаний') &&
+      savedOrderHtml.indexOf('Служба знаний') < savedOrderHtml.indexOf('К итогу'),
+    savedOrderHtml.match(/test-option__text[^>]*>[^<]*/g),
   );
 
   // Выбор до «Готово» — черновик: ни подсветки верного, ни плашки с вердиктом,
@@ -3347,6 +3431,20 @@ try {
       reconciled.optionOrder['q-gone'] === undefined &&
       reconciled.pairOrder['q-3'].join(',') === 'p-2,p-1',
   );
+
+  // «Перемешивать варианты» работает поверх сохранённого порядка: без тумблера
+  // последовательность равна порядку строк из редактора, с тумблером — это
+  // перемешивание того же списка id.
+  const savedSequence = testRunUtils.optionSequence(sampleQuestions[0], { shuffleOptions: false });
+  const mixedSequence = testRunUtils.optionSequence(sampleQuestions[0], { shuffleOptions: true, random: () => 0.42 });
+  check(
+    'test (utils): перемешивание вариантов идёт поверх сохранённого порядка',
+    savedSequence.join(',') === 'o-1,o-2,o-6' &&
+      mixedSequence.length === 3 &&
+      [...mixedSequence].sort().join(',') === 'o-1,o-2,o-6' &&
+      mixedSequence.join(',') !== savedSequence.join(','),
+    { savedSequence, mixedSequence },
+  );
   check(
     'test (utils): флажок «Вернуться позже» ставится и снимается',
     testRunUtils.createRun('block-test', sampleQuestions, {}).flags &&
@@ -3700,6 +3798,28 @@ try {
       globalsCss.includes('.question-card__settings.is-active'),
   );
   check(
+    'test (css): строка без ручки — акцент в фокусе, линия места вставки',
+    !globalsCss.includes('__grip') &&
+      // Фокус (Tab) и строка, взятая с клавиатуры, обводятся акцентом
+      /\.option-row:focus-visible,\s*\.pair-row:focus-visible,\s*\.option-row\.is-grabbed,\s*\.pair-row\.is-grabbed \{/.test(
+        globalsCss,
+      ) &&
+      // Место вставки — линия над строкой или под ней
+      /\.option-row\.is-drop-before,\s*\.pair-row\.is-drop-before \{/.test(globalsCss) &&
+      /\.option-row\.is-drop-after,\s*\.pair-row\.is-drop-after \{/.test(globalsCss) &&
+      /\.option-row\.is-drop-after,[\s\S]{0,160}inset 0 -2px 0 0 var\(--color-primary\)/.test(globalsCss) &&
+      // Поля ввода и селект внутри строки сохраняют свой курсор, а сама строка
+      // без ручки показывает cursor: grab / grabbing (тянут указателем)
+      /\.option-row input,[\s\S]{0,200}cursor: text;/.test(globalsCss) &&
+      globalsCss.includes('.option-row select,') &&
+      /\.option-row,\s*\.pair-row \{[^}]*cursor: grab;/.test(globalsCss) &&
+      /\.option-row:active,\s*\.pair-row:active \{[^}]*cursor: grabbing;/.test(globalsCss) &&
+      !globalsCss.includes('.option-row[draggable="true"]') &&
+      !globalsCss.includes('.pair-row[draggable="true"]') &&
+      globalsCss.includes('cursor: grab;') &&
+      globalsCss.includes('cursor: grabbing;'),
+  );
+  check(
     'test (css): тумблеры и панель базовых настроек',
     globalsCss.includes('.switch__track') && globalsCss.includes('.test-settings__body'),
   );
@@ -3828,6 +3948,153 @@ try {
     'test: checkApi вызывается до загрузки данных',
     storeSource.indexOf('await checkApi()') < storeSource.indexOf('await Promise.all('),
   );
+
+  // Порядок вариантов и пар (перестановка строк в редакторе): на сервер уходит
+  // один PUT с полным списком id, строка встаёт на новое место сразу, а при
+  // ошибке порядок возвращается к прежнему и карточка показывает сообщение.
+  const reorderQuestions = [
+    {
+      id: 'q-1',
+      blockId: 'block-test',
+      type: 'single',
+      data: { text: 'Что такое СИЗ?' },
+      explanation: null,
+      order: 0,
+      group: null,
+      options: [
+        { id: 'o-1', text: 'Средства защиты', isCorrect: true, order: 0 },
+        { id: 'o-2', text: 'Служба знаний', isCorrect: false, order: 1 },
+        { id: 'o-6', text: 'К итогу', isCorrect: false, order: 2 },
+      ],
+      pairs: [],
+    },
+    {
+      id: 'q-2',
+      blockId: 'block-test',
+      type: 'match',
+      data: { text: 'Сопоставьте' },
+      explanation: null,
+      order: 1,
+      group: null,
+      options: [],
+      pairs: [
+        { id: 'p-1', left: 'Каска', right: 'Головной убор', order: 0 },
+        { id: 'p-2', left: 'Респиратор', right: 'Защита дыхания', order: 1 },
+      ],
+    },
+  ];
+
+  // Методы стора читают «боевое» состояние (getState), а seed подменяет только
+  // SSR-снимок (getInitialState) — здесь сидим именно состояние стора.
+  useTestStore.setState({
+    blockId: 'block-test',
+    questions: reorderQuestions,
+    loading: false,
+    loaded: true,
+    error: null,
+    errorKind: null,
+  });
+
+  const reorderCalls = [];
+  const reorderBody = (config) => (typeof config.data === 'string' ? JSON.parse(config.data) : config.data) ?? {};
+  const reordered = (url, orderedIds) => {
+    const question = useTestStore.getState().questions.find((item) => url.includes(`/questions/${item.id}/`));
+    const options = url.endsWith('/options/reorder');
+    const list = (options ? question?.options : question?.pairs) ?? [];
+    const byId = new Map(list.map((item) => [item.id, item]));
+    const next = orderedIds.map((id, index) => ({ ...byId.get(id), order: index }));
+    return options ? { options: next } : { pairs: next };
+  };
+  const okReorderAdapter = async (config) => {
+    const body = reorderBody(config);
+    reorderCalls.push({ method: String(config.method).toLowerCase(), url: String(config.url), orderedIds: body.orderedIds });
+    return { data: reordered(String(config.url), body.orderedIds ?? []), status: 200, statusText: 'OK', headers: {}, config };
+  };
+  const failReorderAdapter = (message) => async (config) => {
+    const body = reorderBody(config);
+    reorderCalls.push({ method: String(config.method).toLowerCase(), url: String(config.url), orderedIds: body.orderedIds });
+    const error = new Error('Request failed with status code 400');
+    error.config = config;
+    error.response = { status: 400, data: { message }, headers: {}, config };
+    throw error;
+  };
+  const optionIds = () => {
+    const question = useTestStore.getState().questions.find((item) => item.id === 'q-1');
+    return (question?.options ?? []).map((item) => item.id).join(',');
+  };
+  const pairIds = () => {
+    const question = useTestStore.getState().questions.find((item) => item.id === 'q-2');
+    return (question?.pairs ?? []).map((item) => item.id).join(',');
+  };
+
+  apiClient.defaults.adapter = okReorderAdapter;
+  const optionsRequest = useTestStore.getState().reorderOptions('q-1', ['o-6', 'o-1', 'o-2']);
+  // Оптимистично: строки уже на новых местах, ответа сервера ещё нет.
+  const optimisticOptions = optionIds();
+  const optionsSaved = await optionsRequest;
+
+  check(
+    'test (reorder): порядок вариантов уходит одним PUT с полным списком id',
+    reorderCalls.length === 1 &&
+      reorderCalls[0].method === 'put' &&
+      reorderCalls[0].url === '/questions/q-1/options/reorder' &&
+      reorderCalls[0].orderedIds.join(',') === 'o-6,o-1,o-2',
+    reorderCalls,
+  );
+  check(
+    'test (reorder): строка встаёт на новое место сразу, до ответа сервера',
+    optimisticOptions === 'o-6,o-1,o-2' && optionsSaved.ok === true,
+    { optimisticOptions },
+  );
+  check(
+    'test (reorder): порядок из ответа сервера остаётся в сторе',
+    optionIds() === 'o-6,o-1,o-2' && useTestStore.getState().questions[0].options.map((item) => item.order).join(',') === '0,1,2',
+    { optionIds: optionIds() },
+  );
+
+  // Ошибка сохранения: порядок откатывается, текст ошибки — для карточки.
+  reorderCalls.length = 0;
+  apiClient.defaults.adapter = failReorderAdapter('Порядок устарел, обновите страницу');
+  const optionsFailed = await useTestStore.getState().reorderOptions('q-1', ['o-2', 'o-6', 'o-1']);
+  check(
+    'test (reorder): при ошибке сохранения порядок вариантов откатывается',
+    optionsFailed.ok === false &&
+      optionsFailed.message === 'Порядок устарел, обновите страницу' &&
+      optionIds() === 'o-6,o-1,o-2',
+    { optionsFailed, optionIds: optionIds() },
+  );
+
+  // Неполный список id — запрос не отправляется вовсе.
+  reorderCalls.length = 0;
+  const optionsPartial = await useTestStore.getState().reorderOptions('q-1', ['o-1', 'o-2']);
+  check(
+    'test (reorder): неполный список id не уходит на сервер',
+    optionsPartial.ok === false && reorderCalls.length === 0 && optionIds() === 'o-6,o-1,o-2',
+    optionsPartial,
+  );
+
+  reorderCalls.length = 0;
+  apiClient.defaults.adapter = okReorderAdapter;
+  const pairsSaved = await useTestStore.getState().reorderPairs('q-2', ['p-2', 'p-1']);
+  check(
+    'test (reorder): пары сопоставления переставляются тем же способом',
+    pairsSaved.ok === true &&
+      reorderCalls.length === 1 &&
+      reorderCalls[0].url === '/questions/q-2/pairs/reorder' &&
+      reorderCalls[0].orderedIds.join(',') === 'p-2,p-1' &&
+      pairIds() === 'p-2,p-1',
+    reorderCalls,
+  );
+
+  apiClient.defaults.adapter = failReorderAdapter('Не удалось сохранить порядок');
+  const pairsFailed = await useTestStore.getState().reorderPairs('q-2', ['p-1', 'p-2']);
+  check(
+    'test (reorder): при ошибке сохранения порядок пар откатывается',
+    pairsFailed.ok === false && pairsFailed.message === 'Не удалось сохранить порядок' && pairIds() === 'p-2,p-1',
+    pairsFailed,
+  );
+
+  apiClient.defaults.adapter = apiAdapter;
 
   seed(useTestStore, {
     blockId: 'block-test',
@@ -4154,8 +4421,12 @@ try {
   check(
     'glossary (edit): глоссарии создаются, переименовываются и перетаскиваются',
     glossaryEdit.includes('Новый глоссарий') &&
-      glossaryEdit.includes('Переименовать глоссарий «Термины продаж»') &&
-      glossaryEdit.includes('Удалить глоссарий «IT-словарь»') &&
+      // «Переименовать» и «Удалить» лежат в меню «⋮» глоссария: глоссарий называет
+      // подпись кнопки меню, а сами пункты — в его скрытом списке.
+      glossaryEdit.includes('Действия с глоссарием «Термины продаж»') &&
+      glossaryEdit.includes('Действия с глоссарием «IT-словарь»') &&
+      glossaryEdit.includes('Переименовать') &&
+      glossaryEdit.includes('Удалить') &&
       glossaryEdit.includes('glossary-sections') &&
       glossaryEdit.includes('slide-list__item is-active is-draggable'),
   );
@@ -4527,7 +4798,10 @@ try {
             type: 'match',
             data: { text: 'Сопоставьте' },
             options: [],
-            pairs: [{ id: 'pb-p1', left: 'Огонь', right: '101', order: 0 }],
+            pairs: [
+              { id: 'pb-p1', left: 'Огонь', right: '101', order: 0 },
+              { id: 'pb-p2', left: 'Вода', right: '102', order: 1 },
+            ],
           },
           { id: 'pb-q3', type: 'card', data: { front: 'Огнетушитель', back: 'Средство тушения' }, options: [], pairs: [] },
         ],
@@ -4706,6 +4980,24 @@ try {
   check('print: верный ответ отмечен', printHtml.includes('print-option is-correct'));
   check('print: пояснение показано с ответами', printHtml.includes('Пояснение'));
   check('print: пары сопоставления', printHtml.includes('Сопоставьте') && printHtml.includes('>Огонь<') && printHtml.includes('>101<'));
+
+  // Порядок строк из редактора тест не пересортировывает: варианты и пары
+  // печатаются в сохранённом порядке (в фикстуре он не совпадает с алфавитным).
+  const printOptionsStart = printHtml.indexOf('print-options');
+  const printOptionsSlice = printHtml.slice(printOptionsStart, printHtml.indexOf('</ul>', printOptionsStart));
+  check(
+    'print: варианты печатаются в сохранённом порядке',
+    printOptionsSlice.includes('Звонить 101') &&
+      printOptionsSlice.includes('Ждать') &&
+      printOptionsSlice.indexOf('Звонить 101') < printOptionsSlice.indexOf('Ждать'),
+    printOptionsSlice,
+  );
+  check(
+    'print: пары печатаются в сохранённом порядке',
+    printHtml.includes('>Вода<') &&
+      printHtml.indexOf('>Огонь<') !== -1 &&
+      printHtml.indexOf('>Огонь<') < printHtml.indexOf('>Вода<'),
+  );
   check('print: карточка вопрос-ответ', printHtml.includes('Средство тушения'));
   check('print: карточка памятки', printHtml.includes('Порядок действий'));
   check(

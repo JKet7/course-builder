@@ -9441,10 +9441,15 @@ iframe {
 .memo-card[draggable="true"] .memo-card__head,
 .question-card[draggable="true"],
 .question-card[draggable="true"] .question-card__head,
-.option-row[draggable="true"],
-.pair-row[draggable="true"],
 .course-card[draggable="true"],
 .checklist-editor__item[draggable="true"] {
+  cursor: grab;
+}
+
+/* Строки вариантов и пар тянут указателем за любое место (жест в
+   QuestionCard), поэтому «ручку» им заменяет сам курсор строки. */
+.option-row,
+.pair-row {
   cursor: grab;
 }
 
@@ -9452,9 +9457,46 @@ iframe {
 .group-list__items > li[draggable="true"] .group-item__btn:active,
 .memo-card[draggable="true"] .memo-card__head:active,
 .question-card[draggable="true"] .question-card__head:active,
-.option-row[draggable="true"]:active,
-.pair-row[draggable="true"]:active {
+.option-row:active,
+.pair-row:active {
   cursor: grabbing;
+}
+
+/* Строка варианта или пары без ручки-грипа: в фокусе (Tab) и взятая с
+   клавиатуры она обводится акцентом, а поля, селект и кнопки внутри
+   сохраняют свой курсор — в поле ввода вбок выделяют текст. */
+.option-row:focus-visible,
+.pair-row:focus-visible,
+.option-row.is-grabbed,
+.pair-row.is-grabbed {
+  border-radius: 8px;
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+
+.option-row input,
+.option-row textarea,
+.option-row [contenteditable="true"],
+.pair-row input {
+  cursor: text;
+}
+
+.option-row select,
+.option-row button,
+.pair-row button {
+  cursor: pointer;
+}
+
+/* Место вставки строки: линия над строкой (is-drop-before) или под ней
+   (is-drop-after) — как подсветка цели у остальных списков редактора. */
+.option-row.is-drop-before,
+.pair-row.is-drop-before {
+  box-shadow: inset 0 2px 0 0 var(--color-primary);
+}
+
+.option-row.is-drop-after,
+.pair-row.is-drop-after {
+  box-shadow: inset 0 -2px 0 0 var(--color-primary);
 }
 
 /* Перетаскиваемая строка полупрозрачна, место вставки — линия сверху */

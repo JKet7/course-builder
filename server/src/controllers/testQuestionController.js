@@ -364,3 +364,58 @@ export async function reorderQuestions(req, res) {
   res.locals.audit = { entityId: null };
   return res.json({ questions: updated });
 }
+
+/**
+ * Перестановка вариантов ответа или пар сопоставления внутри одного вопроса
+ * (перетаскивание в редакторе теста). Тело — полный новый порядок id
+ * (`orderedIds`), как у остальных reorder: пропуск и дубликат ловит
+ * validateOrder, чужой id (вариант другого вопроса) — отдельная проверка.
+ * Варианты и пары при этом не пересоздаются: меняется только order, поэтому
+ * переходы ветвления и id остаются на своих местах.
+ */
+async function reorderQuestionItems(req, res, kind) {
+  const question = await prisma.testQuestion.findUnique({
+    where: { id: req.params.id },
+    select: { id: true },
+  });
+
+  if (!question) return notFound(res);
+
+  const { orderedIds } = req.body;
+  const delegate = kind === 'options' ? prisma.testOption : prisma.testPair;
+  const label = kind === 'options' ? 'вариантов' : 'пар';
+
+  const rows = await delegate.findMany({ where: { questionId: question.id }, select: { id: true } });
+  const knownIds = new Set(rows.map((row) => row.id));
+  const unexpectedIds = orderedIds.filter((id) => !knownIds.has(id));
+
+  if (unexpectedIds.length > 0) {
+    return res.status(400).json({
+      message: `Список ${label} содержит id, которых нет у этого вопроса`,
+      unexpectedIds,
+    });
+  }
+
+  const orderError = validateOrder(orderedIds, knownIds, label);
+  if (orderError) return res.status(400).json(orderError);
+
+  await reorderItems(delegate, orderedIds);
+
+  const updated = await prisma.testQuestion.findUnique({
+    where: { id: question.id },
+    select: QUESTION_SELECT,
+  });
+
+  res.locals.audit = { entityId: question.id };
+  return res.json(kind === 'options' ? { options: updated.options } : { pairs: updated.pairs });
+}
+
+/** PUT /api/questions/:id/options/reorder  body: { orderedIds } */
+export async function reorderOptions(req, res) {
+  return reorderQuestionItems(req, res, 'options');
+}
+
+/** PUT /api/questions/:id/pairs/reorder  body: { orderedIds } */
+export async function reorderPairs(req, res) {
+  return reorderQuestionItems(req, res, 'pairs');
+}
