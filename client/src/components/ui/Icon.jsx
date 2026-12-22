@@ -34,6 +34,32 @@ function TextColorIcon({ size = 18, className = '', ...props }) {
   );
 }
 
+/**
+ * Значок «Рамка»: квадрат с рамкой (как в Word/Google Docs) — внешний контур
+ * рисует рамку, внутренний квадрат показывает, что рамка обводит содержимое.
+ * Полоску текущего цвета под значком рисует сама кнопка тулбара
+ * (`.toolbar-border__bar`), поэтому у иконки только контур в `currentColor`.
+ */
+function BorderIcon({ size = 18, className = '', ...props }) {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className={className}
+      {...props}
+    >
+      <rect x="3.5" y="3.5" width="17" height="17" rx="2.5" />
+      <rect x="8" y="8" width="8" height="8" rx="1" strokeWidth="1.5" />
+    </svg>
+  );
+}
+
 /** Реестр используемых иконок (Lucide). */
 const ICONS = {
   alert: AlertCircle,
@@ -44,6 +70,8 @@ const ICONS = {
   arrowRight: ArrowRight,
   bold: Bold,
   book: BookOpen,
+  // Квадрат с рамкой (line-art) — кнопка «Рамка»
+  border: BorderIcon,
   check: Check,
   checklist: CheckSquare,
   chevronDown: ChevronDown,

@@ -2,6 +2,7 @@ import { useThemeStore } from '../../../store/themeStore.js';
 import { DEFAULT_THEME_COLORS } from '../../../utils/themes.js';
 import { IMAGE_SHAPE_SYSTEM_COLORS } from '../../../utils/image.js';
 import Icon from '../../ui/Icon.jsx';
+import BorderGroup from './BorderGroup.jsx';
 import FillGroup from './FillGroup.jsx';
 import ToolbarButton from './ToolbarButton.jsx';
 import ToolbarDropdown from './ToolbarDropdown.jsx';
@@ -177,6 +178,9 @@ export default function FormatGroup({ editor }) {
 
       {/* «Заливка» — общая кнопка для фрагментов, ячеек, реплик и заголовков (п. 1.1 ТЗ) */}
       <FillGroup />
+
+      {/* «Рамка» — отдельная кнопка рядом с «Заливкой» (п. 1.1 ТЗ «Рамка») */}
+      <BorderGroup />
 
       <ToolbarButton
         icon="eraser"

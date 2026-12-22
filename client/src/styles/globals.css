@@ -2161,6 +2161,158 @@ code {
   opacity: 0.45;
 }
 
+/* Палитра «Рамка» (п. 2.1–2.3 ТЗ): цвета темы, цвета системы, свой цвет
+   (пипетка + HEX), толщина 1–2 px, скругление 8–12 px и тип линии.
+   Фона здесь нет — он только в «Заливке» (п. 2.2 ТЗ). */
+.tool-border {
+  min-width: 232px;
+}
+
+.tool-border__label {
+  font-size: 12px;
+  color: var(--color-text-muted);
+}
+
+.tool-border__row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 28px;
+}
+
+.tool-border__color {
+  width: 34px;
+  height: 26px;
+  padding: 0;
+  background: none;
+  border: 1px solid var(--color-border);
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.tool-border__hex {
+  width: 86px;
+  height: 26px;
+  text-transform: uppercase;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Неполный или неверный HEX: поле подсвечено, пока цвет не распознан */
+.tool-border__hex.is-invalid {
+  border-color: var(--color-danger);
+}
+
+.tool-border__value {
+  font-size: 12px;
+  color: var(--color-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.tool-border__range {
+  flex: 1 1 auto;
+  min-width: 0;
+  accent-color: var(--color-primary);
+  cursor: pointer;
+}
+
+/* Тип линии: три кнопки с образцом линии и подписью */
+.tool-border__styles {
+  display: flex;
+  gap: 6px;
+}
+
+.tool-border__style {
+  flex: 1 1 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 4px;
+  font: inherit;
+  font-size: 12px;
+  line-height: 1.1;
+  color: var(--color-text);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.tool-border__style:hover {
+  background: var(--color-surface-alt);
+}
+
+.tool-border__style:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 1px;
+}
+
+.tool-border__style.is-active {
+  color: var(--color-primary);
+  border-color: var(--color-primary);
+}
+
+/* Образец линии: стиль (solid / dashed / dotted) задаёт сама кнопка */
+.tool-border__sample {
+  display: block;
+  width: 100%;
+  height: 0;
+  border-top: 2px solid currentColor;
+}
+
+/* Кнопка «Рамка»: квадрат с рамкой, под ним полоска цвета рамки, справа ▾.
+   Геометрия та же, что у «Заливки», кнопки стоят в один ряд (п. 1.1 ТЗ). */
+.toolbar-border {
+  min-width: 32px;
+  height: 32px;
+  padding: 0 4px;
+  gap: 2px;
+}
+
+.toolbar-border__glyph {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  min-width: 28px;
+}
+
+/* Полоска цвета рамки — с тонкой обводкой, иначе белая сливается со светлой
+   темой, а тёмная — с тёмной. */
+.toolbar-border__bar {
+  display: block;
+  width: 16px;
+  height: 3px;
+  border-radius: 2px;
+  background: #FFFFFF;
+  box-shadow: 0 0 0 1px var(--color-border);
+}
+
+/* Рамки нет — полоска белая (п. 1.2 ТЗ) */
+.toolbar-border__bar--default {
+  background: #FFFFFF;
+}
+
+.toolbar-border:hover:not(:disabled) {
+  background: var(--color-surface-alt);
+}
+
+.toolbar-border:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 1px;
+}
+
+/* Палитра открыта — кнопка выглядит активной */
+.toolbar-border[aria-expanded="true"] {
+  color: var(--color-primary);
+  background: var(--color-surface-alt);
+  border-color: var(--color-border);
+}
+
+.toolbar-border:disabled .toolbar-border__bar {
+  opacity: 0.45;
+}
+
 .tool-link {
   display: flex;
   flex-direction: column;
