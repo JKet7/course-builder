@@ -36,18 +36,31 @@ const emptyPair = () => ({ left: '', right: '' });
  * в «Памятке»: отдельной ручки нет. Но поля ввода, кнопки и Tiptap —
  * не место для перетаскивания: dragstart из них отменяем, иначе нельзя
  * ни выделить текст, ни перетащить пару внутри вопроса. Строки вариантов
- * и пар (`.option-row`, `.pair-row`) — свой жест указателем, поэтому с них
- * карточка не тянется никогда.
+ * и пар (`.option-row`, `.pair-row`) и сами списки (`.option-list`,
+ * `.pair-list`) — свой жест указателем, поэтому с них карточка не тянется
+ * никогда: иначе промах мимо строки (например, в промежуток между ними)
+ * тащил бы весь вопрос и срывал перестановку.
  */
 const DRAG_BLOCKERS =
-  'input, textarea, select, button, a, [contenteditable="true"], .question-settings, .option-row, .pair-row';
+  'input, textarea, select, button, a, [contenteditable="true"], .question-settings, .option-row, .pair-row, .option-list, .pair-list';
+
+/*
+ * Зона строк: строка и список, в котором она лежит. Родной drag карточки
+ * отсюда не начинается никогда — даже если браузер всё же решит его начать
+ * (например, из выделенного в поле текста), перехватываем dragstart на
+ * документе: призрак карточки не мелькнёт, а жест строки не умрёт от
+ * pointercancel.
+ */
+const ROW_ZONE = '.option-row, .pair-row, .option-list, .pair-list';
 
 /*
  * Строку варианта или пары тянут указателем за любое место строки, включая
- * поля ввода: ручки-грипа нет. Не начинают жест только элементы со своим
- * действием — кнопки, селект перехода, меню «⋮» и поле итога (Tiptap).
+ * поля ввода, отметку верного и корзину: ручки-грипа нет. Жест не начинают
+ * только элементы, которым клик нужен целиком — селект перехода, меню «⋮»,
+ * поле итога (Tiptap) и ссылки. Короткий клик без сдвига по отметке и корзине
+ * по-прежнему делает своё: переключает верный вариант и удаляет строку.
  */
-const ROW_DRAG_BLOCKERS = 'button, select, a, .menu, .option-row__finish, [contenteditable="true"]';
+const ROW_DRAG_BLOCKERS = 'select, a, .menu, .option-row__finish, [contenteditable="true"]';
 
 /*
  * Текстовые поля строки: в них движение вбок — это выделение текста, а не
@@ -251,10 +264,10 @@ function OptionRow({
 /**
  * Пара сопоставления: перетаскивается указателем, как строка варианта, — ручки
  * нет; вверх или вниз строку тянут из любого её места, вбок в поле — выделение
- * текста. Кнопка удаления и сохранённый текст drag не начинают
- * (см. ROW_DRAG_BLOCKERS). Линия-индикатор показывает место вставки. С клавиатуры
- * строка в фокусе (Tab) берётся пробелом или Enter, стрелки её двигают,
- * Esc отменяет.
+ * текста. Обе части пары едут вместе — строка одна; короткий клик по корзине
+ * удаляет пару, а со сдвигом строка едет. Место вставки показывает
+ * линия-индикатор. С клавиатуры строка в фокусе (Tab) берётся пробелом или
+ * Enter, стрелки её двигают, Esc отменяет.
  */
 function PairRow({
   pair,
@@ -607,6 +620,38 @@ export default function QuestionCard({
       return rects.length;
     };
 
+    // Призрак строки: пока строку ведут, за указателем едет её копия — видно,
+    // что именно переставляется. Сама строка остаётся на месте и подсвечена
+    // акцентом (is-dragging), а призрак живёт в body и событий не ловит.
+    let ghost = null;
+
+    const removeGhost = () => {
+      ghost?.remove?.();
+      ghost = null;
+    };
+
+    const placeGhost = (x, y) => {
+      if (!ghost) return;
+      ghost.style.left = `${x}px`;
+      ghost.style.top = `${y}px`;
+    };
+
+    /** Текст призрака: у варианта — его текст, у пары — обе части через стрелку. */
+    const makeGhost = (kind, index) => {
+      const item = dragApiRef.current.rowsOf(kind)?.[index];
+      const text =
+        kind === 'options'
+          ? item?.text || `Вариант ${index + 1}`
+          : `${item?.left || 'Понятие'} → ${item?.right || 'Значение'}`;
+
+      const node = document.createElement('div');
+      node.className = 'row-drag-ghost';
+      node.setAttribute('aria-hidden', 'true');
+      node.textContent = text;
+      document.body.appendChild(node);
+      return node;
+    };
+
     /** Строка «взялась»: гасим выделение в поле и показываем перетаскивание. */
     const begin = (gesture) => {
       const api = dragApiRef.current;
@@ -633,8 +678,25 @@ export default function QuestionCard({
         field.blur?.();
       }
 
+      // Ввод текста на время перетаскивания заблокирован: фокус снимаем с
+      // любого поля карточки, даже если строку взяли за пустое место, а
+      // каретка осталась в другом варианте.
+      const activeElement = document.activeElement;
+      if (
+        activeElement &&
+        activeElement !== document.body &&
+        cardRef.current?.contains?.(activeElement)
+      ) {
+        activeElement.blur?.();
+      }
+
       api.setRowGrab(null);
       api.setDrag({ kind: gesture.kind, source: gesture.index, slot: null });
+
+      // Призрак строки встаёт под указатель сразу, ещё до первого движения.
+      removeGhost();
+      ghost = makeGhost(gesture.kind, gesture.index);
+      placeGhost(gesture.lastX, gesture.lastY);
     };
 
     /** Отпустили (или отменили) строку: перетаскивание фиксирует новый порядок. */
@@ -646,6 +708,7 @@ export default function QuestionCard({
 
       const api = dragApiRef.current;
       const drag = dragRef.current;
+      removeGhost();
       api.setDrag(null);
       if (!gesture.active) return;
 
@@ -670,6 +733,11 @@ export default function QuestionCard({
       const gesture = gestureRef.current;
       if (!gesture || event.pointerId !== gesture.pointerId) return;
 
+      // Где указатель сейчас: призрак встаёт туда же, даже когда место вставки
+      // не изменилось.
+      gesture.lastX = event.clientX;
+      gesture.lastY = event.clientY;
+
       const dx = Math.abs(event.clientX - gesture.startX);
       const dy = Math.abs(event.clientY - gesture.startY);
 
@@ -682,8 +750,11 @@ export default function QuestionCard({
 
         if (gesture.field) {
           // Поле ввода: вбок — выделение текста, вверх или вниз — строка.
-          if (dy >= DRAG_START_PX && dy > dx) begin(gesture);
-          else if (dx >= DRAG_START_PX && dx > dy) finish(false);
+          // Жест не бросаем насовсем: рука часто уходит наискосок, и если
+          // вертикаль пересилила (или сравнялась), строка всё равно поедет —
+          // выделение, начатое этим нажатием, погасит begin. Чистое движение
+          // вбок остаётся выделением текста.
+          if (dy >= DRAG_START_PX && dy >= dx) begin(gesture);
           return;
         }
 
@@ -694,6 +765,7 @@ export default function QuestionCard({
 
       // Строку ведут: гасим прокрутку и выделение, ищем место вставки.
       event.preventDefault();
+      placeGhost(event.clientX, event.clientY);
       const slot = slotAt(gesture.kind, event.clientY);
       const drag = dragRef.current;
       if (!drag || drag.slot === slot) return;
@@ -730,8 +802,19 @@ export default function QuestionCard({
       if (gestureRef.current?.active && event.cancelable) event.preventDefault();
     };
 
+    /**
+     * Родной drag из строки (или её поля) гасим на перехвате: даже если
+     * браузер всё же начнёт тащить карточку, её призрак не мелькнёт и жест
+     * строки не умрёт от pointercancel. За шапку и свободные места карточка
+     * тянется как обычно — там event.target вне ROW_ZONE.
+     */
+    const handleDragStart = (event) => {
+      if (event.target?.closest?.(ROW_ZONE)) event.preventDefault();
+    };
+
     beginRef.current = begin;
 
+    document.addEventListener('dragstart', handleDragStart, true);
     document.addEventListener('pointermove', handleMove, { passive: false });
     document.addEventListener('pointerup', handleUp);
     document.addEventListener('pointercancel', handleUp);
@@ -740,6 +823,7 @@ export default function QuestionCard({
     window.addEventListener('blur', handleBlur);
 
     return () => {
+      document.removeEventListener('dragstart', handleDragStart, true);
       document.removeEventListener('pointermove', handleMove);
       document.removeEventListener('pointerup', handleUp);
       document.removeEventListener('pointercancel', handleUp);
@@ -749,6 +833,7 @@ export default function QuestionCard({
       if (gestureRef.current?.timer) clearTimeout(gestureRef.current.timer);
       gestureRef.current = null;
       beginRef.current = null;
+      removeGhost();
       setCardDrag(true);
     };
   }, []);
@@ -769,28 +854,25 @@ export default function QuestionCard({
     return () => document.removeEventListener('click', handleClick, true);
   }, []);
 
-  // Пока строку ведут, курсор на всё время перетаскивания — grabbing,
-  // а текст в интерфейсе не выделяется.
+  // Пока строку ведут, курсор на всё время перетаскивания — grabbing (класс на
+  // body перебивает курсоры полей ввода и кнопок внутри строки), а текст в
+  // интерфейсе не выделяется.
   const rowDragging = Boolean(rowDrag);
   useEffect(() => {
     if (!rowDragging) return undefined;
 
     const { body } = document;
-    const { cursor, userSelect } = body.style;
+    body.classList.add('row-dragging');
 
-    body.style.cursor = 'grabbing';
-    body.style.userSelect = 'none';
-
-    return () => {
-      body.style.cursor = cursor;
-      body.style.userSelect = userSelect;
-    };
+    return () => body.classList.remove('row-dragging');
   }, [rowDragging]);
 
   /**
-   * Нажатие на строку: запоминаем точку и ждём сдвига (см. жест выше). Из
-   * кнопок, селекта перехода, меню и поля итога жест не начинается — там свои
-   * действия. Поля ввода не блокеры: строку тянут и за них, вверх или вниз.
+   * Нажатие на строку: запоминаем точку и ждём сдвига (см. жест выше). Жест
+   * не начинается из селекта перехода, меню «⋮» и поля итога — им клик нужен
+   * целиком (ROW_DRAG_BLOCKERS). Поля ввода, отметка верного и корзина жест
+   * начинают: без сдвига клик по ним делает своё (каретка, отметка, удаление),
+   * со сдвигом — строка едет.
    */
   const rowPointerDown = (kind, index) => (event) => {
     if (event.pointerType === 'mouse' && event.button !== 0) return;
@@ -808,6 +890,8 @@ export default function QuestionCard({
       pointerId: event.pointerId,
       startX: event.clientX,
       startY: event.clientY,
+      lastX: event.clientX,
+      lastY: event.clientY,
       touch,
       field: event.target?.closest?.(ROW_TEXT_FIELDS) ?? null,
       active: false,

@@ -2551,11 +2551,12 @@ try {
   );
   check(
     'test (edit): строка тянется за любое место, включая поля ввода',
-    // Поля ввода — не блокеры жеста: вбок в них выделяют текст, вверх и вниз
-    // тянут строку. Не начинают жест только кнопки, селект перехода, меню и
-    // поле итога (Tiptap).
+    // Поля ввода, отметка верного и корзина — не блокеры жеста: вбок в поле
+    // выделяют текст, вверх и вниз тянут строку, а короткий клик по отметке и
+    // корзине делает своё (верный вариант, удаление). Жест не начинают только
+    // селект перехода, меню «⋮», поле итога (Tiptap) и ссылки.
     questionCardSource.includes(
-      'const ROW_DRAG_BLOCKERS = \'button, select, a, .menu, .option-row__finish, [contenteditable="true"]\';',
+      'const ROW_DRAG_BLOCKERS = \'select, a, .menu, .option-row__finish, [contenteditable="true"]\';',
     ) &&
       !/const ROW_DRAG_BLOCKERS = '[^']*input/.test(questionCardSource) &&
       questionCardSource.includes(
@@ -2566,7 +2567,19 @@ try {
       questionCardSource.includes("onRowPointerDown={rowPointerDown('pairs', pairIndex)}") &&
       // Строка — не цель перетаскивания карточки: иначе она «уезжала» бы
       // вместе с вопросом.
-      /const DRAG_BLOCKERS =\s*'[^']*\.option-row, \.pair-row'/.test(questionCardSource) &&
+      /const DRAG_BLOCKERS =\s*'[^']*\.option-row, \.pair-row, \.option-list, \.pair-list'/.test(
+        questionCardSource,
+      ) &&
+      // Список строк — тоже: промах мимо строки (промежуток между ними) не
+      // должен тащить весь вопрос и срывать перестановку.
+      questionCardSource.includes('.option-row, .pair-row, .option-list, .pair-list') &&
+      questionCardSource.includes("const ROW_ZONE = '.option-row, .pair-row, .option-list, .pair-list';") &&
+      questionCardSource.includes('if (event.target?.closest?.(ROW_ZONE)) event.preventDefault();') &&
+      questionCardSource.includes("document.addEventListener('dragstart', handleDragStart, true);") &&
+      // В поле ввода вниз тянет строка, даже если рука ушла наискосок: жест
+      // не бросаем насовсем, вбок без вертикали — выделение текста.
+      questionCardSource.includes('if (dy >= DRAG_START_PX && dy >= dx) begin(gesture);') &&
+      !questionCardSource.includes('if (dy >= DRAG_START_PX && dy > dx) begin(gesture);') &&
       // Пока кнопка нажата на строке, родной drag карточки выключен: иначе
       // Chromium тащит карточку, шлёт pointercancel — и жест строки умирает,
       // не начавшись (проверено в Chrome, см. «Строки вопроса» в README).
@@ -2576,7 +2589,16 @@ try {
       // dragstart приходит на саму карточку, поэтому блокировку смотрим по
       // месту нажатия, а не по event.target.
       questionCardSource.includes('if (down?.closest?.(DRAG_BLOCKERS)) {') &&
-      questionCardSource.includes('onPointerDown={handleCardPointerDown}'),
+      questionCardSource.includes('onPointerDown={handleCardPointerDown}') &&
+      // Призрак строки едет за указателем, курсор на всей странице — grabbing
+      // (класс row-dragging у body), фокус с полей карточки снимается, чтобы
+      // во время перестановки нельзя было печатать.
+      questionCardSource.includes("node.className = 'row-drag-ghost';") &&
+      questionCardSource.includes('placeGhost(event.clientX, event.clientY);') &&
+      questionCardSource.includes('placeGhost(gesture.lastX, gesture.lastY);') &&
+      questionCardSource.includes('removeGhost();') &&
+      questionCardSource.includes("body.classList.add('row-dragging');") &&
+      questionCardSource.includes('cardRef.current?.contains?.(activeElement)'),
   );
   check(
     'test (edit): обе стороны карточки с картинками',
@@ -3812,10 +3834,21 @@ try {
       // без ручки показывает cursor: grab / grabbing (тянут указателем)
       /\.option-row input,[\s\S]{0,200}cursor: text;/.test(globalsCss) &&
       globalsCss.includes('.option-row select,') &&
+      // Промежуток между строками — поля самой строки (список без gap):
+      // нажатие «между строками» тянет строку, а не карточку вопроса.
+      /\.option-list,\s*\.pair-list \{[^}]*gap: 0;/.test(globalsCss) &&
+      /\.option-row,\s*\.pair-row \{[^}]*padding: 3px 0;/.test(globalsCss) &&
       /\.option-row,\s*\.pair-row \{[^}]*cursor: grab;/.test(globalsCss) &&
       /\.option-row:active,\s*\.pair-row:active \{[^}]*cursor: grabbing;/.test(globalsCss) &&
       !globalsCss.includes('.option-row[draggable="true"]') &&
       !globalsCss.includes('.pair-row[draggable="true"]') &&
+      // Взятая строка подсвечена синим акцентом, за указателем едет её призрак,
+      // а курсор на всей странице — grabbing, даже над полем ввода и кнопкой.
+      /\.option-row\.is-dragging,\s*\.pair-row\.is-dragging \{[^}]*var\(--color-primary\)/.test(
+        globalsCss,
+      ) &&
+      /\.row-drag-ghost \{[^}]*position: fixed;[^}]*pointer-events: none;/.test(globalsCss) &&
+      /body\.row-dragging,\s*body\.row-dragging \* \{[^}]*cursor: grabbing !important;/.test(globalsCss) &&
       globalsCss.includes('cursor: grab;') &&
       globalsCss.includes('cursor: grabbing;'),
   );

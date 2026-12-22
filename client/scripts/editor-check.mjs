@@ -1430,6 +1430,11 @@ try {
     );
 
     await waitFor(() => Boolean(hostNode.querySelector('.question-card')));
+    // Слушатели жеста строк висят на документе и ставятся пассивным эффектом
+    // после первой отрисовки: без пары тактов первый же сдвиг мыши в тесте
+    // пропал бы, не начав перестановку.
+    await tick();
+    await tick();
     return { hostNode, rootNode, calls };
   };
 
@@ -1445,8 +1450,9 @@ try {
   await waitFor(() => Boolean(singleCard.hostNode.querySelector('.option-row.is-dragging')));
   check(
     'строки вопроса: строка варианта тянется из поля ввода вниз',
-    optionRows[0].classList.contains('is-dragging') && document.body.style.cursor === 'grabbing',
-    `${optionRows[0].className} / cursor=${document.body.style.cursor}`,
+    optionRows[0].classList.contains('is-dragging') &&
+      document.body.classList.contains('row-dragging'),
+    `${optionRows[0].className} / body=${document.body.className}`,
   );
 
   // Пока указатель на строке, родной drag карточки выключен: иначе Chromium
@@ -1479,7 +1485,7 @@ try {
       singleCard.calls.options[0].to === 2 &&
       rowTexts(singleCard.hostNode, '.option-row__text') === 'Второй,Третий,Первый' &&
       !singleCard.hostNode.querySelector('.option-row.is-dragging') &&
-      document.body.style.cursor !== 'grabbing',
+      !document.body.classList.contains('row-dragging'),
     `${JSON.stringify(singleCard.calls.options)} / ${rowTexts(singleCard.hostNode, '.option-row__text')}`,
   );
 
@@ -1524,6 +1530,21 @@ try {
     `во время сдвига draggable=${horizontalDraggable}, после отпускания=${fieldCardNode.draggable}`,
   );
 
+  // Рука уходит наискосок (вбок и вниз поровну): жест не бросаем — строка
+  // всё равно едет, а выделение, начатое этим нажатием, гасится.
+  fieldInput.dispatchEvent(pointerEvent('pointerdown', { x: 60, y: rowCenter(0) }));
+  document.dispatchEvent(pointerEvent('pointermove', { x: 72, y: rowCenter(0) + 12 }));
+  await waitFor(() => Boolean(fieldCard.hostNode.querySelector('.option-row.is-dragging')));
+  check(
+    'строки вопроса: наклонный сдвиг из поля вниз тоже тянет строку',
+    fieldRows[0].classList.contains('is-dragging') && fieldCard.calls.options.length === 0,
+    `${fieldRows[0].className} / запросов=${fieldCard.calls.options.length}`,
+  );
+  document.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+  await waitFor(() => !fieldCard.hostNode.querySelector('.option-row.is-dragging'));
+  document.dispatchEvent(pointerEvent('pointerup', { x: 72, y: rowCenter(0) + 12 }));
+  await tick();
+
   // Выше списка места для вставки нет: бросок туда ничего не меняет.
   fieldRows[1].querySelector('.option-row__text').dispatchEvent(
     pointerEvent('pointerdown', { x: 60, y: rowCenter(1) }),
@@ -1556,7 +1577,7 @@ try {
     'строки вопроса: Esc отменяет перетаскивание',
     fieldCard.calls.options.length === 0 &&
       rowTexts(fieldCard.hostNode, '.option-row__text') === 'Первый,Второй,Третий' &&
-      document.body.style.cursor !== 'grabbing',
+      !document.body.classList.contains('row-dragging'),
     fieldCard.calls.options.length ? JSON.stringify(fieldCard.calls.options) : 'запросов нет',
   );
 
@@ -1576,6 +1597,19 @@ try {
     `из поля prevented=${dragFromQuestion}, из шапки prevented=${dragFromHead}`,
   );
 
+  // Родной drag из строки и из списка строк отменяется на перехвате документа:
+  // даже если браузер всё же решит тащить карточку, её призрак не мелькнёт, а
+  // жест строки не умрёт от pointercancel.
+  const rowDragStart = new dom.window.Event('dragstart', { bubbles: true, cancelable: true });
+  fieldRows[0].querySelector('.option-row__text').dispatchEvent(rowDragStart);
+  const listDragStart = new dom.window.Event('dragstart', { bubbles: true, cancelable: true });
+  fieldCard.hostNode.querySelector('.option-list').dispatchEvent(listDragStart);
+  check(
+    'строки вопроса: родной drag из строки и списка отменяется на перехвате',
+    rowDragStart.defaultPrevented && listDragStart.defaultPrevented,
+    `поле=${rowDragStart.defaultPrevented}, список=${listDragStart.defaultPrevented}`,
+  );
+
   fieldCard.rootNode.unmount();
   fieldCard.hostNode.remove();
   // Пары «Понятие ↔ Значение» тянутся тем же жестом.
@@ -1588,8 +1622,13 @@ try {
   await waitFor(() => pairRows[1].classList.contains('is-drop-after'));
   check(
     'строки вопроса: пара тянется из поля и показывает место вставки',
-    pairRows[0].classList.contains('is-dragging') && pairRows[1].classList.contains('is-drop-after'),
-    pairRows.map((row) => row.className).join(' | '),
+    pairRows[0].classList.contains('is-dragging') &&
+      pairRows[1].classList.contains('is-drop-after') &&
+      // Призрак пары — обе её части через стрелку: строка одна, едут вместе.
+      document.querySelector('.row-drag-ghost')?.textContent === 'Понятие 1 → Значение 1',
+    `${pairRows.map((row) => row.className).join(' | ')} / призрак=${document
+      .querySelector('.row-drag-ghost')
+      ?.textContent ?? 'нет'}`,
   );
   document.dispatchEvent(pointerEvent('pointerup', { x: 30, y: rowCenter(1) + 10 }));
   await waitFor(() => matchCard.calls.pairs.length > 0);
@@ -1610,6 +1649,128 @@ try {
 
   matchCard.rootNode.unmount();
   matchCard.hostNode.remove();
+
+  // Призрак строки, подсветка и блокировка ввода во время перестановки:
+  // пока строку ведут, за указателем едет её копия, поле подсвечено акцентом
+  // (is-dragging), курсор на всей странице — grabbing (класс row-dragging у
+  // body), а фокус с полей карточки снят.
+  const ghostCard = await mountQuestion(singleQuestion);
+  const ghostRows = stubRowRects(ghostCard.hostNode, '.option-row');
+  const ghostMark = ghostRows[1].querySelector('.option-row__mark input');
+
+  // Короткое нажатие на отметку без сдвига — клик, а не перестановка.
+  ghostMark.dispatchEvent(pointerEvent('pointerdown', { x: 12, y: rowCenter(1) }));
+  document.dispatchEvent(pointerEvent('pointerup', { x: 12, y: rowCenter(1) }));
+  await tick();
+  ghostMark.click();
+  await waitFor(() => ghostMark.checked === true);
+  const ghostMarks = [...ghostCard.hostNode.querySelectorAll('.option-row__mark input')];
+  check(
+    'строки вопроса: короткий клик по отметке переключает верный вариант, а не тянет строку',
+    ghostMarks[1].checked === true &&
+      ghostMarks[0].checked === false &&
+      !ghostCard.hostNode.querySelector('.option-row.is-dragging') &&
+      ghostCard.calls.options.length === 0,
+    `checked=${ghostMarks.map((input) => input.checked).join(',')} / reorder=${ghostCard.calls.options.length}`,
+  );
+
+  // Тянем первый вариант из поля вниз: призрак встаёт под указатель сразу.
+  const ghostField = ghostRows[0].querySelector('.option-row__text');
+  ghostField.dispatchEvent(pointerEvent('pointerdown', { x: 60, y: rowCenter(0) }));
+  document.dispatchEvent(pointerEvent('pointermove', { x: 60, y: rowCenter(0) + 9 }));
+  await waitFor(() => Boolean(document.querySelector('.row-drag-ghost')));
+  const ghostNode = document.querySelector('.row-drag-ghost');
+  check(
+    'строки вопроса: пока строку ведут, за указателем едет призрак, а строка подсвечена',
+    ghostNode?.textContent === 'Первый' &&
+      ghostNode?.getAttribute('aria-hidden') === 'true' &&
+      ghostNode?.style.left === '60px' &&
+      ghostNode?.style.top === `${rowCenter(0) + 9}px` &&
+      ghostRows[0].classList.contains('is-dragging') &&
+      document.body.classList.contains('row-dragging'),
+    `${ghostNode?.textContent ?? 'призрака нет'} @ ${ghostNode?.style.left},${ghostNode?.style.top} / body=${document.body.className}`,
+  );
+
+  // Тот же слот вставки, но указатель сдвинулся — призрак идёт за ним.
+  document.dispatchEvent(pointerEvent('pointermove', { x: 60, y: rowCenter(2) + 10 }));
+  await waitFor(() => ghostRows[2].classList.contains('is-drop-after'));
+  document.dispatchEvent(pointerEvent('pointermove', { x: 95, y: rowCenter(2) + 14 }));
+  await tick();
+  check(
+    'строки вопроса: призрак идёт за указателем, даже когда место вставки не изменилось',
+    document.querySelector('.row-drag-ghost')?.style.left === '95px' &&
+      document.querySelector('.row-drag-ghost')?.style.top === `${rowCenter(2) + 14}px`,
+    `призрак @ ${document.querySelector('.row-drag-ghost')?.style.left ?? '—'},${document
+      .querySelector('.row-drag-ghost')
+      ?.style.top ?? '—'}`,
+  );
+
+  document.dispatchEvent(pointerEvent('pointerup', { x: 95, y: rowCenter(2) + 14 }));
+  await waitFor(() => ghostCard.calls.options.length > 0);
+  await tick();
+  check(
+    'строки вопроса: после броска призрак исчезает, подсветка и grabbing снимаются',
+    !document.querySelector('.row-drag-ghost') &&
+      !document.body.classList.contains('row-dragging') &&
+      !ghostCard.hostNode.querySelector('.option-row.is-dragging') &&
+      rowTexts(ghostCard.hostNode, '.option-row__text') === 'Второй,Третий,Первый',
+    `призрак=${document.querySelector('.row-drag-ghost') ? 'есть' : 'нет'} / body=${
+      document.body.className
+    } / порядок=${rowTexts(ghostCard.hostNode, '.option-row__text')}`,
+  );
+
+  // Каретка осталась в другом варианте: жест с пустого места строки снимает
+  // фокус, поэтому печатать во время перестановки некуда.
+  const strayField = ghostRows[1].querySelector('.option-row__text');
+  strayField.focus();
+  const strayFocused = document.activeElement === strayField;
+  ghostRows[0].dispatchEvent(pointerEvent('pointerdown', { x: 2, y: rowCenter(0) }));
+  document.dispatchEvent(pointerEvent('pointermove', { x: 2, y: rowCenter(0) + 9 }));
+  await waitFor(() => Boolean(ghostCard.hostNode.querySelector('.option-row.is-dragging')));
+  check(
+    'строки вопроса: взятая строка снимает фокус с полей карточки — печатать нельзя',
+    strayFocused &&
+      document.activeElement !== strayField &&
+      Boolean(document.querySelector('.row-drag-ghost')),
+    `фокус до=${strayFocused}, после=${document.activeElement !== strayField} / active=${
+      document.activeElement?.tagName
+    }`,
+  );
+
+  document.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+  await waitFor(() => !ghostCard.hostNode.querySelector('.option-row.is-dragging'));
+  document.dispatchEvent(pointerEvent('pointerup', { x: 2, y: rowCenter(0) + 9 }));
+  await tick();
+
+  // Строка тянется и за отметку верного, и за корзину: сдвиг начинает
+  // перестановку, а короткий клик без сдвига делает своё (отметка переключает
+  // верный вариант — проверено выше, корзина удаляет строку).
+  const rowDragStarts = async (target, x) => {
+    target.dispatchEvent(pointerEvent('pointerdown', { x, y: rowCenter(0) }));
+    document.dispatchEvent(pointerEvent('pointermove', { x, y: rowCenter(0) + 9 }));
+    await waitFor(() => Boolean(ghostCard.hostNode.querySelector('.option-row.is-dragging')));
+    const started =
+      ghostCard.hostNode.querySelector('.option-row.is-dragging')?.contains(target) ?? false;
+    document.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    await waitFor(() => !ghostCard.hostNode.querySelector('.option-row.is-dragging'));
+    document.dispatchEvent(pointerEvent('pointerup', { x, y: rowCenter(0) + 9 }));
+    await tick();
+    return started;
+  };
+
+  const markStarted = await rowDragStarts(ghostRows[0].querySelector('.option-row__mark input'), 12);
+  const trashStarted = await rowDragStarts(ghostRows[0].querySelector('button.icon-btn--danger'), 380);
+  check(
+    'строки вопроса: жест начинается и с отметки верного, и с корзины',
+    markStarted &&
+      trashStarted &&
+      ghostCard.calls.options.length === 1 &&
+      rowTexts(ghostCard.hostNode, '.option-row__text') === 'Второй,Третий,Первый',
+    `отметка=${markStarted}, корзина=${trashStarted} / reorder=${ghostCard.calls.options.length}`,
+  );
+
+  ghostCard.rootNode.unmount();
+  ghostCard.hostNode.remove();
 } finally {
   await vite.close();
 }

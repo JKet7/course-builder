@@ -5016,11 +5016,6 @@ input.slide-head__title {
   border-radius: 8px;
 }
 
-/* Перетаскивание пар: ручки нет, строка тянется целиком */
-.pair-row.is-dragging {
-  opacity: 0.55;
-}
-
 /* Правая панель настроек вопроса (Context Panel) */
 .question-settings {
   position: fixed;
@@ -5114,10 +5109,18 @@ input.slide-head__title {
 .pair-list {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 0;
   margin: 0;
   padding: 0;
   list-style: none;
+}
+
+/* Промежуток между строками — это поля самой строки (3 + 3), а не gap
+   списка: тогда нажатие «между строками» попадает в строку и тянет её, а не
+   карточку вопроса (родной drag карточки с этого места срывал перестановку). */
+.option-row,
+.pair-row {
+  padding: 3px 0;
 }
 
 /* Вариант: строка (отметка, текст, переход, корзина) и поле итога под ней */
@@ -9499,7 +9502,52 @@ iframe {
   box-shadow: inset 0 -2px 0 0 var(--color-primary);
 }
 
-/* Перетаскиваемая строка полупрозрачна, место вставки — линия сверху */
+/* Строка «взялась» и едет: поле подсвечено синим акцентом, как выбранная
+   карточка (а не просто бледнеет), а призрак под указателем показывает, что
+   именно переставляется. */
+.option-row.is-dragging,
+.pair-row.is-dragging {
+  background: color-mix(in srgb, var(--color-primary) 10%, var(--color-surface));
+  border-radius: 8px;
+  outline: 2px solid var(--color-primary);
+  outline-offset: 1px;
+}
+
+/* Призрак строки: её копия под указателем. pointer-events: none — события идут
+   сквозь него к строкам списка, по которым считается место вставки. */
+.row-drag-ghost {
+  position: fixed;
+  z-index: 60;
+  max-width: 240px;
+  padding: 6px 12px;
+  overflow: hidden;
+  font-size: 14px;
+  line-height: 1.3;
+  color: var(--color-text);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  pointer-events: none;
+  background: var(--color-surface);
+  border: 1px solid var(--color-primary);
+  border-radius: 8px;
+  box-shadow: 0 6px 18px color-mix(in srgb, var(--color-text) 18%, transparent);
+  transform: translate(-50%, -140%);
+}
+
+/* Пока строку ведут, курсор — grabbing в любом месте страницы, даже над полем
+   ввода или кнопкой (у них свой cursor, поэтому !important), и текст в
+   интерфейсе не выделяется. */
+body.row-dragging,
+body.row-dragging * {
+  cursor: grabbing !important;
+}
+
+body.row-dragging {
+  user-select: none;
+}
+
+/* Перетаскиваемая строка полупрозрачна, место вставки — линия сверху; строки
+   вариантов и пар вместо этого подсвечены акцентом (см. is-dragging выше). */
 .slide-list__item.is-dragging,
 .glossary-sections .slide-list__item.is-dragging,
 .glossary-terms__item.is-dragging,
@@ -9507,7 +9555,6 @@ iframe {
 .memo-card.is-dragging,
 .block-item.is-dragging,
 .course-card.is-dragging,
-.option-row.is-dragging,
 .checklist-editor__item.is-dragging {
   opacity: 0.5;
 }
