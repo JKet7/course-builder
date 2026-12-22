@@ -12,8 +12,14 @@
  * левой ячейки диапазона; текст остальных ячеек диапазона очищается — как в
  * Google Таблицах. Все операции с выделением, объединением и буфером обмена —
  * чистые функции, их проверяют scripts/editor-check.mjs и scripts/render-check.mjs.
+ *
+ * Заливка ячеек (ТЗ «Заливка», п. 2, 4.6) — матрица data.cellFills rows × columns
+ * (null — «без заливки»). Её формат и правила те же, что на сервере
+ * (server/src/utils/content.js): у объединённой ячейки заливка у верхней левой
+ * и красит весь диапазон.
  */
 
+import { FILL_DEFAULT, normalizeFill } from './fill.js';
 import { placeTextRanges } from './plainText.js';
 
 /** Пределы таблицы по умолчанию (совпадает с CONTENT_LIMITS в helpers.js). */
@@ -205,8 +211,9 @@ function clearCovered(cells, merges) {
 }
 
 /**
- * Полная нормализация data таблицы: размеры, ячейки-документы, объединения.
- * Старый формат (строки + data.notes / data.links) переносится в документы.
+ * Полная нормализация data таблицы: размеры, ячейки-документы, объединения,
+ * заливка ячеек (data.cellFills). Старый формат (строки + data.notes /
+ * data.links) переносится в документы.
  */
 export function normalizeTableData(data, limits = TABLE_LIMITS) {
   const source = data && typeof data === 'object' ? data : {};
@@ -235,6 +242,7 @@ export function normalizeTableData(data, limits = TABLE_LIMITS) {
 
   const merges = normalizeMerges(source.merges, rows, columns);
   cells = clearCovered(cells, merges);
+  const cellFills = clearCoveredFills(normalizeCellFills(source.cellFills, rows, columns), merges);
 
   return {
     columns,
@@ -243,6 +251,7 @@ export function normalizeTableData(data, limits = TABLE_LIMITS) {
     merges,
     // У новой таблицы первая строка — заголовок (совпадает с data по умолчанию)
     headerRow: source.headerRow === undefined ? true : Boolean(source.headerRow),
+    cellFills,
     notes: [],
     links: [],
   };
@@ -257,7 +266,8 @@ export function resizeTable(data, rows, columns) {
   );
 
   const merges = normalizeMerges(data.merges, rows, columns);
-  return { ...data, rows, columns, cells: clearCovered(cells, merges), merges };
+  const cellFills = clearCoveredFills(normalizeCellFills(data.cellFills, rows, columns), merges);
+  return { ...data, rows, columns, cells: clearCovered(cells, merges), merges, cellFills };
 }
 
 /** Записать документ в ячейку (объединённая ячейка пишется в верхнюю левую). */
@@ -346,7 +356,12 @@ export function mergeRectCells(data, rect) {
     }),
   );
 
-  return { ...data, cells, merges: normalizeMerges(merges, data.rows, data.columns) };
+  // Как в Google Таблицах: заливка остаётся у верхней левой ячейки и красит
+  // весь объединённый диапазон, у закрытых ячеек она больше не нужна
+  const normalized = normalizeMerges(merges, data.rows, data.columns);
+  const cellFills = clearCoveredFills(normalizeCellFills(data.cellFills, data.rows, data.columns), normalized);
+
+  return { ...data, cells, merges: normalized, cellFills };
 }
 
 /** Разделить объединённые ячейки в выделении: текст остаётся в верхней левой. */
@@ -368,7 +383,98 @@ export function clearRect(data, rect) {
   return { ...data, cells };
 }
 
+/* ------------------------------------------- заливка ячеек (ТЗ «Заливка») */
+
+/**
+ * Заливка ячеек таблицы (п. 2, 4.6 ТЗ) — матрица data.cellFills rows × columns:
+ * cellFills[row][col] — заливка ячейки (utils/fill.js) или null, «без заливки».
+ * Формат совпадает с server/src/utils/content.js: пустая заливка не хранится,
+ * у объединённой ячейки заливка лежит у верхней левой и красит весь диапазон.
+ */
+
+/** Матрица заливки новой таблицы: null — «без заливки» (как на сервере). */
+export function emptyCellFills(rows, columns) {
+  return Array.from({ length: rows }, () => Array.from({ length: columns }, () => null));
+}
+
+/** Заливка ячейки: пустая заливка не хранится — вместо неё null. */
+export function normalizeCellFill(value) {
+  const fill = normalizeFill(value);
+  return fill.color === '' ? null : fill;
+}
+
+/** Матрица заливки ячеек rows × columns: недостающие — null, лишние отбрасываются. */
+export function normalizeCellFills(value, rows, columns) {
+  const source = Array.isArray(value) ? value : [];
+
+  return Array.from({ length: rows }, (_, rowIndex) =>
+    Array.from({ length: columns }, (_, columnIndex) => normalizeCellFill(source[rowIndex]?.[columnIndex])),
+  );
+}
+
+/** Закрытые объединением ячейки не рисуются — их заливка не нужна. */
+function clearCoveredFills(fills, merges) {
+  if (!merges || merges.length === 0) return fills;
+
+  return fills.map((row, rowIndex) =>
+    row.map((fill, columnIndex) => (isCovered(merges, rowIndex, columnIndex) ? null : fill)),
+  );
+}
+
+/** Заливка ячейки (у объединённой — у верхней левой) или null. */
+export function cellFillAt(data, row, column) {
+  const anchor = anchorOf(data?.merges, row, column);
+  return normalizeCellFill(data?.cellFills?.[anchor.row]?.[anchor.col]);
+}
+
+/** Одна и та же заливка: та же запись в data.cellFills и та же метка кнопки. */
+export function sameFill(a, b) {
+  const left = normalizeFill(a);
+  const right = normalizeFill(b);
+  return (
+    left.color === right.color &&
+    left.color2 === right.color2 &&
+    left.direction === right.direction &&
+    left.opacity === right.opacity
+  );
+}
+
+/**
+ * Текущая заливка выделения — её показывает кнопка «Заливка» (п. 1.5 ТЗ).
+ * Если выделенные ячейки покрашены по-разному, заливки нет: следующий выбор
+ * цвета ляжет на весь диапазон.
+ */
+export function selectionFill(data, rect) {
+  const anchors = selectionAnchors(data?.merges, rect);
+  if (anchors.length === 0) return FILL_DEFAULT;
+
+  const first = cellFillAt(data, anchors[0].row, anchors[0].col) ?? FILL_DEFAULT;
+  const common = anchors.every((cell) =>
+    sameFill(cellFillAt(data, cell.row, cell.col) ?? FILL_DEFAULT, first),
+  );
+
+  return common ? first : FILL_DEFAULT;
+}
+
+/**
+ * Залить выделение: одна ячейка, диапазон, строка, столбец или вся таблица
+ * (протяжкой / Shift+клик / Shift+стрелки / Ctrl+A). Пустая заливка снимает фон
+ * выбранных ячеек (п. 4.3 ТЗ).
+ */
+export function applyRectFill(data, rect, fill) {
+  const next = normalizeCellFill(fill);
+  const anchors = selectionAnchors(data?.merges, rect);
+  const isAnchor = (row, column) => anchors.some((cell) => cell.row === row && cell.col === column);
+
+  const fills = normalizeCellFills(data?.cellFills, data.rows, data.columns).map((row, rowIndex) =>
+    row.map((cell, columnIndex) => (isAnchor(rowIndex, columnIndex) ? next : cell)),
+  );
+
+  return { ...data, cellFills: clearCoveredFills(fills, data.merges ?? []) };
+}
+
 /* --------------------------------------------------------- буфер обмена (TSV) */
+
 
 /** Таблица в текст с табуляцией и переводами строк — формат Excel и Google Таблиц. */
 export function tableToTsv(data) {

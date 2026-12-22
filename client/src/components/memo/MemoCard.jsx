@@ -4,6 +4,9 @@ import ContentGrid from '../content/ContentGrid.jsx';
 import MemoTitle, { memoTitleDoc } from './MemoTitle.jsx';
 import TiptapEditor from '../editor/TiptapEditor.jsx';
 import useAutoSave, { SAVE_STATUS_LABELS } from '../content/useAutoSave.js';
+import { useFillDark } from '../../store/fillStore.js';
+import { fillStyle } from '../../utils/fill.js';
+import { useTitleFillTarget } from '../editor/useTitleFillTarget.js';
 import { docToText } from '../../utils/helpers.js';
 import { collectNotes } from '../../utils/notes.js';
 import {
@@ -23,6 +26,11 @@ import {
  *
  * Заголовок — такое же форматированное поле, как содержимое: Tiptap хранит
  * разметку в titleDoc, а простой текст дублируется в title для поиска.
+ *
+ * Заливка заголовка (ТЗ «Заливка», подзадача 9) лежит в titleFill: клик по
+ * заголовку делает его местом кнопки «Заливка», выделенные слова в заголовке
+ * красит метка fill, а без выделения поле возвращает цель заголовку
+ * (onFillFallback) — как у фрагмента «Текст».
  */
 export default function MemoCard({
   cell,
@@ -40,9 +48,11 @@ export default function MemoCard({
   const [draft, setDraft] = useState(() => ({
     title: cell.title ?? '',
     titleDoc: memoTitleDoc(cell.title, cell.titleDoc),
+    titleFill: cell.titleFill ?? null,
     body: normalizeContentBody(cell.body, cell.id),
   }));
   const [error, setError] = useState(null);
+  const dark = useFillDark();
 
   // Заголовок и тело сохраняются одним patch: обработчик Tiptap может
   // вызваться с замыканием первого рендера, поэтому свежие данные держим в ref.
@@ -69,6 +79,43 @@ export default function MemoCard({
     setDraft(next);
   }, []);
 
+  /**
+   * Заливка заголовка карточки (ТЗ «Заливка», подзадача 9): фон заголовка.
+   * Patch уходит целиком, как у текста заголовка: автосохранение хранит только
+   * последний patch, иначе заливка терялась бы при вводе текста в заголовок.
+   */
+  const applyTitleFill = useCallback(
+    (next) => {
+      const current = draftRef.current;
+      const value = current.title.trim();
+
+      commitDraft({ ...current, titleFill: next });
+
+      if (!value) {
+        setError('Заголовок не может быть пустым');
+        return;
+      }
+
+      setError(null);
+      queue({
+        title: value,
+        titleDoc: current.titleDoc,
+        titleFill: next,
+        body: contentBodyForSave(current.body),
+      });
+    },
+    [commitDraft, queue],
+  );
+
+  // Клик или фокус в заголовке — место заливки «заголовок» (п. 1.3, 2 ТЗ).
+  // В просмотре панели инструментов нет: цель нужна только при правке.
+  const titleFill = useTitleFillTarget({
+    id: `memo-card-title:${cell.id}`,
+    fill: draft.titleFill,
+    apply: applyTitleFill,
+    enabled: canEdit,
+  });
+
   /** Сохраняет тело карточки и ставит его в очередь автосохранения. */
   const applyBody = useCallback(
     (nextContents) => {
@@ -85,7 +132,12 @@ export default function MemoCard({
       }
 
       setError(null);
-      queue({ title: value, titleDoc: current.titleDoc, body: contentBodyForSave(body) });
+      queue({
+        title: value,
+        titleDoc: current.titleDoc,
+        titleFill: current.titleFill,
+        body: contentBodyForSave(body),
+      });
     },
     [commitDraft, queue],
   );
@@ -105,7 +157,7 @@ export default function MemoCard({
       }
 
       setError(null);
-      queue({ title, titleDoc, body: contentBodyForSave(current.body) });
+      queue({ title, titleDoc, titleFill: current.titleFill, body: contentBodyForSave(current.body) });
     },
     [commitDraft, queue],
   );
@@ -152,13 +204,16 @@ export default function MemoCard({
     onDuplicate?.();
   };
 
+  /** Плашка заливки заголовка в правке: фон, градиент и контрастный текст. */
+  const titleFillStyle = fillStyle(draft.titleFill, { dark });
+
   if (!canEdit) {
     return (
       <article
         className={`memo-card memo-card--view${highlighted ? ' is-link-target' : ''}`}
         data-memo-id={cell.id}
       >
-        <MemoTitle title={cell.title} titleDoc={cell.titleDoc} onLinkClick={onLinkClick} />
+        <MemoTitle title={cell.title} titleDoc={cell.titleDoc} fill={cell.titleFill} onLinkClick={onLinkClick} />
         <hr className="memo-card__divider" />
         <ContentGrid
           contents={viewContents}
@@ -185,12 +240,17 @@ export default function MemoCard({
       {...(dragProps ? handleProps : {})}
     >
       <header className="memo-card__head">
-        <div className="memo-card__input">
+        <div
+          className={`memo-card__input${titleFillStyle.background ? ' memo-card__input--fill' : ''}`}
+          {...titleFill.bind}
+          style={titleFillStyle}
+        >
           <TiptapEditor
             value={draft.titleDoc}
             placeholder="Название карточки"
             className="memo-card__title-editor"
             onChange={applyTitle}
+            onFillFallback={titleFill.activate}
           />
         </div>
 

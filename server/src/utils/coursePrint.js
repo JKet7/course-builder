@@ -22,6 +22,7 @@ const PRINT_CONTENT_SELECT = {
 const PRINT_SLIDE_SELECT = {
   id: true,
   title: true,
+  titleFill: true,
   order: true,
   contents: {
     orderBy: [{ order: 'asc' }, { createdAt: 'asc' }],
@@ -33,6 +34,7 @@ const PRINT_MEMO_CELL_SELECT = {
   id: true,
   title: true,
   titleDoc: true,
+  titleFill: true,
   body: true,
   order: true,
 };
@@ -40,6 +42,7 @@ const PRINT_MEMO_CELL_SELECT = {
 const PRINT_MEMO_SLIDE_SELECT = {
   id: true,
   title: true,
+  titleFill: true,
   order: true,
   cells: {
     orderBy: [{ order: 'asc' }, { id: 'asc' }],
@@ -51,6 +54,7 @@ const PRINT_TERM_SELECT = {
   id: true,
   term: true,
   titleDoc: true,
+  titleFill: true,
   definition: true,
   related: true,
   order: true,
@@ -126,6 +130,7 @@ function toPrintBlock(block) {
         slides: (block.slides ?? []).map((slide) => ({
           id: slide.id,
           title: slide.title,
+          titleFill: slide.titleFill ?? null,
           order: slide.order,
           contents: (slide.contents ?? []).map(toPrintContent),
         })),
@@ -138,6 +143,7 @@ function toPrintBlock(block) {
         memoSlides: (block.memoSlides ?? []).map((slide) => ({
           id: slide.id,
           title: slide.title,
+          titleFill: slide.titleFill ?? null,
           order: slide.order,
           cells: slide.cells ?? [],
         })),

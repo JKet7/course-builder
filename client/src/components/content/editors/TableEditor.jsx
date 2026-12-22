@@ -5,13 +5,17 @@ import NoteTip, { useNoteTip } from '../NoteTip.jsx';
 import ConfirmModal from '../../ui/ConfirmModal.jsx';
 import Icon from '../../ui/Icon.jsx';
 import { parseCsv } from '../../../utils/csv.js';
+import { useFillDark, useFillStore, useFillTarget } from '../../../store/fillStore.js';
+import { fillStyle } from '../../../utils/fill.js';
 import { CONTENT_LIMITS } from '../../../utils/helpers.js';
 import { collectNotes } from '../../../utils/notes.js';
 import { DocContent } from '../ContentRenderer.jsx';
 import {
   anchorOf,
+  applyRectFill,
   canMerge,
   canUnmerge,
+  cellFillAt,
   clearRect,
   hasTextOutsideAnchor,
   isCovered,
@@ -23,6 +27,7 @@ import {
   normalizeTableData,
   pasteMatrix,
   resizeTable,
+  selectionFill,
   selectionRect,
   setCellDoc,
   tableToTsv,
@@ -47,6 +52,13 @@ const sameCell = (a, b) => Boolean(a && b) && a.row === b.row && a.col === b.col
  * Shift+клик или Shift+стрелки, Delete очищает выделенные ячейки. Объединение
  * и разделение ячеек работают как в Google Таблицах, данные копируются и
  * вставляются через буфер обмена в формате TSV (как у Excel и Google Таблиц).
+ *
+ * Заливка ячеек (ТЗ «Заливка», п. 2, 4.6): таблица — место кнопки «Заливка»
+ * (kind 'table'), она красит выделенные ячейки — одну, диапазон, строку,
+ * столбец или всю таблицу (Ctrl+A). Выделение — протяжкой мышью, Shift+клик
+ * или Shift+стрелки; заливка хранится в data.cellFills (utils/table.js).
+ * Внутри открытой ячейки заливка красит выделенные слова (метка fill), а без
+ * выделения слов — саму ячейку (см. CellEditor / useTextFillTarget).
  */
 export default function TableEditor({ content, onChange, noteOffset = 0, onActivate }) {
   const [data, setData] = useState(() => normalizeTableData(content.data, LIMITS));
@@ -57,7 +69,10 @@ export default function TableEditor({ content, onChange, noteOffset = 0, onActiv
   const gridRef = useRef(null);
   const dragRef = useRef(null);
   const noticeTimer = useRef(null);
+  const rootRef = useRef(null);
   const { tip, openTip, closeTip } = useNoteTip();
+  // Тёмная тема затемняет заливку ячеек (п. 5.3 ТЗ) — как у фрагментов
+  const dark = useFillDark();
 
   const rect = selectionRect(selection.anchor, selection.focus);
   const mergeAvailable = canMerge(data, rect);
@@ -85,6 +100,35 @@ export default function TableEditor({ content, onChange, noteOffset = 0, onActiv
     setData(next);
     onChange(next);
   };
+
+  /* ------------------------------------------------ заливка ячеек (п. 2, 4.6 ТЗ) */
+
+  // Место заливки — выделенные ячейки таблицы: кнопка «Заливка» в панели
+  // форматирует их фон (data.cellFills), как Google Таблицы
+  const fillId = `table:${content?.id ?? 'local'}`;
+  const fillTarget = useFillTarget({
+    id: fillId,
+    kind: 'table',
+    fill: selectionFill(data, rect),
+    apply: (next) => update(applyRectFill(data, rect, next)),
+  });
+
+  // Клик мимо таблицы (и не по панели инструментов с её палитрой) снимает
+  // цель: кнопка снова неактивна, пока не выбрана другая ячейка или фрагмент
+  // (п. 1.4 ТЗ)
+  useEffect(() => {
+    const handlePointerDown = (event) => {
+      const node = event.target;
+      if (rootRef.current?.contains(node)) return;
+      if (node?.closest?.('.toolbar, .tool-dropdown, .note-popover, .modal-overlay')) return;
+
+      const { target, clearTarget } = useFillStore.getState();
+      if (target?.id === fillId) clearTarget(fillId);
+    };
+
+    document.addEventListener('pointerdown', handlePointerDown);
+    return () => document.removeEventListener('pointerdown', handlePointerDown);
+  }, [fillId]);
 
   const showNotice = (text) => {
     setNotice(text);
@@ -324,8 +368,16 @@ export default function TableEditor({ content, onChange, noteOffset = 0, onActiv
     copyTable();
   };
 
+  // Любой клик или фокус в таблице (ячейки, кнопки формы) делает её местом
+  // заливки: кнопка красит выделенные ячейки. Текст открытой ячейки
+  // перебивает цель, только когда в ней выделены слова (см. CellEditor)
   return (
-    <div className="content-editor-form">
+    <div
+      ref={rootRef}
+      className="content-editor-form"
+      onPointerDownCapture={fillTarget.activate}
+      onFocusCapture={fillTarget.activate}
+    >
       <EditorActions>
         <button type="button" className="btn btn--secondary btn--sm" onClick={addRow} disabled={data.rows >= LIMITS.rows}>
           <Icon name="plus" size={14} /> Строка
@@ -397,6 +449,10 @@ export default function TableEditor({ content, onChange, noteOffset = 0, onActiv
                   const anchor = { row: rowIndex, col: columnIndex };
                   const inEdit = sameCell(editing, anchor);
                   const offset = cellOffsets.get(`${rowIndex}-${columnIndex}`) ?? noteOffset;
+                  // Заливка ячейки (data.cellFills): фон и цвет текста считает
+                  // utils/fill.js — в редакторе то же, что в чтении и печати
+                  const fill = fillStyle(cellFillAt(data, rowIndex, columnIndex), { dark });
+                  const filled = Object.keys(fill).length > 0;
 
                   return (
                     <td
@@ -409,9 +465,11 @@ export default function TableEditor({ content, onChange, noteOffset = 0, onActiv
                         isInRect(rect, rowIndex, columnIndex) ? 'is-selected' : '',
                         inEdit ? 'is-editing' : '',
                         merge ? 'is-merged' : '',
+                        filled ? 'is-filled' : '',
                       ]
                         .filter(Boolean)
                         .join(' ')}
+                      style={filled ? fill : undefined}
                       aria-label={`Ячейка ${rowIndex + 1}×${columnIndex + 1}`}
                       onMouseDown={(event) => handleCellMouseDown(event, rowIndex, columnIndex)}
                       onMouseEnter={() => handleCellMouseEnter(rowIndex, columnIndex)}
@@ -425,6 +483,7 @@ export default function TableEditor({ content, onChange, noteOffset = 0, onActiv
                           onChange={(next) => update(setCellDoc(data, rowIndex, columnIndex, next))}
                           onActivate={onActivate}
                           onKeyDown={handleCellKeyDown}
+                          onFillFallback={fillTarget.activate}
                         />
                       ) : (
                         <div
@@ -445,7 +504,7 @@ export default function TableEditor({ content, onChange, noteOffset = 0, onActiv
         </table>
       </div>
 
-      <EditorField hint="Выделите ячейки мышью или Shift+стрелками, затем объедините. Форматирование текста — на панели инструментов блока.">
+      <EditorField hint="Выделите ячейки мышью или Shift+стрелками, затем объедините. «Заливка» на панели красит выделенные ячейки, форматирование текста — там же.">
         <label className="checkbox">
           <input
             type="checkbox"

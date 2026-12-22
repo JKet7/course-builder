@@ -1,6 +1,7 @@
 import prisma from '../config/prisma.js';
 import { CURRENT_DATA_VERSION, CONTENT_SELECT } from '../utils/content.js';
 import { ARCHIVE_LIMITS } from '../utils/courseArchive.js';
+import { normalizeFill } from '../utils/fill.js';
 import { getNextOrder, reorderItems, validateOrder } from '../utils/order.js';
 
 /** Слайды живут только внутри блока «Теория» (проверка типа блока). */
@@ -10,6 +11,7 @@ const SLIDE_SELECT = {
   id: true,
   blockId: true,
   title: true,
+  titleFill: true,
   order: true,
   contents: { orderBy: { order: 'asc' }, select: CONTENT_SELECT },
   _count: { select: { contents: true } },
@@ -95,7 +97,11 @@ export async function createSlide(req, res) {
   return res.status(201).json({ slide: toSlide(slide) });
 }
 
-/** PUT /api/slides/:id — пока меняется только название */
+/**
+ * PUT /api/slides/:id — название слайда и заливка его заголовка
+ * (ТЗ «Заливка», подзадача 9). Поля независимы: клиент присылает только то,
+ * что изменилось, поэтому заливка сохраняется отдельным запросом.
+ */
 export async function updateSlide(req, res) {
   const existing = await prisma.theorySlide.findUnique({
     where: { id: req.params.id },
@@ -105,14 +111,24 @@ export async function updateSlide(req, res) {
   if (!existing) return notFound(res);
   if (existing.block.type !== 'theory') return res.status(400).json({ message: THEORY_ONLY });
 
-  if (req.body.title === undefined) {
+  const data = {};
+
+  if (req.body.title !== undefined) {
+    const title = typeof req.body.title === 'string' ? req.body.title.trim() : req.body.title;
+    data.title = title === '' ? null : title;
+  }
+
+  if (req.body.titleFill !== undefined) {
+    data.titleFill = normalizeFill(req.body.titleFill);
+  }
+
+  if (Object.keys(data).length === 0) {
     return res.status(400).json({ message: 'Нет полей для обновления' });
   }
 
-  const title = typeof req.body.title === 'string' ? req.body.title.trim() : req.body.title;
   const slide = await prisma.theorySlide.update({
     where: { id: req.params.id },
-    data: { title: title === '' ? null : title },
+    data,
     select: SLIDE_SELECT,
   });
 
@@ -122,9 +138,9 @@ export async function updateSlide(req, res) {
 
 /**
  * POST /api/slides/:id/duplicate — копия слайда сразу после оригинала.
- * Копируются название и весь контент (тип, ширина, data, актуальный
- * dataVersion); файлы не дублируются — ссылки ведут на те же записи File.
- * Лимиты те же, что у импорта архива: 500 слайдов и 5000 фрагментов.
+ * Копируются название, заливка заголовка и весь контент (тип, ширина, data,
+ * актуальный dataVersion); файлы не дублируются — ссылки ведут на те же
+ * записи File. Лимиты те же, что у импорта архива: 500 слайдов и 5000 фрагментов.
  */
 export async function duplicateSlide(req, res) {
   const existing = await prisma.theorySlide.findUnique({
@@ -133,6 +149,7 @@ export async function duplicateSlide(req, res) {
       id: true,
       blockId: true,
       title: true,
+      titleFill: true,
       order: true,
       block: { select: { type: true } },
       contents: {
@@ -169,6 +186,7 @@ export async function duplicateSlide(req, res) {
       data: {
         blockId: existing.blockId,
         title: existing.title,
+        titleFill: existing.titleFill ?? null,
         order: existing.order + 1,
         contents:
           existing.contents.length > 0

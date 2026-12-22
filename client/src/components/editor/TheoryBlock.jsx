@@ -10,9 +10,12 @@ import DocumentSearch from './DocumentSearch.jsx';
 import Navigation from './Navigation.jsx';
 import SlideGrid from './SlideGrid.jsx';
 import Toolbar from './toolbar/Toolbar.jsx';
+import { useTitleFillTarget } from './useTitleFillTarget.js';
 import { useAuthStore } from '../../store/authStore.js';
 import { useContentStore } from '../../store/contentStore.js';
+import { useFillDark } from '../../store/fillStore.js';
 import { useUiStore } from '../../store/uiStore.js';
+import { fillStyle } from '../../utils/fill.js';
 import { getBlockContentLabel } from '../../utils/helpers.js';
 import { useOptionalSearchParams } from '../../utils/router.js';
 
@@ -21,6 +24,10 @@ const EMPTY_SLIDES = [];
 /**
  * Блок «Теория»: тулбар, слайд с сеткой контента и боковое содержание.
  * В режиме просмотра (uiMode !== 'edit') редактор скрыт, контент только читается.
+ *
+ * Заголовок слайда — место заливки (ТЗ «Заливка», подзадача 9): в правке клик по
+ * названию делает его целью кнопки «Заливка» (фон заголовка, titleFill слайда),
+ * в чтении и печати тот же фон рисуется по данным слайда.
  */
 export default function TheoryBlock({ block }) {
   const isEditor = useAuthStore((state) => state.isEditor);
@@ -53,6 +60,7 @@ export default function TheoryBlock({ block }) {
   const showEmpty = sameBlock && loaded && !loading && slides.length === 0 && !error;
 
   const [editorInstance, setEditorInstance] = useState(null);
+  const fillDark = useFillDark();
   const [titleDraft, setTitleDraft] = useState('');
   const [pendingDelete, setPendingDelete] = useState(null);
   const [deleting, setDeleting] = useState(false);
@@ -265,6 +273,23 @@ export default function TheoryBlock({ block }) {
     [editorInstance],
   );
 
+  // Заливка заголовка активного слайда (ТЗ «Заливка», подзадача 9): фон
+  // названия. Цель называется по слайду — при переключении слайда это другое
+  // место, и кнопка снова неактивна, пока не выбран новый заголовок.
+  const slideTitleFill = activeSlide?.titleFill ?? null;
+  const titleFillTarget = useTitleFillTarget({
+    id: `slide-title:${activeSlide?.id ?? 'none'}`,
+    fill: slideTitleFill,
+    apply: (next) => {
+      if (!activeSlide) return;
+      updateSlide(activeSlide.id, { titleFill: next }).then((result) => {
+        if (!result.ok) setActionError(result.message);
+      });
+    },
+    enabled: canEdit && Boolean(activeSlide),
+  });
+  const titleFillStyle = fillStyle(slideTitleFill, { dark: fillDark });
+
   return (
     <section className="theory">
       {canEdit && <Toolbar editor={toolbarEditor} onAddContent={(type) => handleAddContent(type, null)} />}
@@ -346,10 +371,14 @@ export default function TheoryBlock({ block }) {
                     value={titleDraft}
                     placeholder="Название слайда"
                     aria-label="Название слайда"
+                    style={titleFillStyle}
+                    {...titleFillTarget.bind}
                     onChange={(event) => handleTitleChange(event.target.value)}
                   />
                 ) : (
-                  <h2 className="slide-head__title">{activeSlide.title || `Слайд ${activeIndex + 1}`}</h2>
+                  <h2 className="slide-head__title" style={titleFillStyle}>
+                    {activeSlide.title || `Слайд ${activeIndex + 1}`}
+                  </h2>
                 )}
               </div>
 

@@ -53,6 +53,22 @@ try {
     themes.mixHex('#123456', '#ABCDEF', 0) === '#123456' && themes.mixHex('#123456', '#ABCDEF', 1) === '#ABCDEF',
   );
 
+  // Заливка (ТЗ «Заливка», п. 5.3): тёмная тема определяется по фону темы,
+  // а заливка в ней затемняется с сохранением оттенка
+  const fillUtils = await vite.ssrLoadModule('/src/utils/fill.js');
+  check(
+    'заливка: тёмная тема определяется по фону темы',
+    !fillUtils.isDarkBackground(themes.DEFAULT_THEME_COLORS.background) && fillUtils.isDarkBackground('#111827'),
+    themes.DEFAULT_THEME_COLORS.background,
+  );
+  check(
+    'заливка: в тёмной теме цвет затемняется, оттенок сохраняется',
+    fillUtils.darkenFill({ color: '#8B2332' }).color !== '#8B2332' &&
+      fillUtils.fillBackgroundValue({ color: '#8B2332' }, { dark: true }) !==
+        fillUtils.fillBackgroundValue({ color: '#8B2332' }),
+    fillUtils.fillBackgroundValue({ color: '#8B2332' }, { dark: true }),
+  );
+
   const darkAccent = themes.themeVariables({ accent: '#111827' });
   const lightAccent = themes.themeVariables({ accent: '#E0A458' });
   check('контраст: тёмный акцент → белый текст', darkAccent['--color-primary-text'] === '#FFFFFF', darkAccent['--color-primary-text']);

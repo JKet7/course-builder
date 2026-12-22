@@ -84,7 +84,7 @@ export default function ChecklistEditor({ content, onChange, noteOffset = 0 }) {
   };
 
   return (
-    <div className="content-editor-form">
+    <div className="content-editor-form checklist-editor-form">
       <div className="content-field-row">
         <EditorField label="Заголовок" className="content-field--grow">
           <RichInput

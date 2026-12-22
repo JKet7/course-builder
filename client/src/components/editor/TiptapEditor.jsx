@@ -14,10 +14,15 @@ import {
   MultiLevelBulletList,
   MultiLevelOrderedList,
 } from './extensions/multiLevelList.js';
+import { TextFill } from './extensions/textFill.js';
+import { useTextFillTarget } from './useTextFillTarget.js';
 import { useEditorStore } from '../../store/editorStore.js';
 
 /** Пустой Tiptap-документ (совпадает с server/src/utils/content.js). */
 export const EMPTY_DOC = { type: 'doc', content: [{ type: 'paragraph' }] };
+
+/** Сквозной счётчик rich-text полей: по нему стор заливки отличает места. */
+let fieldCounter = 0;
 
 /**
  * Набор расширений редактора теории.
@@ -29,6 +34,7 @@ export const EMPTY_DOC = { type: 'doc', content: [{ type: 'paragraph' }] };
  * дублировать метку.
  * Примечания к тексту (Правка 5) — метка InlineNote и плагин InlineNoteNumbering.
  * noteOffset — сколько примечаний уже было на слайде до этого фрагмента (номера сквозные).
+ * Заливка выделенного текста (ТЗ «Заливка») — метка TextFill.
  * Экспортируется для scripts/editor-check.mjs.
  */
 export function buildExtensions(placeholder = 'Начните печатать текст…', noteOffset = 0) {
@@ -48,6 +54,7 @@ export function buildExtensions(placeholder = 'Начните печатать �
     FontFamily,
     FontSize,
     Highlight.configure({ multicolor: true }),
+    TextFill,
     TextAlign.configure({ types: ['heading', 'paragraph'] }),
     Subscript,
     Superscript,
@@ -61,6 +68,9 @@ export function buildExtensions(placeholder = 'Начните печатать �
  * Текстовый редактор слайда (Tiptap).
  * value — Tiptap JSON из TheoryContent.data, onChange получает актуальный JSON.
  * noteOffset — примечания предыдущих фрагментов слайда: от него зависят номера.
+ * onFillFallback — заливка без выделенных слов относится не к тексту, а к
+ *   фрагменту вокруг поля (его цель возвращает этот колбэк): так «Текст» и
+ *   «Важное» красятся по клику в текст, а выделенные слова — меткой fill.
  * immediatelyRender: false — чтобы редактор не создавался при SSR-проверке.
  */
 export default function TiptapEditor({
@@ -71,6 +81,7 @@ export default function TiptapEditor({
   noteOffset = 0,
   onChange,
   onFocus,
+  onFillFallback,
 }) {
   const offset = Math.max(0, Number(noteOffset) || 0);
   const editor = useEditor({
@@ -93,6 +104,16 @@ export default function TiptapEditor({
     if (!editor) return;
     editor.setEditable(editable);
   }, [editor, editable]);
+
+  // Поле — место заливки: пока в нём выделены слова, кнопка красит их меткой
+  // fill (п. 1.3 ТЗ). Без выделения заливка относится к фрагменту вокруг поля —
+  // его цель возвращает onFillFallback (так же работает ячейка таблицы,
+  // п. 4.6 ТЗ): иначе выбор цвета с курсором в тексте не красил ничего.
+  const fillToken = useRef(`text-field-${(fieldCounter += 1)}`).current;
+  useTextFillTarget(editor, fillToken, {
+    needsSelection: Boolean(onFillFallback),
+    fallback: onFillFallback,
+  });
 
   // Слайд пересчитали (добавили примечание в другой фрагмент) — обновляем номера
   useEffect(() => {

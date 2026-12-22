@@ -1,4 +1,6 @@
 import { DocContent } from '../content/ContentRenderer.jsx';
+import { useFillDark } from '../../store/fillStore.js';
+import { fillStyle } from '../../utils/fill.js';
 import { docToText, textToDoc } from '../../utils/helpers.js';
 
 /** Похоже ли значение на Tiptap-документ. */
@@ -17,7 +19,8 @@ export function memoTitleDoc(title, titleDoc) {
 /**
  * Заголовок карточки в просмотре и печати.
  * Форматирование (жирный, курсив, ссылки, выравнивание) сохраняется;
- * пустой заголовок заменяется подсказкой.
+ * пустой заголовок заменяется подсказкой. Заливка заголовка (ТЗ «Заливка»,
+ * подзадача 9) — фон и контрастный цвет текста, как у фрагмента.
  */
 export default function MemoTitle({
   title,
@@ -25,15 +28,25 @@ export default function MemoTitle({
   className = 'memo-card__title',
   fallback = 'Без названия',
   onLinkClick,
+  fill = null,
 }) {
+  const dark = useFillDark();
+  const style = fillStyle(fill, { dark });
+  const styled = Object.keys(style).length > 0;
   const formatted = isDoc(titleDoc) && docToText(titleDoc) ? titleDoc : null;
   const plain = String(title ?? '').trim();
   const doc = formatted ?? (plain ? textToDoc(plain) : null);
 
-  if (!doc) return <div className={className}>{fallback}</div>;
+  if (!doc) {
+    return (
+      <div className={className} style={style}>
+        {fallback}
+      </div>
+    );
+  }
 
   return (
-    <div className={className}>
+    <div className={styled ? `${className} memo-title--fill` : className} style={style}>
       <DocContent doc={doc} onLinkClick={onLinkClick} />
     </div>
   );

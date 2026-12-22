@@ -5,6 +5,9 @@ import RelatedTerms from './RelatedTerms.jsx';
 import MemoTitle, { memoTitleDoc } from '../memo/MemoTitle.jsx';
 import TiptapEditor from '../editor/TiptapEditor.jsx';
 import useAutoSave, { SAVE_STATUS_LABELS } from '../content/useAutoSave.js';
+import { useFillDark } from '../../store/fillStore.js';
+import { fillStyle } from '../../utils/fill.js';
+import { useTitleFillTarget } from '../editor/useTitleFillTarget.js';
 import { docToText } from '../../utils/helpers.js';
 import {
   CONTENT_BODY_VERSION,
@@ -25,6 +28,10 @@ import {
  * видео, таблица, важное, код, диалог, чек-лист): та же сетка, что у слайда
  * теории. Текст редактируется полным редактором, а общая панель инструментов
  * блока применяет команды к тому полю, где стоит курсор.
+ *
+ * Заливка заголовка термина (ТЗ «Заливка», подзадача 9) лежит в titleFill — как
+ * у карточки памятки: клик по заголовку красит его фон, выделенные слова —
+ * меткой fill.
  */
 export default function TermCard({
   term,
@@ -42,9 +49,11 @@ export default function TermCard({
   const [draft, setDraft] = useState(() => ({
     term: term.term ?? '',
     titleDoc: memoTitleDoc(term.term, term.titleDoc),
+    titleFill: term.titleFill ?? null,
     body: normalizeContentBody(term.definition, term.id),
   }));
   const [error, setError] = useState(null);
+  const dark = useFillDark();
 
   // Заголовок и определение сохраняются одним patch: обработчик Tiptap может
   // вызваться с замыканием первого рендера, поэтому свежие данные держим в ref.
@@ -71,6 +80,42 @@ export default function TermCard({
     setDraft(next);
   }, []);
 
+  /**
+   * Заливка заголовка термина (ТЗ «Заливка», подзадача 9): фон названия.
+   * Patch уходит целиком — автосохранение хранит только последний, иначе
+   * заливка терялась бы при вводе текста в заголовок.
+   */
+  const applyTitleFill = useCallback(
+    (next) => {
+      const current = draftRef.current;
+      const value = current.term.trim();
+
+      commitDraft({ ...current, titleFill: next });
+
+      if (!value) {
+        setError('Термин не может быть пустым');
+        return;
+      }
+
+      setError(null);
+      queue({
+        term: value,
+        titleDoc: current.titleDoc,
+        titleFill: next,
+        definition: contentBodyForSave(current.body),
+      });
+    },
+    [commitDraft, queue],
+  );
+
+  // Клик или фокус в заголовке — место заливки «заголовок» (п. 1.3, 2 ТЗ)
+  const titleFill = useTitleFillTarget({
+    id: `term-title:${term.id}`,
+    fill: draft.titleFill,
+    apply: applyTitleFill,
+    enabled: canEdit,
+  });
+
   /** Сохраняет определение карточки и ставит его в очередь автосохранения. */
   const applyBody = useCallback(
     (nextContents) => {
@@ -87,7 +132,12 @@ export default function TermCard({
       }
 
       setError(null);
-      queue({ term: value, titleDoc: current.titleDoc, definition: contentBodyForSave(body) });
+      queue({
+        term: value,
+        titleDoc: current.titleDoc,
+        titleFill: current.titleFill,
+        definition: contentBodyForSave(body),
+      });
     },
     [commitDraft, queue],
   );
@@ -107,7 +157,7 @@ export default function TermCard({
       }
 
       setError(null);
-      queue({ term: title, titleDoc, definition: contentBodyForSave(current.body) });
+      queue({ term: title, titleDoc, titleFill: current.titleFill, definition: contentBodyForSave(current.body) });
     },
     [commitDraft, queue],
   );
@@ -136,6 +186,9 @@ export default function TermCard({
     applyBody(orderedIds.map((id) => byId.get(id)).filter(Boolean));
   };
 
+  /** Плашка заливки заголовка в правке: фон, градиент и контрастный текст. */
+  const titleFillStyle = fillStyle(draft.titleFill, { dark });
+
   if (!canEdit) {
     return (
       <article
@@ -146,6 +199,7 @@ export default function TermCard({
           title={term.term}
           titleDoc={term.titleDoc}
           className="term-card__title"
+          fill={term.titleFill}
           onLinkClick={onLinkClick}
         />
 
@@ -167,12 +221,17 @@ export default function TermCard({
   return (
     <article className={`term-card${highlighted ? ' is-link-target' : ''}`} data-term-id={term.id}>
       <header className="term-card__head">
-        <div className="term-card__input">
+        <div
+          className={`term-card__input${titleFillStyle.background ? ' term-card__input--fill' : ''}`}
+          {...titleFill.bind}
+          style={titleFillStyle}
+        >
           <TiptapEditor
             value={draft.titleDoc}
             placeholder="Термин"
             className="term-card__title-editor"
             onChange={applyTitle}
+            onFillFallback={titleFill.activate}
           />
         </div>
 

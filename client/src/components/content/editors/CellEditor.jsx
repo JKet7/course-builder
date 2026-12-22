@@ -1,7 +1,11 @@
 import { useEffect, useRef } from 'react';
 import { EditorContent, useEditor } from '@tiptap/react';
 import { buildExtensions, EMPTY_DOC } from '../../editor/TiptapEditor.jsx';
+import { useTextFillTarget } from '../../editor/useTextFillTarget.js';
 import { useEditorStore } from '../../../store/editorStore.js';
+
+/** Сквозной счётчик ячеек: по нему стор заливки отличает места. */
+let cellCounter = 0;
 
 /**
  * Редактор одной ячейки таблицы (Tiptap).
@@ -23,6 +27,7 @@ export default function CellEditor({
   onChange,
   onActivate,
   onKeyDown,
+  onFillFallback,
 }) {
   // Колбэки держим в ref: useEditor запоминает обработчики при создании,
   // иначе каждый ввод уходил бы в устаревшую копию data родителя.
@@ -43,6 +48,12 @@ export default function CellEditor({
     },
     onUpdate: ({ editor: instance }) => changeRef.current?.(instance.getJSON()),
   });
+
+  // Ячейка — тоже rich-text поле: заливка красит выделенный текст (п. 1.3 ТЗ).
+  // Без выделения слов заливка относится к самой ячейке (п. 4.6 ТЗ): метка fill
+  // ставится только выделенным словам, а курсор в ячейке возвращает её фон.
+  const fillToken = useRef(`cell-field-${(cellCounter += 1)}`).current;
+  useTextFillTarget(editor, fillToken, { needsSelection: true, fallback: onFillFallback });
 
   const setActiveEditor = useEditorStore((state) => state.setActiveEditor);
   const releaseEditor = useEditorStore((state) => state.releaseEditor);

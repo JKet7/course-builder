@@ -10,8 +10,9 @@ import Icon from '../../ui/Icon.jsx';
  * с цветной полоской у кнопки «Цвет текста»). ariaLabel задаёт доступное имя,
  * когда значок свой и подписи `label` нет.
  *
- * Клавиатура: Enter/Space на кнопке открывают панель, Esc закрывает,
- * стрелки (←/→/↑/↓) и Home/End переводят фокус по пунктам панели.
+ * Клавиатура: Enter/Space на кнопке открывают панель, Esc закрывает и
+ * возвращает фокус на кнопку, стрелки (←/→/↑/↓), Home/End и Tab переводят
+ * фокус по пунктам панели (Tab не уводит из открытой панели).
  */
 
 /** Пункты панели, между которыми ходят стрелки: кнопки, поля и ссылки. */
@@ -32,6 +33,7 @@ export default function ToolbarDropdown({
 }) {
   const [open, setOpen] = useState(false);
   const rootRef = useRef(null);
+  const buttonRef = useRef(null);
 
   useEffect(() => {
     if (!open) return undefined;
@@ -40,7 +42,11 @@ export default function ToolbarDropdown({
       if (rootRef.current && !rootRef.current.contains(event.target)) setOpen(false);
     };
     const handleKey = (event) => {
-      if (event.key === 'Escape') setOpen(false);
+      if (event.key === 'Escape') {
+        setOpen(false);
+        // Фокус не должен пропадать: после Esc он снова на кнопке панели
+        if (rootRef.current?.contains(document.activeElement)) buttonRef.current?.focus();
+      }
     };
 
     document.addEventListener('mousedown', handlePointer);
@@ -68,6 +74,9 @@ export default function ToolbarDropdown({
     else if (event.key === 'ArrowUp' || event.key === 'ArrowLeft') next = current < 0 ? last : (current - 1 + items.length) % items.length;
     else if (event.key === 'Home') next = 0;
     else if (event.key === 'End') next = last;
+    // Tab тоже ходит по кругу внутри панели: иначе фокус уехал бы на соседние
+    // кнопки панели инструментов, а палитра осталась бы открытой
+    else if (event.key === 'Tab') next = event.shiftKey ? (current <= 0 ? last : current - 1) : (current < 0 ? 0 : (current + 1) % items.length);
 
     if (next < 0) return;
     event.preventDefault();
@@ -81,6 +90,7 @@ export default function ToolbarDropdown({
       onKeyDown={handleKeyDown}
     >
       <button
+        ref={buttonRef}
         type="button"
         className={['tool-btn', 'tool-btn--dropdown', active || open ? 'is-active' : '', buttonClassName]
           .filter(Boolean)

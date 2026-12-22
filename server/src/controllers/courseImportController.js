@@ -136,7 +136,12 @@ export async function createBlockRecord(tx, courseId, block, order, fileIds) {
   if (block.type === 'theory') {
     for (const [slideIndex, slide] of block.slides.entries()) {
       const createdSlide = await tx.theorySlide.create({
-        data: { blockId: created.id, title: slide.title, order: slideIndex },
+        data: {
+          blockId: created.id,
+          title: slide.title,
+          titleFill: slide.titleFill ?? null,
+          order: slideIndex,
+        },
         select: { id: true },
       });
 
@@ -268,12 +273,14 @@ export async function createBlockRecord(tx, courseId, block, order, fileIds) {
         data: {
           blockId: created.id,
           title: slide.title,
+          titleFill: slide.titleFill ?? null,
           order: slideIndex,
           cells: {
             create: slide.cells.map((cell, cellIndex) => ({
               blockId: created.id,
               title: cell.title,
               titleDoc: cell.titleDoc ?? null,
+              titleFill: cell.titleFill ?? null,
               body: remapBodyAudio(cell.body, fileIds),
               order: cellIndex,
             })),
@@ -304,6 +311,7 @@ export async function createBlockRecord(tx, courseId, block, order, fileIds) {
           sectionId: createdSection.id,
           term: term.term,
           titleDoc: term.titleDoc ?? null,
+          titleFill: term.titleFill ?? null,
           definition: remapBodyAudio(term.definition, fileIds),
           order: termIndex,
         })),

@@ -7,13 +7,16 @@
  * не теряет при вводе текста, если сохранять документ через
  * `withImportantStyle` (см. ContentEditor).
  *
- * background — цвет фона ('' — цвет темы `--color-important`),
- * borderColor — цвет рамки ('' — на 18 % темнее фона),
- * borderWidth — 1–2 px, radius — 8–12 px.
+ * Фон блока — общая «Заливка» (ТЗ «Заливка», п. 2, 6.2): цвет, градиент и
+ * прозрачность лежат в data.fill, а старые записи с data.important.background
+ * читаются как заливка (utils/fill.js, fragmentFill). В этой панели остаётся
+ * только рамка: borderColor ('' — на 18 % темнее фона), borderWidth 1–2 px и
+ * radius 8–12 px.
  */
-import { normalizeHex, relativeLuminance, shadeHex } from './themes.js';
+import { darkenFill, fillStyle, fragmentFill, normalizeFill } from './fill.js';
+import { normalizeHex, shadeHex } from './themes.js';
 
-/** Пределы оформления блока (совпадает с server/src/utils/content.js). */
+/** Пределы рамки блока (совпадает с server/src/utils/content.js). */
 export const IMPORTANT_LIMITS = { borderWidth: [1, 2], radius: [8, 12] };
 
 /** Насколько рамка темнее фона по умолчанию. */
@@ -27,18 +30,6 @@ export const IMPORTANT_DEFAULT = { background: '', borderColor: '', borderWidth:
  * (как DIALOG_COLOR_FALLBACK у диалога).
  */
 export const IMPORTANT_THEME_COLORS = { background: '#FDE8F3', border: '#CFBEC7' };
-
-/** Быстрый выбор фона: '' — «как в теме», остальное — пастельные цвета alert-блоков. */
-export const IMPORTANT_PALETTE = [
-  { value: '', label: 'Как в теме' },
-  { value: '#FDE8F3', label: 'Розовый' },
-  { value: '#FEF3C7', label: 'Жёлтый' },
-  { value: '#FFEDD5', label: 'Оранжевый' },
-  { value: '#DCFCE7', label: 'Зелёный' },
-  { value: '#DBEAFE', label: 'Голубой' },
-  { value: '#EDE9FE', label: 'Фиолетовый' },
-  { value: '#E2E8F0', label: 'Серый' },
-];
 
 const clampInt = (value, [min, max], fallback) => {
   const number = Number(value);
@@ -58,35 +49,37 @@ export function normalizeImportantStyle(value) {
   };
 }
 
-/** Цвет рамки: выбранный автором или на 18 % темнее фона. */
-export function importantBorderColor(value) {
+/**
+ * Цвет рамки: выбранный автором или на 18 % темнее фона.
+ * Фон — заливка блока (fill), у старых записей — data.important.background.
+ */
+export function importantBorderColor(value, fill) {
   const style = normalizeImportantStyle(value);
   if (style.borderColor) return style.borderColor;
 
-  return shadeHex(style.background || IMPORTANT_THEME_COLORS.background, -IMPORTANT_BORDER_SHADE);
-}
-
-/** Цвет текста под выбранный фон: тёмный на светлом, светлый на тёмном. */
-export function importantTextColor(background) {
-  return relativeLuminance(background) > 0.5 ? '#1F2937' : '#F3F4F6';
+  const base = normalizeFill(fill).color || style.background || IMPORTANT_THEME_COLORS.background;
+  return shadeHex(base, -IMPORTANT_BORDER_SHADE);
 }
 
 /**
- * Инлайн-стили блока для просмотра и печати.
+ * Инлайн-стили блока для редактора, просмотра и печати.
  *
- * Пока автор не выбрал свои цвета, фон и рамку рисует CSS из переменных темы:
- * так блок одинаково выглядит в светлой и тёмной теме. Толщина рамки и
- * скругление попадают в стиль всегда — это настройки самого блока.
+ * Фон и цвет текста считает общая заливка (фон, градиент, прозрачность и
+ * контрастный текст по яркости фона), поэтому «Важное» выглядит одинаково в
+ * редакторе, чтении и печати. Пока заливки нет, фон и рамку рисует CSS из
+ * переменных темы: так блок одинаково выглядит в светлой и тёмной теме.
+ * Толщина рамки и скругление попадают в стиль всегда — это настройки блока.
  */
-export function importantBlockStyle(data) {
+export function importantBlockStyle(data, { dark = false } = {}) {
   const style = normalizeImportantStyle(data?.important);
-  const customBackground = style.background !== '';
-  const borderColor = style.borderColor || (customBackground ? importantBorderColor(style) : '');
+  const fill = fragmentFill(data);
+  // В тёмной теме фон затемняется — рамка по умолчанию темнеет вместе с ним
+  const effective = dark ? darkenFill(fill) : normalizeFill(fill);
+  const background = effective.color ? fillStyle(effective) : null;
+  const borderColor = style.borderColor || (effective.color ? shadeHex(effective.color, -IMPORTANT_BORDER_SHADE) : '');
 
   return {
-    ...(customBackground
-      ? { backgroundColor: style.background, color: importantTextColor(style.background) }
-      : null),
+    ...background,
     ...(borderColor ? { borderColor } : null),
     borderWidth: `${style.borderWidth}px`,
     borderRadius: `${style.radius}px`,

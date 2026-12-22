@@ -12,7 +12,8 @@
     "db:check": "node scripts/check-db.js",
     "check:table": "node scripts/check-table.mjs",
     "check:image": "node scripts/check-image.mjs",
-    "check:audio": "node scripts/check-audio.mjs"
+    "check:audio": "node scripts/check-audio.mjs",
+    "check:fill": "node scripts/check-fill.mjs"
   },
   "prisma": {
     "seed": "node prisma/seed.js"

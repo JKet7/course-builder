@@ -125,6 +125,7 @@ cd server && node scripts/check-code.mjs     # тип «Код»: нормали
 cd server && node scripts/check-table.mjs    # таблица: ячейки-документы, объединения, миграция (без БД)
 cd server && node scripts/check-image.mjs    # картинка: маркеры, обрезка, пропорции, справка (без БД)
 cd server && node scripts/check-audio.mjs    # аудио: нормализация, ссылки, MIME, длительность, справка (без БД)
+cd server && node scripts/check-fill.mjs     # заливка: формат, нормализация контента, заголовки, архив (без БД)
 cd server && node scripts/smoke-glossary.mjs # глоссарий: разделы, термины, дублирование, импорт блока
 cd client && npm run smoke         # vite dev + proxy: логин; без API прокси отдаёт 503
 cd client && npm run check:render  # рендер страниц без браузера (SSR-проверка)
@@ -133,13 +134,14 @@ cd client && npm run check:theme   # применение темы к CSS-пер
 cd client && npm run check:responsive  # адаптивность: брейкпоинты, сетки, закрепление шапки и содержания
 cd client && npm run check:search      # поиск по документу: поля типов, сниппеты, панель
 cd client && npm run check:audio       # аудио: волна, форматы, длительность, зеркало helpers (без браузера)
+cd client && npm run check:fill        # заливка: кнопка, палитра, фрагменты, таблица, заголовки, печать (jsdom)
 cd client && npm run build
 ```
 
 ## Структура
 
 - `server/src` — Express: `app.js` (сборка приложения), `index.js` (запуск), `controllers/`, `routes/`, `middleware/`, `utils/`.
-- `client/src` — React: `api/axios.js`, `api/files.js` (загрузка картинок, видео и аудио), `store/` (auth, ui, editor, note, link, help, course, block, content, test, memo, glossary, theme, print), `pages/`, `utils/` (helpers, csv, table, image, audio, audioPlayer, testDraft, themes, search, listNumbering, notes, links, plainText, code, dialog, router), `components/ui/` (Button, Input, Icon, Menu, Modal, ConfirmModal), `components/course/` (CourseCard, CourseGrid, CourseModal, AddCourseCard), `components/block/` (BlockCard, BlockList, BlockPreview, BlockSettingsModal, BlockPlaceholder, HelpModal), `components/editor/` (TheoryBlock, DocumentSearch, TestBlock, MemoBlock, GlossaryBlock, SlideGrid, Navigation, TiptapEditor, `extensions/` — многоуровневые списки, примечания и ссылки, `toolbar/` — в том числе `LinksGroup.jsx` и `LinkDialog.jsx`), `components/layout/` (Header, ModeToggle, BackLink), `components/test/`, `components/memo/`, `components/glossary/`, `components/theme/` (ThemeCard, ThemeEditor, ColorField, ThemePreview), `components/content/` (ContentRenderer, ContentEditor, AudioBubble, DialogView, CodeSurface, RichText, NoteTip, useAutoSave, useInternalLink, `editors/` — Image, Video, Audio, Table, CellEditor, Checklist, Code, Dialog, RichInput), `styles/`.
+- `client/src` — React: `api/axios.js`, `api/files.js` (загрузка картинок, видео и аудио), `store/` (auth, ui, editor, note, link, help, course, block, content, test, memo, glossary, theme, print, fill), `pages/`, `utils/` (helpers, csv, table, image, audio, audioPlayer, testDraft, themes, search, listNumbering, notes, links, plainText, code, dialog, router, fill, palette), `components/ui/` (Button, Input, Icon, Menu, Modal, ConfirmModal), `components/course/` (CourseCard, CourseGrid, CourseModal, AddCourseCard), `components/block/` (BlockCard, BlockList, BlockPreview, BlockSettingsModal, BlockPlaceholder, HelpModal), `components/editor/` (TheoryBlock, DocumentSearch, TestBlock, MemoBlock, GlossaryBlock, SlideGrid, Navigation, TiptapEditor, `extensions/` — многоуровневые списки, примечания и ссылки, `toolbar/` — в том числе `LinksGroup.jsx` и `LinkDialog.jsx`), `components/layout/` (Header, ModeToggle, BackLink), `components/test/`, `components/memo/`, `components/glossary/`, `components/theme/` (ThemeCard, ThemeEditor, ColorField, ThemePreview), `components/content/` (ContentRenderer, ContentEditor, AudioBubble, DialogView, CodeSurface, RichText, NoteTip, useAutoSave, useInternalLink, `editors/` — Image, Video, Audio, Table, CellEditor, Checklist, Code, Dialog, RichInput), `styles/`.
 
 ## Модалки
 
@@ -1425,4 +1427,120 @@ CSS — `styles/globals.css`: `.block-item--view { border-width: 2px }`, цве�
 `BlockPreview.jsx` — что бейдж и счётчик стоят под `!reading`, а кнопка перехода в превью
 — под `reading`. Ручная проверка: переключатель «Редактор ↔ Чтение» в шапке — в чтении
 появляется цветная рамка и исчезают бейдж, счётчик и ⋮, в редакторе наоборот.
+
+## Заливка
+
+Единая кнопка «Заливка» на панели инструментов красит фон фрагмента, ячейки таблицы,
+облачка реплики диалога, подложки медиа и заголовков (слайда теории, слайда и карточки
+памятки, термина глоссария). Отдельной палитры «Цвет облачка» у диалога больше нет —
+она переехала в «Заливку», а старый фон «Важного» (`data.important.background`) читается
+как заливка и стирается при выборе «Без заливки».
+
+### Формат и утилиты
+
+Заливка — объект `{ color, color2, direction, opacity }`: `color` — основной цвет
+`#RRGGBB` (`''` — заливки нет), `color2` — второй цвет градиента (`''` — сплошная
+заливка), `direction` — `down | right | downRight | downLeft`, `opacity` — прозрачность
+0–100 % (общая для сплошной и градиента). Зеркала: `client/src/utils/fill.js` и
+`server/src/utils/fill.js` — обе стороны приводят цвет к `#RRGGBB`, мусор в направлении
+и прозрачности заменяют значениями по умолчанию, второй цвет без основного отбрасывают.
+
+Клиентские функции: `normalizeFill`, `hasFill`, `fillIsGradient`, `fillBackgroundValue`
+(`rgba()` или `linear-gradient()`), `fillTextColor` (контрастный текст по яркости фона,
+у градиента — по среднему цвету), `fillStyle` (готовый инлайн-стиль `background` + `color`),
+`darkenFill` (затемнение в тёмной теме), `isDarkBackground` (тёмная ли тема по фону
+страницы), `fragmentFill` / `applyFragmentFill` (заливка фрагмента и переезд старого
+фона «Важного»), `fillTitle` (подсказка кнопки). Наборы для палитры — `FILL_DIRECTIONS`,
+`FILL_SYSTEM_COLORS` (тот же `SYSTEM_COLORS` из `utils/palette.js`, что у рамок выделения
+картинки), `FILL_DIRECTION_CSS`, `FILL_LIMITS`, `FILL_DEFAULT`.
+
+### Где хранится заливка
+
+- фрагменты «Текст», «Важное», «Чек-лист», «Код», «Картинка», «Видео», «Аудио» — `data.fill`
+  (фон тела или подложка под медиа вместе с подписью);
+- таблица — `data.cellFills`: матрица `rows × columns` из заливок или `null`; объединённая
+  ячейка красит весь свой диапазон, пустая матрица без заливок — все `null`;
+- диалог — `data.lines[].fill` у каждой реплики (старый общий `data.bubbleColor`
+  остаётся для чтения старых документов);
+- выделенный текст — метка `fill` в Tiptap JSON (расширение
+  `components/editor/extensions/textFill.js`, `FILL_MARK_TYPE = 'fill'`, отмена Ctrl+Z —
+  штатная история Tiptap);
+- заголовки — `titleFill` в Prisma (`TheorySlide`, `MemoSlide`, `MemoCell`,
+  `GlossaryTerm`; миграция `20261222000000_title_fill`). Сервер нормализует `titleFill`
+  в `slideController.js`, `memoController.js`, `glossaryController.js`.
+
+### Кнопка и палитра
+
+`components/editor/toolbar/FillGroup.jsx` — одна кнопка с ведром и каплей, полоска цвета
+под ведром и подсказка (`Заливка: #RRGGBB`, `Заливка: #FFFFFF → #000000`,
+`Заливка: без заливки`, `Заливка: по умолчанию` для неактивной кнопки). Палитра:
+«Цвета темы» (10 цветов активной темы), «Цвета системы» (8), «Без заливки», свой цвет
+(пипетка и HEX-поле), градиент (второй цвет и четыре направления), ползунок прозрачности
+0–100 %. Клавиатура: стрелки, Tab не уводит из палитры, Esc закрывает и возвращает фокус
+на кнопку. Последний выбранный цвет помнит `store/fillStore.js`
+(`localStorage` — `course-builder:fill:last`).
+
+Место заливки регистрирует в сторе тот, кто его показал (`setTarget({ id, kind, fill,
+apply })`); клик мимо снимает цель (`clearTarget`). Виды мест: `fragment` (карточка
+фрагмента), `text` (выделение в rich-text поле), `dialog` (реплика), `table` (ячейка или
+выделенный протяжкой диапазон; диапазон собирается протяжкой мыши или Ctrl+A —
+`TableEditor.jsx`), `title` (заголовок — `components/editor/useTitleFillTarget.js`,
+клик мимо снимает цель, исключения — `.toolbar`, `.tool-dropdown`, `.note-popover`,
+`.modal-overlay`). Выделение внутри rich-text поля ловит `components/editor/useTextFillTarget.js`:
+пока курсор стоит без выделения, активна заливка фрагмента, а выделенные слова красятся
+меткой `fill`.
+
+### Чтение, тёмная тема и печать
+
+В режиме чтения заливка рисуется тем же `fillStyle` и теми же компонентами
+(`ContentRenderer.jsx`, `DialogView.jsx`, `MemoTitle.jsx`, `MemoSlide.jsx`, `TermCard.jsx`,
+`TheoryBlock.jsx`), поэтому фон, градиент, прозрачность и контрастный текст совпадают с
+редактором. Заголовки с заливкой в чтении получают класс `memo-title--fill`
+(`.memo-title--fill`, `.memo-card__input--fill`, `.term-card__input--fill` в
+`styles/globals.css`).
+
+Тёмная тема: признак даёт `useFillDark()` — по фону страницы активной темы
+(`isDarkBackground`, порог яркости 0.35). Заливка затемняется на `FILL_DARK_SHADE = -0.45`
+(`darkenFill`), оттенок сохраняется, текст остаётся контрастным уже к затемнённому фону.
+Печать (п. 5.1 ТЗ) — наоборот: лист белый, поэтому страница печати оборачивает документ в
+`FillDarkContext.Provider value={false}` (`pages/PrintCoursePage.jsx`) и заливка печатается
+как выбрана, даже если приложение в тёмной теме. В `styles/print.css` у плашек и заголовков
+стоит `print-color-adjust: exact` (`.text-fill`, `.content-fill`, `.content-important`,
+`.content-dialog__bubble`, `.content-table__cell--fill`, `.print-slide__title`,
+`.print-memo__title`, `.memo-title--fill`), а фрагменты и строки таблицы не рвутся между
+страницами.
+
+### Архив, дублирование, справка и поиск
+
+- Архив: заливка едет в ZIP и JSON (`exportCourse` / `exportBlock`, `courseExport.js`,
+  `courseArchive.js`, `courseImportController.js`) — `data.fill` фрагментов, `cellFills`
+  таблицы, `fill` реплик, `titleFill` заголовков; старый архив без `titleFill` читается как
+  `null`, мусор нормализуется.
+- Дублирование блока идёт тем же путём: `duplicateBlock` (`blockTransferController.js`)
+  строит манифест и создаёт копию через `createBlockRecord`, поэтому заливка всех уровней
+  переносится. Дублирование слайда теории, слайда памятки, карточки памятки и термина
+  копирует `titleFill` (`slideController.js`, `memoController.js`, `glossaryController.js`).
+- «Справка о блоке» и поиск по документу заливку не отражают: в текстах подсказок и
+  сниппетов её нет, `titleFill` и `data.fill` в поиск не попадают.
+- Печать курса получает заливку из `coursePrint.js` (`titleFill` у слайдов, карточек и
+  терминов, `data` фрагментов — как есть).
+
+### Проверки заливки
+
+- `server/scripts/check-fill.mjs` — 43 проверки: формат и мусор в заливке, `data.fill`
+  всех типов контента, `cellFills` таблицы, `fill` реплик диалога, переезд старого
+  `important.background` и `bubbleColor`, `titleFill` заголовков (нормализация, архив,
+  импорт, градиент, старый архив).
+- `client/scripts/fill-check.mjs` (`npm run check:fill`) — 178 проверок в jsdom: утилиты,
+  стор и память последнего цвета, кнопка и её подсказки, палитра (тема, система, свой цвет,
+  HEX, градиент, прозрачность, клавиатура), заливка выделения в Tiptap и Ctrl+Z, фрагменты
+  «Текст», «Важное», «Чек-лист», «Код», подложки медиа, облачко диалога, таблица (ячейка,
+  протяжка, Ctrl+A), заголовки памятки, глоссария и слайда теории, чтение и редактор,
+  печать (фон, контрастный текст, подложки, заголовки, правила `print-color-adjust` в
+  `print.css`, отсутствие затемнения в тёмной теме), а также затемнение заливки в тёмной
+  теме (чтение, таблица, полоска кнопки).
+- Прогон после подзадач 9–11: `check:render` — 593/593, `check:editor` — 169/169,
+  `check:theme` — 26/26, `check:responsive` — 75/75, `check:search` — 58/58,
+  `check:audio` — 35/35, `npm run build` — успешно (без регрессий).
+
 

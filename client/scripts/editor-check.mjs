@@ -66,6 +66,7 @@ try {
     ['strike', () => editor.chain().focus().toggleStrike().run()],
     ['code', () => editor.chain().focus().toggleCode().run()],
     ['highlight', () => editor.chain().focus().toggleHighlight({ color: '#fde68a' }).run()],
+    ['textFill', () => editor.chain().focus().setTextFill({ color: '#fde68a' }).run()],
     ['color', () => editor.chain().focus().setColor('#2563eb').run()],
     ['fontFamily', () => editor.chain().focus().setMark('textStyle', { fontFamily: 'Arial' }).run()],
     ['fontSize', () => editor.chain().focus().setMark('textStyle', { fontSize: '16pt' }).run()],
@@ -82,6 +83,7 @@ try {
     ['redo', () => editor.chain().focus().redo().run()],
     ['unsetColor', () => editor.chain().focus().unsetColor().run()],
     ['unsetHighlight', () => editor.chain().focus().unsetHighlight().run()],
+    ['unsetTextFill', () => editor.chain().focus().unsetTextFill().run()],
     ['unsetLink', () => editor.chain().focus().unsetLink().run()],
   ];
 
@@ -531,6 +533,95 @@ try {
   );
   check('table: Tab идёт по порядку обхода', table.nextInOrder(legacyTable, { row: 0, col: 1 }, 1).row === 1);
 
+  // Заливка ячеек (ТЗ «Заливка», п. 2, 4.6): data.cellFills — матрица rows × columns,
+  // тот же формат, что на сервере (server/src/utils/content.js)
+  const filledTable = table.normalizeTableData({
+    columns: 2,
+    rows: 2,
+    cells: [
+      ['Срок', 'Год'],
+      ['Три года', ''],
+    ],
+    cellFills: [
+      [{ color: '#dbeafe' }, null],
+      [null, { color: '#FEF3C7', opacity: 50 }],
+    ],
+  });
+  check(
+    'table: заливка ячеек приходит матрицей rows × columns',
+    filledTable.cellFills.length === 2 &&
+      filledTable.cellFills[0].length === 2 &&
+      filledTable.cellFills[0][0].color === '#DBEAFE' &&
+      filledTable.cellFills[0][1] === null &&
+      filledTable.cellFills[1][1].opacity === 50,
+    JSON.stringify(filledTable.cellFills),
+  );
+  check(
+    'table: пустая заливка не хранится',
+    table.normalizeCellFill({ color: '' }) === null &&
+      table.normalizeCellFill({ color: '#abc' }).color === '#AABBCC' &&
+      table.normalizeTableData({ columns: 2, rows: 2 }).cellFills.every((row) => row.every((cell) => cell === null)),
+  );
+
+  const oneCellFill = table.applyRectFill(filledTable, { top: 1, left: 0, bottom: 1, right: 0 }, { color: '#2F6F6B' });
+  check(
+    'table: заливка одной ячейки — только её',
+    oneCellFill.cellFills[1][0].color === '#2F6F6B' &&
+      oneCellFill.cellFills[0][0].color === '#DBEAFE' &&
+      oneCellFill.cellFills[1][1].color === '#FEF3C7',
+    JSON.stringify(oneCellFill.cellFills),
+  );
+
+  const columnFill = table.applyRectFill(filledTable, { top: 0, left: 1, bottom: 1, right: 1 }, { color: '#E0A458' });
+  check(
+    'table: заливка столбца — вся колонка',
+    columnFill.cellFills.every((row) => row[1].color === '#E0A458') && columnFill.cellFills[0][0].color === '#DBEAFE',
+    JSON.stringify(columnFill.cellFills),
+  );
+
+  const wholeFill = table.applyRectFill(filledTable, { top: 0, left: 0, bottom: 1, right: 1 }, { color: '#E0A458' });
+  check(
+    'table: заливка всей таблицы — все ячейки',
+    wholeFill.cellFills.every((row) => row.every((cell) => cell.color === '#E0A458')),
+  );
+
+  const clearedFill = table.applyRectFill(filledTable, { top: 0, left: 0, bottom: 0, right: 0 }, { color: '' });
+  check(
+    'table: «Без заливки» снимает фон ячейки, остальные целы',
+    clearedFill.cellFills[0][0] === null && clearedFill.cellFills[1][1].color === '#FEF3C7',
+    JSON.stringify(clearedFill.cellFills),
+  );
+
+  check(
+    'table: заливка выделения — одна на все или «без заливки»',
+    table.selectionFill(filledTable, { top: 0, left: 0, bottom: 0, right: 0 }).color === '#DBEAFE' &&
+      table.selectionFill(wholeFill, { top: 0, left: 0, bottom: 1, right: 1 }).color === '#E0A458' &&
+      table.selectionFill(filledTable, { top: 0, left: 0, bottom: 1, right: 1 }).color === '',
+    JSON.stringify(table.selectionFill(filledTable, { top: 0, left: 0, bottom: 1, right: 1 })),
+  );
+
+  const filledMerged = table.mergeRectCells(filledTable, { top: 0, left: 0, bottom: 0, right: 1 });
+  check(
+    'table: объединение оставляет заливку у верхней левой ячейки',
+    filledMerged.cellFills[0][0].color === '#DBEAFE' && filledMerged.cellFills[0][1] === null,
+    JSON.stringify(filledMerged.cellFills),
+  );
+  check(
+    'table: заливка объединённой ячейки — на весь диапазон',
+    table.cellFillAt(filledMerged, 0, 1).color === '#DBEAFE' && table.cellFillAt(filledMerged, 1, 1).color === '#FEF3C7',
+    JSON.stringify({ merged: table.cellFillAt(filledMerged, 0, 1), other: table.cellFillAt(filledMerged, 1, 1) }),
+  );
+
+  const resizedFilled = table.resizeTable(filledTable, 3, 1);
+  check(
+    'table: заливка переживает изменение размеров',
+    resizedFilled.cellFills.length === 3 &&
+      resizedFilled.cellFills[0].length === 1 &&
+      resizedFilled.cellFills[0][0].color === '#DBEAFE' &&
+      resizedFilled.cellFills[2][0] === null,
+    JSON.stringify(resizedFilled.cellFills),
+  );
+
   const plainNote = createPlainNote({ field: 'cell', ref: '0-1', from: 2, to: 10, word: '  Пожарная  ', text: '  Термин  ' });
   check(
     'notes: примечание обычного текста нормализуется',
@@ -883,6 +974,11 @@ try {
   check('render: Tiptap-редактор создан', Boolean(host.querySelector('.tiptap')));
   check('render: содержание и навигация', Boolean(host.querySelector('.slide-list')) && Boolean(host.querySelector('.slide-nav')));
   check('render: редактор чек-листа', Boolean(host.querySelector('.checklist-editor')));
+  check(
+    'render: форма чек-листа помечена для заливки',
+    Boolean(host.querySelector('.checklist-editor-form .checklist-editor')) &&
+      Boolean(host.querySelector('.checklist-editor-form .input')),
+  );
   check('render: нет ошибок в разметке', host.querySelectorAll('.alert--error').length === 0);
 
   // «Плюсик» последнего ряда вставлял фрагмент туда же, куда нижний (в конец):
@@ -939,9 +1035,11 @@ try {
     menuReopened && closedByOutsideClick && closedByEscape,
   );
 
-  // «Важное»: блок с рамкой и настраиваемым фоном. Цвет применяется сразу,
-  // а сохраняется вместе с текстом документа (data.important) — без отдельного
-  // запроса и без потери несохранённого текста.
+  // «Важное»: фон блока переехал в общую кнопку «Заливка» (ТЗ «Заливка»,
+  // п. 2, 4.7). В панели фрагмента осталась только рамка — цвет, толщина и
+  // скругление. Старый фон (data.important.background) показывается в кнопке
+  // как текущая заливка (п. 6.2 ТЗ), а выбор цвета в палитре пишет data.fill и
+  // сохраняется вместе с документом.
   const importantBlock = host.querySelector('.content-important--edit');
   const importantCard = importantBlock?.closest('.content-card');
   check(
@@ -949,52 +1047,105 @@ try {
     Boolean(importantBlock) &&
       importantBlock.style.borderWidth === '1px' &&
       importantBlock.style.borderRadius === '10px' &&
-      importantBlock.style.backgroundColor === 'rgb(219, 234, 254)' &&
+      String(importantBlock.getAttribute('style') ?? '').includes('rgb(219, 234, 254)') &&
       !importantCard?.classList.contains('content-card--important'),
     importantBlock?.getAttribute('style') ?? 'блок не найден',
   );
 
-  const { IMPORTANT_PALETTE } = await vite.ssrLoadModule('/src/utils/important.js');
   check(
-    'render: палитра цветов, свой цвет и рамка в редакторе',
-    host.querySelectorAll('.important-palette__swatch').length === IMPORTANT_PALETTE.length &&
-      Boolean(host.querySelector('input[aria-label="Свой цвет блока"]')) &&
+    'render: в панели «Важного» осталась только рамка',
+    !host.querySelector('.important-palette') &&
+      !host.querySelector('input[aria-label="Свой цвет блока"]') &&
       Boolean(host.querySelector('input[aria-label="Цвет рамки блока"]')) &&
       Boolean(host.querySelector('select[aria-label="Толщина рамки блока"]')) &&
       Boolean(host.querySelector('select[aria-label="Скругление углов блока"]')),
   );
 
+  const { useFillStore } = await vite.ssrLoadModule('/src/store/fillStore.js');
+  const { useEditorStore } = await vite.ssrLoadModule('/src/store/editorStore.js');
+  const { DEFAULT_THEME_COLORS } = await vite.ssrLoadModule('/src/utils/themes.js');
+
   let savedImportant = null;
   useContentStore.setState({
     updateContent: async (slideId, contentId, patch) => {
       savedImportant = { slideId, contentId, patch };
-      return { ok: true, content: null };
+      // Как сервер: сразу кладём новые данные в стор, чтобы редактор показал
+      // применённую заливку
+      const state = useContentStore.getState();
+      const current = state.slides.flatMap((slide) => slide.contents).find((item) => item.id === contentId);
+      const content = { ...current, data: patch.data };
+      useContentStore.setState({
+        slides: state.slides.map((slide) =>
+          slide.id === slideId
+            ? { ...slide, contents: slide.contents.map((item) => (item.id === contentId ? content : item)) }
+            : slide,
+        ),
+      });
+      return { ok: true, content };
     },
   });
 
-  const yellowSwatch = host.querySelector('.important-palette__swatch[aria-label="Цвет блока: Жёлтый"]');
-  yellowSwatch?.click();
+  const fillButton = host.querySelector('.toolbar-fill');
+  importantCard
+    ?.querySelector('.content-card__head')
+    ?.dispatchEvent(new dom.window.MouseEvent('pointerdown', { bubbles: true }));
   await tick();
 
   check(
-    'render: цвет блока применяется сразу',
-    importantBlock?.style.backgroundColor === 'rgb(254, 243, 199)' &&
-      yellowSwatch?.getAttribute('aria-pressed') === 'true',
-    importantBlock?.getAttribute('style') ?? 'блок не найден',
+    'render: клик по карточке «Важного» — место заливки «фрагмент»',
+    useFillStore.getState().target?.kind === 'fragment' && fillButton?.disabled === false,
+    JSON.stringify({ kind: useFillStore.getState().target?.kind, disabled: fillButton?.disabled }),
+  );
+  check(
+    'render: старый фон «Важного» виден в кнопке как текущая заливка (п. 6.2 ТЗ)',
+    fillButton?.getAttribute('title') === 'Заливка: #DBEAFE',
+    fillButton?.getAttribute('title'),
   );
 
-  // Автосохранение ждёт 700 мс — столько же, сколько в useAutoSave
-  await new Promise((resolve) => setTimeout(resolve, 900));
+  // Выбор цвета в общей палитре: «Заливка» пишет data.fill
+  const fillColor = DEFAULT_THEME_COLORS.themeColors[0];
+  fillButton?.click();
+  await tick();
+  host.querySelector('.tool-fill__theme .tool-colors__swatch')?.click();
+  await new Promise((resolve) => setTimeout(resolve, 50));
 
   check(
-    'render: оформление «Важного» сохраняется вместе с документом',
+    'render: заливка «Важного» из палитры сохраняется в data.fill',
     savedImportant?.contentId === 'content-3' &&
       savedImportant?.patch?.data?.type === 'doc' &&
-      savedImportant?.patch?.data?.content?.[0]?.content?.[0]?.text === 'Важное правило' &&
-      savedImportant?.patch?.data?.important?.background === '#FEF3C7' &&
+      savedImportant?.patch?.data?.fill?.color === fillColor,
+    JSON.stringify(savedImportant?.patch?.data?.fill ?? null),
+  );
+  check(
+    'render: фон «Важного» переехал — старый important.background очищен, рамка на месте',
+    savedImportant?.patch?.data?.important?.background === '' &&
       savedImportant?.patch?.data?.important?.borderWidth === 1 &&
       savedImportant?.patch?.data?.important?.radius === 10,
     JSON.stringify(savedImportant?.patch?.data?.important ?? null),
+  );
+  check(
+    'render: «Важное» сразу красится заливкой',
+    String(host.querySelector('.content-important--edit')?.getAttribute('style') ?? '').includes(
+      'rgb(139, 35, 50)',
+    ),
+    host.querySelector('.content-important--edit')?.getAttribute('style') ?? 'блок не найден',
+  );
+
+  // Текст «Важного» сохраняется вместе с заливкой: Tiptap отдаёт только
+  // документ, поэтому заливка и рамка приклеиваются заново. Автосохранение
+  // ждёт 700 мс — столько же, сколько в useAutoSave.
+  importantCard?.querySelector('.tiptap')?.dispatchEvent(new dom.window.Event('focus'));
+  await tick();
+  const importantEditor = useEditorStore.getState().activeEditor;
+  importantEditor?.view.dispatch(importantEditor.state.tr.insertText('!', 1));
+  await new Promise((resolve) => setTimeout(resolve, 900));
+
+  check(
+    'render: заливка «Важного» не теряется при сохранении текста',
+    savedImportant?.patch?.data?.fill?.color === fillColor &&
+      savedImportant?.patch?.data?.important?.background === '' &&
+      JSON.stringify(savedImportant?.patch?.data?.content ?? '').includes('"!'),
+    JSON.stringify(savedImportant?.patch?.data?.fill ?? null),
   );
 
   // ===== Аудио (п. 10.8 ТЗ): черновик без годной ссылки не уходит на сервер =====

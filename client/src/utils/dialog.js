@@ -16,7 +16,13 @@
  * Аватар показывается в кружке, поэтому у реплики есть выбор области картинки:
  * avatarFocus — точка (x/y в процентах), которая остаётся в кружке, avatarZoom —
  * масштаб внутри кружка. Раньше картинка просто обрезалась по центру.
+ *
+ * Фон облачка реплики — общая «Заливка» (ТЗ «Заливка», п. 2, 6.2): цвет,
+ * градиент и прозрачность лежат в line.fill. Раньше цвет облачков был общим на
+ * сцену (data.bubbleColor) — такие записи читаются как заливка каждой реплики
+ * (dialogLineFill, normalizeDialogData) и совпадают с server/src/utils/content.js.
  */
+import { FILL_DEFAULT, normalizeFill } from './fill.js';
 
 /** Пределы полей диалога (совпадает с server/src/utils/content.js). */
 export const DIALOG_LIMITS = {
@@ -117,9 +123,11 @@ export const DIALOG_TEXT_ALIGNS = [
   { value: 'center', label: 'По центру' },
 ];
 
-/** Цвета по умолчанию для поля выбора цвета (пусто = «как в теме»). */
+/**
+ * Цвет по умолчанию для поля выбора цвета рамки (пусто = «как в теме»).
+ * Фон облачка сюда не входит: он переехал в общую кнопку «Заливка».
+ */
 export const DIALOG_COLOR_FALLBACK = {
-  bubble: '#FFFFFF',
   border: '#2563EB',
 };
 
@@ -170,7 +178,10 @@ export function normalizeDialogColor(value) {
   return `#${full.toUpperCase()}`;
 }
 
-/** Одна реплика: { id, character, side, position, avatar, avatarFocus, avatarZoom, text }. */
+/**
+ * Одна реплика: { id, character, side, position, avatar, avatarFocus,
+ * avatarZoom, text, fill }. fill — заливка облачка (ТЗ «Заливка»).
+ */
 function normalizeLine(line, index) {
   const source = line && typeof line === 'object' ? line : {};
 
@@ -187,6 +198,7 @@ function normalizeLine(line, index) {
     avatarFocus: normalizeDialogFocus(source.avatarFocus),
     avatarZoom: normalizeDialogZoom(source.avatarZoom),
     text: String(source.text ?? '').slice(0, DIALOG_LIMITS.text),
+    fill: normalizeFill(source.fill),
   };
 }
 
@@ -210,6 +222,10 @@ export function defaultDialogData() {
 /**
  * data диалога с заполненными полями по умолчанию.
  * Старая «Реплика» ({ character, side, text }) становится одной репликой.
+ *
+ * Старый общий цвет облачков сцены (data.bubbleColor) становится заливкой
+ * реплик без своей заливки — цвет сразу виден в кнопке «Заливка» (п. 6.2 ТЗ),
+ * как это делает сервер (server/src/utils/content.js).
  */
 export function normalizeDialogData(data) {
   const source = data && typeof data === 'object' ? data : {};
@@ -227,10 +243,19 @@ export function normalizeDialogData(data) {
     ];
   }
 
+  const bubbleColor = normalizeDialogColor(source.bubbleColor);
+  if (bubbleColor) {
+    lines = lines.map((line) =>
+      line.fill.color === '' ? { ...line, fill: { ...FILL_DEFAULT, color: bubbleColor } } : line,
+    );
+  }
+
   return {
     lines,
     avatarSize: clampOption(source.avatarSize, DIALOG_LIMITS.avatarSize, defaults.avatarSize),
-    bubbleColor: normalizeDialogColor(source.bubbleColor),
+    // Старый цвет облачков храним как есть: пока реплику не красили заново,
+    // он читается как её заливка, а первая же заливка его стирает
+    bubbleColor,
     borderColor: normalizeDialogColor(source.borderColor),
     borderWidth: clampOption(source.borderWidth, DIALOG_LIMITS.borderWidth, defaults.borderWidth),
     radius: clampOption(source.radius, DIALOG_LIMITS.radius, defaults.radius),
@@ -240,6 +265,39 @@ export function normalizeDialogData(data) {
     notes: Array.isArray(source.notes) ? source.notes : [],
     links: Array.isArray(source.links) ? source.links : [],
   };
+}
+
+/**
+ * Заливка облачка реплики (п. 2, 6.2 ТЗ).
+ * Пока у реплики своей заливки нет, текущей считается старый общий цвет
+ * облачков сцены (data.bubbleColor) — кнопка «Заливка» показывает его сразу.
+ */
+export function dialogLineFill(dialog, line) {
+  const fill = normalizeFill(line?.fill);
+  if (fill.color !== '') return fill;
+
+  const legacy = normalizeDialogColor(dialog?.bubbleColor);
+  return legacy ? { ...FILL_DEFAULT, color: legacy } : fill;
+}
+
+/**
+ * Data диалога с новой заливкой реплики.
+ *
+ * Старый общий цвет облачков (data.bubbleColor) стираем: иначе «Без заливки»
+ * возвращал бы прежний цвет сцены, а не фон темы (п. 4.3, 6.2 ТЗ). Заливки
+ * остальных реплик при этом сохраняются — они уже переехали в lines[i].fill.
+ */
+export function applyDialogLineFill(dialog, lineId, fill) {
+  const source = dialog && typeof dialog === 'object' ? dialog : {};
+  const next = normalizeFill(fill);
+  const legacy = Boolean(source.bubbleColor);
+  const lines = (Array.isArray(source.lines) ? source.lines : []).map((line) =>
+    line?.id === lineId ? { ...line, fill: next } : line,
+  );
+
+  if (!legacy) return { ...source, lines };
+
+  return { ...source, lines, bubbleColor: '' };
 }
 
 /**

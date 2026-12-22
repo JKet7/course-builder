@@ -27,6 +27,7 @@ import {
 } from './content.js';
 import { normalizeQuestion } from './questions.js';
 import { normalizeContentBody } from './contentBody.js';
+import { normalizeFill } from './fill.js';
 import { docToText, normalizeDoc } from './tiptap.js';
 import {
   AUDIO_MIME_ALIASES,
@@ -92,6 +93,14 @@ const optionalText = (value, max) => {
   if (value === undefined || value === null) return null;
   return textField(value, max) || null;
 };
+
+/**
+ * Заливка заголовка из архива (ТЗ «Заливка», подзадача 9): формат тот же,
+ * что у data.fill фрагмента. Старый архив поля не знает — заголовок остаётся
+ * без заливки (null), а мусор в цветах и направлении заменяется значениями
+ * по умолчанию, как и у фрагментов.
+ */
+const titleFillOf = (value) => (value === undefined || value === null ? null : normalizeFill(value));
 
 /** Увеличивает счётчик сущностей и проверяет лимит. Возвращает текст ошибки или null. */
 function bump(counters, name, limit, label) {
@@ -276,7 +285,10 @@ function normalizeSlide(slide, label, knownFiles, counters) {
     contents.push(result.content);
   }
 
-  return { ok: true, slide: { title: optionalText(slide.title, TITLE_MAX), contents } };
+  return {
+    ok: true,
+    slide: { title: optionalText(slide.title, TITLE_MAX), titleFill: titleFillOf(slide.titleFill), contents },
+  };
 }
 
 /** Группы теста: только названия, порядок — по индексу. */
@@ -530,6 +542,7 @@ function normalizeMemoCards(rawCells, label, counters, knownFiles) {
     cells.push({
       title,
       titleDoc,
+      titleFill: titleFillOf(cell?.titleFill),
       body: body.body,
     });
   }
@@ -562,6 +575,7 @@ function normalizeMemoSlides(rawSlides, rawCells, label, counters, knownFiles) {
 
     slides.push({
       title: textField(slide.title, BLOCK_LIMITS.memoTitle) || 'Новый слайд',
+      titleFill: titleFillOf(slide.titleFill),
       cells: cards.cells,
     });
   }
@@ -610,6 +624,7 @@ function normalizeGlossaryTerms(rawTerms, label, counters, knownFiles) {
     terms.push({
       term,
       titleDoc,
+      titleFill: titleFillOf(item.titleFill),
       definition: definition.body,
       relatedIndexes: rawRelated.filter((value) => Number.isInteger(value) && value >= 0),
     });

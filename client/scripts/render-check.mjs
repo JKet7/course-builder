@@ -785,18 +785,19 @@ try {
     (readerTheory.match(/content-card--view/g) ?? []).length === 3,
   );
   // «Важное» — цветной блок с рамкой, как alert, но без иконки-маркера и
-  // кнопки закрытия: внутри только текст. Цвет фона выбирает автор
-  // (data.important), рамка по умолчанию на 18 % темнее фона.
+  // кнопки закрытия: внутри только текст. Фон блока — общая «Заливка»
+  // (ТЗ «Заливка», п. 2, 6.2): у старых записей это data.important.background,
+  // он показывается как заливка; рамка по умолчанию на 18 % темнее фона.
   const importantStart = readerTheory.indexOf('class="content-important"');
   const importantSlice = readerTheory.slice(importantStart, importantStart + 500);
   check(
     'theory (view): «Важное» — блок с рамкой и скруглением',
     importantStart > -1 &&
-      importantSlice.includes('background-color:#FEF3C7') &&
+      importantSlice.includes('background:rgba(254, 243, 199, 1)') &&
       importantSlice.includes('border-color:#D0C7A3') &&
       importantSlice.includes('border-width:2px') &&
       importantSlice.includes('border-radius:8px') &&
-      importantSlice.includes('color:#1F2937'),
+      importantSlice.includes('color:#1B1B16'),
     importantSlice,
   );
   check(
@@ -808,7 +809,6 @@ try {
   );
 
   const {
-    IMPORTANT_PALETTE,
     importantBlockStyle,
     importantBorderColor,
     normalizeImportantStyle,
@@ -816,25 +816,27 @@ try {
   } = await vite.ssrLoadModule('/src/utils/important.js');
 
   check(
-    'important: цвета, толщина и скругление нормализуются',
+    'important: рамка, толщина и скругление нормализуются',
     normalizeImportantStyle({ background: '#fef3c7', borderWidth: 9, radius: 40 }).background === '#FEF3C7' &&
       normalizeImportantStyle({ borderWidth: 9, radius: 40 }).borderWidth === 2 &&
       normalizeImportantStyle({ borderWidth: 9, radius: 40 }).radius === 12 &&
       normalizeImportantStyle(null).borderWidth === 1 &&
-      normalizeImportantStyle({ background: 'red' }).background === '' &&
-      IMPORTANT_PALETTE.some((item) => item.value === ''),
+      normalizeImportantStyle({ background: 'red' }).background === '',
   );
   check(
     'important: рамка на 18 % темнее фона',
     importantBorderColor({ background: '#FFFFFF' }) === '#D1D1D1' &&
       importantBorderColor({ background: '#FEF3C7' }) === '#D0C7A3' &&
-      importantBorderColor({ background: '#FEF3C7', borderColor: '#123456' }) === '#123456',
+      importantBorderColor({ background: '#FEF3C7', borderColor: '#123456' }) === '#123456' &&
+      importantBorderColor({}, { color: '#FEF3C7' }) === '#D0C7A3',
   );
   check(
-    'important: цвет текста подстраивается под фон',
-    importantBlockStyle({ important: { background: '#DBEAFE' } }).color === '#1F2937' &&
-      importantBlockStyle({ important: { background: '#4A1D3A' } }).color === '#F3F4F6' &&
-      importantBlockStyle({}).backgroundColor === undefined &&
+    'important: фон и цвет текста — из общей заливки',
+    importantBlockStyle({ important: { background: '#DBEAFE' } }).color === '#1B1B16' &&
+      importantBlockStyle({ important: { background: '#4A1D3A' } }).color === '#FFFFFF' &&
+      importantBlockStyle({ fill: { color: '#000000', color2: '#FFFFFF', direction: 'right' } }).background ===
+        'linear-gradient(to right, rgba(0, 0, 0, 1), rgba(255, 255, 255, 1))' &&
+      importantBlockStyle({}).background === undefined &&
       importantBlockStyle({}).borderColor === undefined &&
       importantBlockStyle({}).borderWidth === '1px' &&
       importantBlockStyle({}).borderRadius === '10px',
@@ -872,15 +874,17 @@ try {
   const importantThemesCss = await readFile(new URL('../src/styles/themes.css', import.meta.url), 'utf8');
   const importantPrintCss = await readFile(new URL('../src/styles/print.css', import.meta.url), 'utf8');
   check(
-    'css: «Важное» — рамка, скругление и палитра',
+    'css: «Важное» — рамка и скругление, старые палитры убраны',
     /\.content-important\s*\{[^}]*border:\s*1px solid var\(--color-important-border\)/s.test(importantGlobalsCss) &&
       /\.content-important\s*\{[^}]*border-radius:\s*10px/s.test(importantGlobalsCss) &&
       !importantGlobalsCss.includes('.content-important__label') &&
       !importantGlobalsCss.includes('.content-card--important') &&
-      importantGlobalsCss.includes('.important-palette__swatch') &&
+      !importantGlobalsCss.includes('.important-palette') &&
+      importantGlobalsCss.includes('.content-fill') &&
       importantThemesCss.includes('--color-important-border: #cfbec7') &&
       importantThemesCss.includes('--color-important-border: #3d1830') &&
-      /\.print-doc \.content-important[^{]*\{[^}]*print-color-adjust:\s*exact/s.test(importantPrintCss),
+      /\.print-doc \.content-important[^{]*\{[^}]*print-color-adjust:\s*exact/s.test(importantPrintCss) &&
+      /\.print-doc \.content-fill[^{]*\{[^}]*print-color-adjust:\s*exact/s.test(importantPrintCss),
   );
 
   // Правка 10: чек-лист читателя интерактивен, сохранённая отметка
@@ -1056,6 +1060,40 @@ try {
     'checklist (css): текст выполненного пункта зачёркнут',
     globalsCss.includes('.content-checklist--interactive .content-checklist__list li.is-checked .content-checklist__text') &&
       globalsCss.includes('text-decoration: line-through'),
+  );
+
+  // Заливка чек-листа (ТЗ «Заливка», п. 2, 3.5): пункты в чтении и поля
+  // заголовка/пунктов в редакторе не остаются белыми плашками — прозрачные и
+  // с контрастным цветом текста плашки, как текст в печати
+  const checklistFillItemAt = globalsCss.indexOf(
+    '.content-fill .content-checklist--interactive .content-checklist__list li:not(.is-checked) {',
+  );
+  const checklistFillItemBlock =
+    checklistFillItemAt === -1 ? '' : globalsCss.slice(checklistFillItemAt, globalsCss.indexOf('}', checklistFillItemAt));
+  check(
+    'checklist (fill css): пункт на заливке прозрачный, текст — цвет плашки',
+    checklistFillItemBlock.includes('color: inherit') && checklistFillItemBlock.includes('background: transparent'),
+    checklistFillItemBlock,
+  );
+
+  const checklistFillInputAt = globalsCss.indexOf('.content-fill .checklist-editor-form .input,');
+  const checklistFillInputBlock =
+    checklistFillInputAt === -1 ? '' : globalsCss.slice(checklistFillInputAt, globalsCss.indexOf('}', checklistFillInputAt));
+  check(
+    'checklist (fill css): поле в редакторе на заливке прозрачное',
+    checklistFillInputBlock.includes('color: inherit') &&
+      checklistFillInputBlock.includes('background: transparent') &&
+      checklistFillInputBlock.includes('.content-fill .checklist-editor-form .tool-select'),
+    checklistFillInputBlock,
+  );
+
+  const checklistFillBoxAt = globalsCss.indexOf('.content-fill .content-checklist__box {');
+  const checklistFillBoxBlock =
+    checklistFillBoxAt === -1 ? '' : globalsCss.slice(checklistFillBoxAt, globalsCss.indexOf('}', checklistFillBoxAt));
+  check(
+    'checklist (fill css): рамка отметки на заливке — цветом текста плашки',
+    checklistFillBoxBlock.includes('color: inherit') && checklistFillBoxBlock.includes('currentColor'),
+    checklistFillBoxBlock,
   );
 
   // Примечания к тексту (Правка 5): метка на слове, номер после него и подсказка
@@ -1833,6 +1871,38 @@ try {
     globalsCss.includes('.content-dialog__avatar-img') && globalsCss.includes('object-fit: cover'),
   );
 
+  // Заливка облачка реплики (подзадача 7 ТЗ «Заливка»): фон и контрастный цвет
+  // текста приходят инлайном в --dialog-bubble-bg — её же красит хвостик
+  const filledBubbleHtml = renderToStaticMarkup(
+    React.createElement(DialogView, {
+      data: { lines: [{ id: 'line-1', character: 'Клиент', text: 'Привет', fill: { color: '#8B2332' } }] },
+    }),
+  );
+  check(
+    'dialog (fill): фон облачка реплики и контрастный текст',
+    filledBubbleHtml.includes('content-dialog__bubble--fill') &&
+      filledBubbleHtml.includes('--dialog-bubble-bg:rgba(139, 35, 50, 1)') &&
+      filledBubbleHtml.includes('color:#FFFFFF'),
+    filledBubbleHtml,
+  );
+  const legacyBubbleHtml = renderToStaticMarkup(
+    React.createElement(DialogView, {
+      data: { bubbleColor: '#DBEAFE', lines: [{ id: 'line-1', character: 'Клиент' }] },
+    }),
+  );
+  check(
+    'dialog (fill): старый цвет облачков читается как заливка реплики',
+    legacyBubbleHtml.includes('--dialog-bubble-bg:rgba(219, 234, 254, 1)') &&
+      legacyBubbleHtml.includes('color:#1B1B16'),
+    legacyBubbleHtml.slice(0, 500),
+  );
+  check(
+    'dialog (css): фон залитого облачка, подсказка и подложка под медиа',
+    globalsCss.includes('.content-dialog__bubble--fill .content-dialog__placeholder') &&
+      globalsCss.includes('background: var(--dialog-bubble-bg, var(--color-surface))') &&
+      globalsCss.includes('.content-fill--media'),
+  );
+
   // Правка «Работа с таблицей»: ячейка — Tiptap-документ, объединения — data.merges.
   // В просмотре видно форматирование внутри ячейки и объединённую ячейку.
   const richTableContent = {
@@ -1873,6 +1943,61 @@ try {
     'table (view): форматирование внутри ячейки',
     richTableHtml.includes('<strong>Итог</strong>'),
     richTableHtml.slice(0, 240),
+  );
+
+  // Заливка ячеек (ТЗ «Заливка», п. 2, 5.1): data.cellFills — фон и контрастный
+  // цвет текста ячейки, как в редакторе и чтении; у градиента — linear-gradient,
+  // ячейка без заливки остаётся без стиля.
+  const fillUtils = await vite.ssrLoadModule('/src/utils/fill.js');
+  const filledTableHtml = renderToStaticMarkup(
+    React.createElement(ContentRenderer, {
+      content: {
+        id: 'content-table-fill',
+        type: 'table',
+        data: {
+          columns: 2,
+          rows: 2,
+          headerRow: true,
+          cells: [
+            [
+              { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Шаг' }] }] },
+              { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Срок' }] }] },
+            ],
+            [
+              { type: 'doc', content: [{ type: 'paragraph' }] },
+              { type: 'doc', content: [{ type: 'paragraph' }] },
+            ],
+          ],
+          cellFills: [
+            [{ color: '#8B2332' }, null],
+            [null, { color: '#FEF3C7', color2: '#FFFFFF', direction: 'right' }],
+          ],
+        },
+      },
+    }),
+  );
+  const solidFill = fillUtils.fillStyle({ color: '#8B2332' });
+  const gradientFill = fillUtils.fillStyle({ color: '#FEF3C7', color2: '#FFFFFF', direction: 'right' });
+  check(
+    'table (view): заливка ячейки — фон и контрастный цвет текста',
+    filledTableHtml.includes(`background:${solidFill.background}`) &&
+      filledTableHtml.includes(`color:${solidFill.color}`) &&
+      (filledTableHtml.match(/content-table__cell--fill/g) ?? []).length === 2,
+    filledTableHtml.slice(0, 420),
+  );
+  check(
+    'table (view): градиент ячейки и ячейка без заливки',
+    filledTableHtml.includes(`background:${gradientFill.background}`) &&
+      filledTableHtml.includes(`color:${gradientFill.color}`) &&
+      /<td><div class="content-table__cell"/.test(filledTableHtml),
+    filledTableHtml.slice(filledTableHtml.indexOf('<td>')),
+  );
+
+  const tablePrintCss = await readFile(new URL('../src/styles/print.css', import.meta.url), 'utf8');
+  check(
+    'table (print css): заливка ячеек печатается своим фоном',
+    /\.print-doc \.content-table \.content-table__cell--fill\s*\{[^}]*print-color-adjust:\s*exact/s.test(tablePrintCss),
+    '',
   );
 
   // Правка «Изображение», часть 1: маркеры — примечания с координатами,

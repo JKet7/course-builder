@@ -132,8 +132,8 @@ check(
   Object.keys(extra).join(','),
 );
 check(
-  'audio: набор полей ровно по ТЗ',
-  Object.keys(extra).sort().join(',') === 'align,duration,fileId,mimeType,size,title,url',
+  'audio: набор полей ровно по ТЗ (fill — заливка подложки)',
+  Object.keys(extra).sort().join(',') === 'align,duration,fileId,fill,mimeType,size,title,url',
   Object.keys(extra).sort().join(','),
 );
 

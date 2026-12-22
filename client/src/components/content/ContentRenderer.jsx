@@ -12,13 +12,15 @@ import {
   setChecklistItemChecked,
 } from '../../utils/checklistProgress.js';
 import { safeCodeText } from '../../utils/code.js';
+import { FILL_MARK_TYPE, fillStyle, fragmentFill } from '../../utils/fill.js';
 import { getCodeLanguageLabel, getVideoEmbed, normalizeContentData } from '../../utils/helpers.js';
 import { clampImageWidth, collectImageMarkers, collectImageShapes, cropImageStyle, imageFrameRatio } from '../../utils/image.js';
 import { importantBlockStyle } from '../../utils/important.js';
 import { annotateListNumbering } from '../../utils/listNumbering.js';
 import { collectPlainLinks } from '../../utils/links.js';
 import { NOTE_MARK_TYPE, annotateNotes, collectNotes, collectPlainNotes, plainNoteNumbers } from '../../utils/notes.js';
-import { isCovered, mergeAt } from '../../utils/table.js';
+import { isCovered, cellFillAt, mergeAt } from '../../utils/table.js';
+import { useFillDark } from '../../store/fillStore.js';
 
 /**
  * Просмотр Tiptap JSON без редактора (режим чтения).
@@ -55,6 +57,18 @@ function renderTextNode(node, key, ctx) {
       );
     } else if (mark.type === 'highlight') {
       element = <mark style={mark.attrs?.color ? { backgroundColor: mark.attrs.color } : undefined}>{element}</mark>;
+    } else if (mark.type === FILL_MARK_TYPE) {
+      // Заливка выделенного текста (ТЗ «Заливка»): фон, градиент, прозрачность
+      // и цвет текста по яркости фона считает общая функция utils/fill.js —
+      // в чтении и печати то же, что в редакторе
+      const style = fillStyle(mark.attrs ?? {}, { dark: ctx?.dark });
+      if (Object.keys(style).length > 0) {
+        element = (
+          <span className="text-fill" style={style}>
+            {element}
+          </span>
+        );
+      }
     } else if (mark.type === NOTE_MARK_TYPE) {
       // Примечание: слово подчёркнуто пунктиром, номер рисуется после последнего вхождения
       const { noteId, noteNumber, noteText, noteMarker } = mark.attrs ?? {};
@@ -172,10 +186,13 @@ function renderNode(node, key, ctx) {
  * Номера пунктов списков и примечаний вычисляются из структуры документа.
  */
 export function DocContent({ doc, noteOffset = 0, onLinkClick }) {
+  // Тёмная тема затемняет заливку (п. 5.3 ТЗ) — признак нужен меткам fill
+  const dark = useFillDark();
+
   if (!doc || doc.type !== 'doc') return null;
 
   const annotated = annotateNotes(annotateListNumbering(doc), noteOffset);
-  return <>{renderNodes(annotated.content, { onLinkClick })}</>;
+  return <>{renderNodes(annotated.content, { onLinkClick, dark })}</>;
 }
 
 /**
@@ -199,6 +216,24 @@ export function TiptapContent({ doc, noteOffset = 0, onLinkClick }) {
 /** Пустая подсказка, когда фрагмент ещё не заполнен. */
 function EmptyHint({ children }) {
   return <p className="content-empty">{children}</p>;
+}
+
+/**
+ * Плашка заливки фрагмента (ТЗ «Заливка», п. 2): фон тела («Текст»,
+ * «Чек-лист», «Код») или подложка под медиа (картинка, видео, аудио).
+ * Фон, градиент, прозрачность и цвет текста — те же, что в редакторе
+ * (utils/fill.js). Без заливки обёртки нет: разметка остаётся прежней.
+ */
+function FragmentFill({ data, modifier = '', children }) {
+  const dark = useFillDark();
+  const style = fillStyle(fragmentFill(data), { dark });
+  if (Object.keys(style).length === 0) return children;
+
+  return (
+    <div className={`content-fill${modifier ? ` ${modifier}` : ''}`} style={style}>
+      {children}
+    </div>
+  );
 }
 
 /**
@@ -403,9 +438,16 @@ function AudioView({ data }) {
  * Объединённые ячейки (data.merges) рисуются одним <td>/<th> с rowSpan/colSpan.
  * Номера примечаний сквозные по слайду: noteOffset — примечания предыдущих
  * фрагментов, дальше считаем примечания ячеек построчно.
+ *
+ * Заливка ячеек (ТЗ «Заливка», п. 2): data.cellFills[row][col] — фон и цвет
+ * текста считает utils/fill.js (в тёмной теме заливка затемняется), поэтому
+ * чтение, печать и редактор выглядят одинаково. У объединённой ячейки заливка
+ * одна на весь диапазон (у верхней левой).
  */
 function TableView({ data, noteOffset = 0, onLinkClick }) {
   const { tip, openTip, closeTip } = useNoteTip();
+  // Тёмная тема затемняет заливку ячеек (п. 5.3 ТЗ) — как у фрагментов
+  const dark = useFillDark();
   const cells = data.cells ?? [];
   const merges = data.merges ?? [];
   const offsets = new Map();
@@ -442,13 +484,20 @@ function TableView({ data, noteOffset = 0, onLinkClick }) {
                   rowSpan: merge && merge.rowSpan > 1 ? merge.rowSpan : undefined,
                   colSpan: merge && merge.colSpan > 1 ? merge.colSpan : undefined,
                 };
+                const fill = fillStyle(cellFillAt(data, rowIndex, columnIndex), { dark });
+                const filled = Object.keys(fill).length > 0;
+                const cellProps = {
+                  ...span,
+                  className: filled ? 'content-table__cell--fill' : undefined,
+                  style: filled ? fill : undefined,
+                };
 
                 return rowIndex === 0 && data.headerRow ? (
-                  <th key={columnIndex} {...span}>
+                  <th key={columnIndex} {...cellProps}>
                     {content}
                   </th>
                 ) : (
-                  <td key={columnIndex} {...span}>
+                  <td key={columnIndex} {...cellProps}>
                     {content}
                   </td>
                 );
@@ -492,7 +541,8 @@ function ChecklistView({ data, notes, numberById, links, onLinkClick, checklistB
   };
 
   return (
-    <div className={`content-checklist ${columns}${interactive ? ' content-checklist--interactive' : ''}`.trim()}>
+    <FragmentFill data={data}>
+      <div className={`content-checklist ${columns}${interactive ? ' content-checklist--interactive' : ''}`.trim()}>
       {data.title && (
         <p className="content-checklist__title">
           <RichText
@@ -549,7 +599,8 @@ function ChecklistView({ data, notes, numberById, links, onLinkClick, checklistB
           );
         })}
       </ul>
-    </div>
+      </div>
+    </FragmentFill>
   );
 }
 
@@ -568,36 +619,38 @@ function CodeView({ data, notes, numberById, links, onLinkClick }) {
   };
 
   return (
-    <div className="content-code-wrap">
-      <div className="content-code__head">
-        <span className="content-code__meta">
-          <span className="content-code__language">{getCodeLanguageLabel(data.language)}</span>
-          {data.filename && <span className="content-code__filename">{data.filename}</span>}
-        </span>
-        <button type="button" className="icon-btn" aria-label="Скопировать код" onClick={copyCode}>
-          {copied ? '✓' : '⧉'}
-        </button>
+    <FragmentFill data={data} modifier="content-fill--code">
+      <div className="content-code-wrap">
+        <div className="content-code__head">
+          <span className="content-code__meta">
+            <span className="content-code__language">{getCodeLanguageLabel(data.language)}</span>
+            {data.filename && <span className="content-code__filename">{data.filename}</span>}
+          </span>
+          <button type="button" className="icon-btn" aria-label="Скопировать код" onClick={copyCode}>
+            {copied ? '✓' : '⧉'}
+          </button>
+        </div>
+        <CodeSurface code={code} className="code-surface--view">
+          <pre className="content-code">
+            <code>
+              {code ? (
+                <RichText
+                  value={code}
+                  notes={notes}
+                  links={links}
+                  field="code"
+                  refId=""
+                  numberById={numberById}
+                  onLinkClick={onLinkClick}
+                />
+              ) : (
+                '// код пока не добавлен'
+              )}
+            </code>
+          </pre>
+        </CodeSurface>
       </div>
-      <CodeSurface code={code} className="code-surface--view">
-        <pre className="content-code">
-          <code>
-            {code ? (
-              <RichText
-                value={code}
-                notes={notes}
-                links={links}
-                field="code"
-                refId=""
-                numberById={numberById}
-                onLinkClick={onLinkClick}
-              />
-            ) : (
-              '// код пока не добавлен'
-            )}
-          </code>
-        </pre>
-      </CodeSurface>
-    </div>
+    </FragmentFill>
   );
 }
 
@@ -620,12 +673,27 @@ function PlainContent({
   const shared = { notes, numberById, links, onLinkClick, noteOffset };
 
   switch (type) {
+    // Медиа: подложка под фрагментом — заливка (п. 2 ТЗ), см. utils/fill.js.
+    // Плашка общая с редактором (content-fill--media): фон и цвет текста
+    // считает fillStyle, поэтому чтение и печать выглядят одинаково.
     case 'image':
-      return <ImageView data={data} {...shared} />;
+      return (
+        <FragmentFill data={data} modifier="content-fill--media">
+          <ImageView data={data} {...shared} />
+        </FragmentFill>
+      );
     case 'video':
-      return <VideoView data={data} {...shared} />;
+      return (
+        <FragmentFill data={data} modifier="content-fill--media">
+          <VideoView data={data} {...shared} />
+        </FragmentFill>
+      );
     case 'audio':
-      return <AudioView data={data} {...shared} />;
+      return (
+        <FragmentFill data={data} modifier="content-fill--media">
+          <AudioView data={data} {...shared} />
+        </FragmentFill>
+      );
     case 'table':
       return <TableView data={data} {...shared} />;
     case 'checklist':
@@ -661,16 +729,24 @@ export default function ContentRenderer({
   checklistBlockId = null,
 }) {
   const data = normalizeContentData(content?.type, content?.data);
+  // Тёмная тема затемняет заливку фрагмента (п. 5.3 ТЗ)
+  const dark = useFillDark();
 
   if (content?.type === 'text') {
-    return <TiptapContent doc={data} noteOffset={noteOffset} onLinkClick={onLinkClick} />;
+    // Фон «Текста» — общая «Заливка» (п. 2 ТЗ): плашка вокруг документа
+    return (
+      <FragmentFill data={data}>
+        <TiptapContent doc={data} noteOffset={noteOffset} onLinkClick={onLinkClick} />
+      </FragmentFill>
+    );
   }
 
   if (content?.type === 'important') {
     // Цветной блок с рамкой, только текст: без иконки, подписи и крестика.
-    // Оформление — в data.important (utils/important.js).
+    // Фон — заливка (data.fill, у старых записей data.important.background),
+    // рамка — в data.important (utils/important.js).
     return (
-      <div className="content-important" style={importantBlockStyle(data)}>
+      <div className="content-important" style={importantBlockStyle(data, { dark })}>
         <TiptapContent doc={data} noteOffset={noteOffset} onLinkClick={onLinkClick} />
       </div>
     );

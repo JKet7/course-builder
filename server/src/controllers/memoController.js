@@ -2,6 +2,7 @@ import prisma from '../config/prisma.js';
 import { BLOCK_LIMITS, loadBlockOfType, textField } from '../utils/blocks.js';
 import { normalizeContentBody } from '../utils/contentBody.js';
 import { ARCHIVE_LIMITS } from '../utils/courseArchive.js';
+import { normalizeFill } from '../utils/fill.js';
 import { getNextOrder, reorderItems, validateOrder } from '../utils/order.js';
 import { docToText, normalizeDoc } from '../utils/tiptap.js';
 
@@ -11,6 +12,7 @@ const CELL_SELECT = {
   slideId: true,
   title: true,
   titleDoc: true,
+  titleFill: true,
   body: true,
   order: true,
 };
@@ -20,6 +22,7 @@ const SLIDE_SELECT = {
   id: true,
   blockId: true,
   title: true,
+  titleFill: true,
   order: true,
   cells: {
     orderBy: [{ order: 'asc' }, { id: 'asc' }],
@@ -80,18 +83,36 @@ export async function createSlide(req, res) {
   return res.status(201).json({ slide });
 }
 
-/** PUT /api/memo-slides/:id  body: { title } */
+/**
+ * PUT /api/memo-slides/:id  body: { title?, titleFill? }
+ * Поля независимы: заливка заголовка (ТЗ «Заливка», подзадача 9) сохраняется
+ * отдельным запросом, когда текст заголовка не менялся.
+ */
 export async function updateSlide(req, res) {
-  const title = textField(req.body.title, BLOCK_LIMITS.memoTitle);
+  const data = {};
 
-  if (!title) {
+  if (req.body.title !== undefined) {
+    const title = textField(req.body.title, BLOCK_LIMITS.memoTitle);
+
+    if (!title) {
+      return res.status(400).json({ message: 'Ошибка валидации', errors: { title: 'Заголовок: обязательное поле' } });
+    }
+
+    data.title = title;
+  }
+
+  if (req.body.titleFill !== undefined) {
+    data.titleFill = normalizeFill(req.body.titleFill);
+  }
+
+  if (Object.keys(data).length === 0) {
     return res.status(400).json({ message: 'Ошибка валидации', errors: { title: 'Заголовок: обязательное поле' } });
   }
 
   try {
     const slide = await prisma.memoSlide.update({
       where: { id: req.params.id },
-      data: { title },
+      data,
       select: SLIDE_SELECT,
     });
 
@@ -115,10 +136,11 @@ export async function duplicateSlide(req, res) {
       id: true,
       blockId: true,
       title: true,
+      titleFill: true,
       order: true,
       cells: {
         orderBy: [{ order: 'asc' }, { id: 'asc' }],
-        select: { title: true, titleDoc: true, body: true },
+        select: { title: true, titleDoc: true, titleFill: true, body: true },
       },
     },
   });
@@ -149,6 +171,7 @@ export async function duplicateSlide(req, res) {
       data: {
         blockId: existing.blockId,
         title: existing.title,
+        titleFill: existing.titleFill ?? null,
         order: existing.order + 1,
         cells:
           existing.cells.length > 0
@@ -157,6 +180,7 @@ export async function duplicateSlide(req, res) {
                   blockId: existing.blockId,
                   title: cell.title,
                   titleDoc: cell.titleDoc ?? null,
+                  titleFill: cell.titleFill ?? null,
                   body: cell.body,
                   order: index,
                 })),
@@ -302,6 +326,7 @@ export async function createCell(req, res) {
       slideId,
       title,
       titleDoc,
+      titleFill: req.body.titleFill === undefined ? null : normalizeFill(req.body.titleFill),
       body: body.body,
       order,
     },
@@ -351,6 +376,12 @@ export async function updateCell(req, res) {
     data.body = body.body;
   }
 
+  // Заливка заголовка карточки (ТЗ «Заливка», подзадача 9): нормализуем так же,
+  // как data.fill фрагмента, — мусор в цветах и направлении не сохраняется.
+  if (req.body.titleFill !== undefined) {
+    data.titleFill = normalizeFill(req.body.titleFill);
+  }
+
   if (Object.keys(data).length === 0) {
     return res.status(400).json({ message: 'Нет полей для обновления' });
   }
@@ -395,7 +426,16 @@ export async function updateCell(req, res) {
 export async function duplicateCell(req, res) {
   const existing = await prisma.memoCell.findUnique({
     where: { id: req.params.id },
-    select: { id: true, blockId: true, slideId: true, title: true, titleDoc: true, body: true, order: true },
+    select: {
+      id: true,
+      blockId: true,
+      slideId: true,
+      title: true,
+      titleDoc: true,
+      titleFill: true,
+      body: true,
+      order: true,
+    },
   });
 
   if (!existing) return notFoundCell(res);
@@ -419,6 +459,7 @@ export async function duplicateCell(req, res) {
         slideId: existing.slideId,
         title: existing.title,
         titleDoc: existing.titleDoc ?? null,
+        titleFill: existing.titleFill ?? null,
         body: existing.body,
         order: existing.order + 1,
       },

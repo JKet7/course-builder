@@ -3,6 +3,8 @@ import ContentEditor from './ContentEditor.jsx';
 import ContentRenderer from './ContentRenderer.jsx';
 import Icon from '../ui/Icon.jsx';
 import ToolbarButton from '../editor/toolbar/ToolbarButton.jsx';
+import { useFillStore, useFillTarget } from '../../store/fillStore.js';
+import { FILL_BODY_TYPES, FILL_MEDIA_TYPES, applyFragmentFill, fragmentFill } from '../../utils/fill.js';
 import {
   buildContentRows,
   contentRowSpans,
@@ -251,9 +253,59 @@ function ContentCard({
   const mediaAlign =
     content.type === 'video' || content.type === 'audio' ? (content.data?.align ?? 'center') : null;
 
+  const cardRef = useRef(null);
+  // Заливка фрагмента (ТЗ «Заливка», п. 1.3, 2): клик по карточке — её шапке,
+  // отступам или полям формы — делает фрагмент местом кнопки «Заливка».
+  // В тексте Tiptap заливка спорит за место с меткой fill: выделенные слова
+  // красит useTextFillTarget, а без выделения поле возвращает эту цель
+  // (onFillFallback) — курсор в «Тексте» красит фон фрагмента.
+  const fillId = `fragment:${content.id}`;
+  // Фон тела («Текст», «Важное», «Чек-лист», «Код») и подложка под медиа
+  // («Картинка», «Видео», «Аудио») — свои у фрагмента (п. 2 ТЗ). У диалога
+  // заливка у каждой реплики, её подключает сам DialogEditor.
+  const fillAllowed =
+    canEdit && (FILL_BODY_TYPES.includes(content.type) || FILL_MEDIA_TYPES.includes(content.type));
+  const fillTarget = useFillTarget({
+    id: fillId,
+    kind: 'fragment',
+    fill: fragmentFill(content.data),
+    apply: (next) => onSaveContent?.(content.id, applyFragmentFill(content.data, next)),
+  });
+
+  // Клик мимо фрагмента (и не по панели инструментов с её палитрой) снимает
+  // цель: кнопка снова неактивна, пока не выбран другой фрагмент или поле
+  // (п. 1.4 ТЗ)
+  useEffect(() => {
+    if (!fillAllowed) return undefined;
+
+    const handlePointerDown = (event) => {
+      const node = event.target;
+      if (cardRef.current?.contains(node)) return;
+      if (node?.closest?.('.toolbar, .tool-dropdown, .note-popover, .modal-overlay')) return;
+
+      const { target, clearTarget } = useFillStore.getState();
+      if (target?.id === fillId) clearTarget(fillId);
+    };
+
+    document.addEventListener('pointerdown', handlePointerDown);
+    return () => document.removeEventListener('pointerdown', handlePointerDown);
+  }, [fillAllowed, fillId]);
+
+  /** Клик или фокус на тексте — это заливка выделения, а не фон фрагмента. */
+  const activateFragment = (event) => {
+    if (event.target?.closest?.('.tiptap')) return;
+    fillTarget.activate();
+  };
+
+  /** Без выделенных слов текст поля возвращает заливку фрагменту. */
+  const restoreFragmentFill = fillAllowed ? fillTarget.activate : undefined;
+
   // Ширина автора (33 / 50 / 66 / 100 %) — это число колонок сетки ряда (span).
   return (
     <article
+      ref={cardRef}
+      onPointerDownCapture={fillAllowed ? activateFragment : undefined}
+      onFocusCapture={fillAllowed ? activateFragment : undefined}
       className={[
         'content-card',
         // Правка 9: в просмотре карточка только раскладывает контент —
@@ -318,6 +370,7 @@ function ContentCard({
             noteOffset={noteOffset}
             onSave={(data) => onSaveContent?.(content.id, data)}
             onActivate={onActivateEditor}
+            onFillFallback={restoreFragmentFill}
           />
         ) : (
           <ContentRenderer

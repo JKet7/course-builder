@@ -2,6 +2,7 @@ import prisma from '../config/prisma.js';
 import { BLOCK_LIMITS, loadBlockOfType, textField } from '../utils/blocks.js';
 import { normalizeContentBody } from '../utils/contentBody.js';
 import { ARCHIVE_LIMITS } from '../utils/courseArchive.js';
+import { normalizeFill } from '../utils/fill.js';
 import { relatedUpdates } from '../utils/glossary.js';
 import { getNextOrder, reorderItems, validateOrder } from '../utils/order.js';
 import { docToText, normalizeDoc } from '../utils/tiptap.js';
@@ -12,6 +13,7 @@ const TERM_SELECT = {
   sectionId: true,
   term: true,
   titleDoc: true,
+  titleFill: true,
   definition: true,
   related: true,
   order: true,
@@ -176,6 +178,7 @@ export async function createTerm(req, res) {
       sectionId,
       term: normalized.term,
       titleDoc: normalized.titleDoc,
+      titleFill: req.body.titleFill === undefined ? null : normalizeFill(req.body.titleFill),
       definition: normalized.definition,
       related,
       order,
@@ -277,6 +280,12 @@ export async function updateTerm(req, res) {
     data.titleDoc = null;
   }
 
+  // Заливка заголовка термина (ТЗ «Заливка», подзадача 9): та же нормализация,
+  // что у data.fill фрагмента.
+  if (req.body.titleFill !== undefined) {
+    data.titleFill = normalizeFill(req.body.titleFill);
+  }
+
   if (req.body.definition !== undefined) {
     const definition = normalizeContentBody(req.body.definition);
     if (!definition.ok) {
@@ -343,6 +352,7 @@ export async function duplicateTerm(req, res) {
       sectionId: true,
       term: true,
       titleDoc: true,
+      titleFill: true,
       definition: true,
       related: true,
       order: true,
@@ -370,6 +380,7 @@ export async function duplicateTerm(req, res) {
         sectionId: existing.sectionId,
         term: existing.term,
         titleDoc: existing.titleDoc ?? null,
+        titleFill: existing.titleFill ?? null,
         definition: existing.definition,
         related: Array.isArray(existing.related) ? existing.related : [],
         order: existing.order + 1,

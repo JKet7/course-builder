@@ -13,6 +13,7 @@
  */
 
 import { IMAGE_MARKER_FIELD, collectPlainNotes, createNoteId, normalizeNoteText } from './notes.js';
+import { SYSTEM_COLORS } from './palette.js';
 import { normalizeHex } from './themes.js';
 
 export { IMAGE_MARKER_FIELD };
@@ -200,16 +201,7 @@ export const IMAGE_SHAPE_STROKE_MAX = 4;
 export const IMAGE_SHAPE_DEFAULT_COLOR = '#E03131';
 
 /** «Цвета системы»: фиксированный набор с названиями для списка рамок. */
-export const IMAGE_SHAPE_SYSTEM_COLORS = [
-  { value: '#E03131', name: 'красный' },
-  { value: '#2F71C8', name: 'синий' },
-  { value: '#2F9E44', name: 'зелёный' },
-  { value: '#E0A458', name: 'оранжевый' },
-  { value: '#8B5CF6', name: 'фиолетовый' },
-  { value: '#0D9488', name: 'бирюзовый' },
-  { value: '#1F1B16', name: 'чёрный' },
-  { value: '#FFFFFF', name: 'белый' },
-];
+export const IMAGE_SHAPE_SYSTEM_COLORS = SYSTEM_COLORS;
 
 /** Названия ролей темы для подписи цвета рамки. */
 const THEME_ROLE_NAMES = {

@@ -1936,6 +1936,125 @@ code {
   cursor: pointer;
 }
 
+/* Выбранный цвет в палитрах «Цвета текста», «Выделение» и «Заливка» */
+.tool-colors__swatch.is-active {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 1px;
+}
+
+/* Палитра «Заливка» (п. 3.1–3.4 ТЗ): цвета темы, цвета системы, свой цвет
+   (пипетка + HEX), градиент с направлениями и ползунок прозрачности.
+   Панель чуть шире обычной — в ней поля ввода и ползунок. */
+.tool-fill {
+  min-width: 232px;
+}
+
+.tool-fill__label {
+  font-size: 12px;
+  color: var(--color-text-muted);
+}
+
+.tool-fill__row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 28px;
+}
+
+.tool-fill__color {
+  width: 34px;
+  height: 26px;
+  padding: 0;
+  background: none;
+  border: 1px solid var(--color-border);
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.tool-fill__hex {
+  width: 86px;
+  height: 26px;
+  text-transform: uppercase;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Неполный или неверный HEX: поле подсвечено, пока цвет не распознан */
+.tool-fill__hex.is-invalid {
+  border-color: var(--color-danger);
+}
+
+.tool-fill__value {
+  font-size: 12px;
+  color: var(--color-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.tool-fill__check {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--color-text);
+  cursor: pointer;
+}
+
+.tool-fill__check-input {
+  width: 14px;
+  height: 14px;
+  margin: 0;
+  accent-color: var(--color-primary);
+  cursor: pointer;
+}
+
+.tool-fill__gradient {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 6px;
+  background: var(--color-surface-alt);
+  border-radius: 8px;
+}
+
+.tool-fill__directions {
+  display: flex;
+  gap: 6px;
+}
+
+.tool-fill__direction {
+  flex: 1 1 0;
+  height: 26px;
+  padding: 0;
+  font: inherit;
+  font-size: 14px;
+  line-height: 1;
+  color: var(--color-text);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.tool-fill__direction:hover {
+  background: var(--color-surface-alt);
+}
+
+.tool-fill__direction:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 1px;
+}
+
+.tool-fill__direction.is-active {
+  color: var(--color-primary);
+  border-color: var(--color-primary);
+}
+
+.tool-fill__range {
+  flex: 1 1 auto;
+  min-width: 0;
+  accent-color: var(--color-primary);
+  cursor: pointer;
+}
+
 /* Кнопка «Цвет текста»: буква A, под ней полоска текущего цвета, справа ▾.
    Раньше значок был «T + A» — непонятно, что кнопка меняет цвет букв.
    Кликабельная область ≥ 32×32 px, буква и полоска не сжимаются меньше 28 px. */
@@ -1989,6 +2108,59 @@ code {
   opacity: 0.45;
 }
 
+/* Кнопка «Заливка»: ведро с каплей, под ним полоска цвета заливки, справа ▾.
+   Геометрия та же, что у «Цвета текста», чтобы кнопки стояли в один ряд,
+   но это отдельная кнопка (п. 1.1 ТЗ). */
+.toolbar-fill {
+  min-width: 32px;
+  height: 32px;
+  padding: 0 4px;
+  gap: 2px;
+}
+
+.toolbar-fill__glyph {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  min-width: 28px;
+}
+
+/* Полоска цвета — с тонкой обводкой, иначе белая заливка сливается со светлой
+   темой, а тёмная — с тёмной. */
+.toolbar-fill__bar {
+  display: block;
+  width: 16px;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--color-text);
+  box-shadow: 0 0 0 1px var(--color-border);
+}
+
+.toolbar-fill__bar--default {
+  background: var(--color-text);
+}
+
+.toolbar-fill:hover:not(:disabled) {
+  background: var(--color-surface-alt);
+}
+
+.toolbar-fill:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 1px;
+}
+
+/* Палитра открыта — кнопка выглядит активной */
+.toolbar-fill[aria-expanded="true"] {
+  color: var(--color-primary);
+  background: var(--color-surface-alt);
+  border-color: var(--color-border);
+}
+
+.toolbar-fill:disabled .toolbar-fill__bar {
+  opacity: 0.45;
+}
+
 .tool-link {
   display: flex;
   flex-direction: column;
@@ -2029,7 +2201,9 @@ code {
   flex: 1;
   min-width: 200px;
   margin: 0;
+  padding: 4px 10px;
   font-size: 20px;
+  border-radius: 8px;
 }
 
 input.slide-head__title {
@@ -2498,37 +2672,85 @@ input.slide-head__title {
   background: color-mix(in srgb, currentColor 12%, transparent);
 }
 
-/* Настройки оформления «Важного»: палитра, свой цвет, рамка, толщина, радиус */
+/*
+ * Заливка фрагмента (ТЗ «Заливка», п. 2): фон тела «Текста», «Чек-листа» и
+ * «Кода» — плашка с отступами и скруглением, вокруг которой идёт «Заливка».
+ * Фон, градиент, прозрачность и цвет текста приходят инлайном (utils/fill.js),
+ * поэтому редактор, чтение и печать показывают заливку одинаково.
+ * У «Важного» своя плашка с рамкой (.content-important), у кода — тёмное
+ * полотно внутри, поэтому отступ у плашки кода меньше.
+ */
+.content-fill {
+  padding: 12px 14px;
+  border-radius: 10px;
+}
+
+.content-fill--code {
+  padding: 10px;
+}
+
+/* Подложка под картинкой, видео и аудио (п. 2 ТЗ): отступ поменьше — медиа
+   занимает всю ширину колонки, и плашка не должна её сжимать */
+.content-fill--media {
+  padding: 10px;
+  border-radius: 12px;
+}
+
+/* Подписи на залитой подложке читаются контрастным цветом текста плашки
+   (п. 3.5 ТЗ): приглушённый цвет темы на тёмной заливке не виден */
+.content-fill--media .content-image figcaption,
+.content-fill--media .content-video__caption {
+  color: inherit;
+  opacity: 0.72;
+}
+
+/*
+ * Чек-лист на заливке (п. 2, 3.5 ТЗ): пункты в чтении и поля заголовка и
+ * пунктов в редакторе не остаются белыми плашками на цветном фоне — они
+ * прозрачные, а текст, рамки и подсказки берут контрастный цвет плашки
+ * (его ставит инлайном utils/fill.js). Отмеченный пункт читателя остаётся
+ * зелёным: его правило ниже по файлу и с той же силой.
+ */
+.content-fill .content-checklist--interactive .content-checklist__list li:not(.is-checked) {
+  color: inherit;
+  background: transparent;
+}
+
+.content-fill .checklist-editor-form .input,
+.content-fill .checklist-editor-form .tool-select {
+  color: inherit;
+  background: transparent;
+  border-color: color-mix(in srgb, currentColor 35%, transparent);
+}
+
+.content-fill .checklist-editor-form .input::placeholder {
+  color: inherit;
+  opacity: 0.6;
+}
+
+.content-fill .checklist-editor-form .content-field__label,
+.content-fill .checklist-editor-form .content-field__hint {
+  color: inherit;
+  opacity: 0.72;
+}
+
+/* Отметка и её рамка на заливке — цветом текста плашки */
+.content-fill .content-checklist__box {
+  color: inherit;
+  border-color: color-mix(in srgb, currentColor 45%, transparent);
+}
+
+.content-fill .content-checklist__list li.is-checked {
+  color: inherit;
+  opacity: 0.72;
+}
+
+/* Настройки рамки «Важного»: цвет рамки, толщина, скругление */
 .important-style {
   display: flex;
   flex-wrap: wrap;
   align-items: flex-end;
   gap: 8px;
-}
-
-.important-palette {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-}
-
-.important-palette__swatch {
-  width: 24px;
-  height: 24px;
-  padding: 0;
-  border: 1px solid rgb(15 23 42 / 18%);
-  border-radius: 6px;
-  cursor: pointer;
-}
-
-/* «Как в теме»: половина цвета блока, половина поверхности — видно, что цвет не выбран */
-.important-palette__swatch--theme {
-  background: linear-gradient(135deg, var(--color-important) 0 50%, var(--color-surface) 50% 100%);
-}
-
-.important-palette__swatch.is-active {
-  outline: 2px solid var(--color-primary);
-  outline-offset: 1px;
 }
 
 .important-color {
@@ -2938,6 +3160,13 @@ input.slide-head__title {
 
 .content-dialog__placeholder {
   color: var(--color-text-muted);
+}
+
+/* Залитое облачко (ТЗ «Заливка»): подсказка пустой реплики читается на фоне —
+   цвет наследуется от контрастного текста облачка (п. 3.5 ТЗ) */
+.content-dialog__bubble--fill .content-dialog__placeholder {
+  color: inherit;
+  opacity: 0.72;
 }
 
 .content-soon,
@@ -5374,6 +5603,21 @@ input.slide-head__title {
   line-height: 1.35;
 }
 
+/*
+ * Заливка заголовка (ТЗ «Заливка», подзадача 9): фон и контрастный цвет
+ * текста приходят инлайном (utils/fill.js) — как у плашки фрагмента. Плашке
+ * нужны отступы и скругление, а текст и ссылки внутри берут цвет плашки.
+ */
+.memo-title--fill {
+  padding: 2px 8px;
+  border-radius: 8px;
+}
+
+.memo-title--fill a {
+  color: inherit;
+  text-decoration-color: currentColor;
+}
+
 .memo-card__title p,
 .memo-card__title h1,
 .memo-card__title h2,
@@ -5437,6 +5681,31 @@ input.slide-head__title {
 .memo-card__title-editor.tiptap:focus {
   background: var(--color-surface);
   border-color: var(--color-primary);
+}
+
+/*
+ * Заголовок на заливке (ТЗ «Заливка», подзадача 9): фон плашки стоит на
+ * обёртке, поэтому поле Tiptap остаётся прозрачным и при фокусе, а его текст
+ * (и подсказка) берут контрастный цвет плашки.
+ */
+.memo-card__input--fill,
+.term-card__input--fill {
+  border-radius: 8px;
+}
+
+.memo-card__input--fill .memo-card__title-editor.tiptap,
+.memo-card__input--fill .memo-card__title-editor.tiptap:focus,
+.term-card__input--fill .term-card__title-editor.tiptap,
+.term-card__input--fill .term-card__title-editor.tiptap:focus {
+  color: inherit;
+  background: transparent;
+  border-color: transparent;
+}
+
+.memo-card__input--fill .memo-card__title-editor.tiptap p.is-editor-empty:first-child::before,
+.term-card__input--fill .term-card__title-editor.tiptap p.is-editor-empty:first-child::before {
+  color: inherit;
+  opacity: 0.65;
 }
 
 .memo-card__title-editor.tiptap p {
@@ -7267,6 +7536,20 @@ iframe {
   background-color: currentColor;
   -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round'%3E%3Cpath d='M9 17H7A5 5 0 0 1 7 7h2'/%3E%3Cpath d='M15 7h2a5 5 0 0 1 0 10h-2'/%3E%3Cline x1='8' y1='12' x2='16' y2='12'/%3E%3C/svg%3E") center / contain no-repeat;
   mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round'%3E%3Cpath d='M9 17H7A5 5 0 0 1 7 7h2'/%3E%3Cpath d='M15 7h2a5 5 0 0 1 0 10h-2'/%3E%3Cline x1='8' y1='12' x2='16' y2='12'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+
+/* ===== Заливка выделенного текста (ТЗ «Заливка») ===== */
+
+/*
+ * Метка fill в rich-text поле: фон, градиент, прозрачность и цвет текста
+ * приходят инлайном из utils/fill.js (fillStyle), поэтому редактор, чтение
+ * и печать показывают заливку одинаково. Скругление и «клон» фона — чтобы
+ * залитая фраза на переносе строки читалась одной плашкой.
+ */
+.text-fill {
+  border-radius: 3px;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
 }
 
 /* Контекстное меню редактора (правый клик по выделению) */

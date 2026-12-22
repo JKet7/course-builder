@@ -6,7 +6,9 @@ import RichText from '../components/content/RichText.jsx';
 import Button from '../components/ui/Button.jsx';
 import Icon from '../components/ui/Icon.jsx';
 import { useAuthStore } from '../store/authStore.js';
+import { FillDarkContext, useFillDark } from '../store/fillStore.js';
 import { usePrintStore } from '../store/printStore.js';
+import { fillStyle } from '../utils/fill.js';
 import {
   buildContentRows,
   contentRowSpans,
@@ -118,13 +120,17 @@ function PrintContents({ contents, noteOffset = 0 }) {
 
 /** Блок «Теория»: все слайды подряд, каждый — со своим контентом. */
 function PrintTheory({ block }) {
+  // Заливка заголовка слайда (ТЗ «Заливка», п. 5.1, подзадача 9): фон и
+  // контрастный текст, как в редакторе и чтении
+  const dark = useFillDark();
+
   if (block.slides.length === 0) {
     return <p className="print-empty">В блоке пока нет слайдов.</p>;
   }
 
   return block.slides.map((slide, index) => (
     <section className="print-slide" key={slide.id}>
-      <h3 className="print-slide__title">
+      <h3 className="print-slide__title" style={fillStyle(slide.titleFill, { dark })}>
         <span className="print-slide__index">{index + 1}</span>
         {slide.title || 'Слайд без названия'}
       </h3>
@@ -221,13 +227,16 @@ function PrintTest({ block, answers }) {
 
 /** Блок «Памятка»: слайды, в каждом — сетка карточек (все типы контента). */
 function PrintMemo({ block }) {
+  // Заливка заголовков слайда и карточек памятки (ТЗ «Заливка», подзадача 9)
+  const dark = useFillDark();
+
   if (block.memoSlides.length === 0) {
     return <p className="print-empty">В блоке пока нет слайдов.</p>;
   }
 
   return block.memoSlides.map((slide, slideIndex) => (
     <section className="print-memo" key={slide.id}>
-      <h3 className="print-memo__title">
+      <h3 className="print-memo__title" style={fillStyle(slide.titleFill, { dark })}>
         Слайд {slideIndex + 1}. {slide.title}
       </h3>
 
@@ -240,6 +249,7 @@ function PrintMemo({ block }) {
                 titleDoc={cell.titleDoc}
                 className="print-memo__card-title"
                 fallback="Без названия"
+                fill={cell.titleFill}
               />
               <PrintContents
                 contents={contentBodyContents(cell.body, cell.id)}
@@ -283,7 +293,12 @@ function PrintGlossary({ block }) {
     return (
       <div className="print-glossary__item" key={term.id}>
         <dt>
-          <MemoTitle title={term.term} titleDoc={term.titleDoc} className="print-glossary__term" />
+          <MemoTitle
+            title={term.term}
+            titleDoc={term.titleDoc}
+            className="print-glossary__term"
+            fill={term.titleFill}
+          />
         </dt>
         <dd>
           <PrintContents contents={contentBodyContents(term.definition, term.id)} />
@@ -508,7 +523,13 @@ export default function PrintCoursePage() {
         </div>
       )}
 
-      {current && <PrintDocument course={current} generatedAt={generatedAt} showAnswers={showAnswers} />}
+      {current && (
+        /* Печать (п. 5.1 ТЗ): лист белый, заливка печатается как выбрана —
+           тёмная тема приложения её не затемняет */
+        <FillDarkContext.Provider value={false}>
+          <PrintDocument course={current} generatedAt={generatedAt} showAnswers={showAnswers} />
+        </FillDarkContext.Provider>
+      )}
     </div>
   );
 }

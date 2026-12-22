@@ -61,10 +61,15 @@ export const useContentStore = create((set, get) => ({
     }
   },
 
-  /** PUT /slides/:id — название слайда */
-  updateSlide: async (slideId, title) => {
+  /**
+   * PUT /slides/:id — название слайда и (или) заливка его заголовка
+   * (ТЗ «Заливка», подзадача 9). Строка — сокращение для `{ title }`.
+   */
+  updateSlide: async (slideId, patch) => {
+    const body = typeof patch === 'string' ? { title: patch } : patch;
+
     try {
-      const { data } = await api.put(`/slides/${slideId}`, { title });
+      const { data } = await api.put(`/slides/${slideId}`, body);
       set({ slides: patchSlide(get().slides, slideId, () => data.slide) });
       return { ok: true, slide: data.slide };
     } catch (error) {

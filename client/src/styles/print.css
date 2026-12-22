@@ -572,6 +572,50 @@
   print-color-adjust: exact;
 }
 
+/* Заливка выделенного текста печатается своим фоном и цветом текста (п. 5.1 ТЗ) */
+.print-doc .text-fill {
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+}
+
+/*
+ * Заливка фрагмента («Текст», «Чек-лист», «Код»): плашка печатается своим
+ * фоном и цветом текста (п. 5.1 ТЗ) и не рвётся между страницами.
+ */
+.print-doc .content-fill {
+  break-inside: avoid;
+  page-break-inside: avoid;
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+}
+
+/*
+ * Заливка ячейки таблицы (п. 2, 5.1 ТЗ): фон и цвет текста печатаются теми же,
+ * что на экране, а строка таблицы не рвётся между страницами.
+ */
+.print-doc .content-table .content-table__cell--fill {
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+}
+
+.print-doc .content-table tr {
+  break-inside: avoid;
+  page-break-inside: avoid;
+}
+
+/*
+ * Заливка заголовков (ТЗ «Заливка», подзадача 9): заголовок слайда теории,
+ * слайда и карточки памятки, термина глоссария печатается своим фоном и
+ * контрастным цветом текста (п. 5.1 ТЗ).
+ */
+.print-doc .print-slide__title,
+.print-doc .print-memo__title,
+.print-doc .memo-title--fill {
+  border-radius: 8px;
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+}
+
 
 /* ===== Узкий экран: документ читается без горизонтальных полос (Шаг 16) ===== */
 

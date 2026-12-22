@@ -7,6 +7,7 @@
 
 import { docFromText, emptyDoc, isTiptapDoc } from './tiptap.js';
 import { AUDIO_MIME_ALIASES, AUDIO_MIME_EXT } from './uploads.js';
+import { FILL_DEFAULT, normalizeFill } from './fill.js';
 
 /** Текущая версия формата TheoryContent.data. */
 export const CURRENT_DATA_VERSION = 1;
@@ -76,7 +77,7 @@ export function defaultContentData(type) {
     case 'important':
       return emptyDoc();
     case 'table':
-      // Ячейки — Tiptap-документы (см. normalizeTable ниже)
+      // Ячейки — Tiptap-документы (см. normalizeTable ниже), cellFills — заливка ячеек
       return {
         columns: 2,
         rows: 2,
@@ -86,6 +87,7 @@ export function defaultContentData(type) {
         ],
         merges: [],
         headerRow: true,
+        cellFills: emptyCellFills(2, 2),
       };
     case 'image':
       return {
@@ -103,16 +105,33 @@ export function defaultContentData(type) {
         shapes: [],
         notes: [],
         links: [],
+        fill: { ...FILL_DEFAULT },
       };
     case 'video':
-      return { url: '', caption: '', align: 'center', notes: [], links: [] };
+      return { url: '', caption: '', align: 'center', notes: [], links: [], fill: { ...FILL_DEFAULT } };
     case 'audio':
       // Черновик: url заполняет редактор после загрузки файла или ввода ссылки
-      return { fileId: null, url: '', title: '', duration: 0, mimeType: '', size: 0, align: 'center' };
+      return {
+        fileId: null,
+        url: '',
+        title: '',
+        duration: 0,
+        mimeType: '',
+        size: 0,
+        align: 'center',
+        fill: { ...FILL_DEFAULT },
+      };
     case 'checklist':
-      return { title: 'Чек-лист', columns: 1, items: [{ id: '1', text: '', checked: false }], notes: [], links: [] };
+      return {
+        title: 'Чек-лист',
+        columns: 1,
+        items: [{ id: '1', text: '', checked: false }],
+        notes: [],
+        links: [],
+        fill: { ...FILL_DEFAULT },
+      };
     case 'code':
-      return { language: 'javascript', filename: '', code: '', notes: [], links: [] };
+      return { language: 'javascript', filename: '', code: '', notes: [], links: [], fill: { ...FILL_DEFAULT } };
     case 'replica':
       // Диалог (бывшая «Реплика»): одна пустая реплика и оформление сцены
       return {
@@ -254,6 +273,49 @@ const asInt = (value, min, max, fallback) => {
 };
 
 const oneOf = (value, allowed, fallback) => (allowed.includes(value) ? value : fallback);
+
+/* --------------------------------------------------- заливка (ТЗ «Заливка») */
+
+/**
+ * Заливка фрагмента (ТЗ «Заливка»): лежит рядом с data в ключе `fill`
+ * (у таблицы — `cellFills`, у диалога — `lines[i].fill`). Формат и проверки —
+ * в server/src/utils/fill.js, клиент считает стили по тем же правилам.
+ */
+
+/** Матрица заливки ячеек новой таблицы: null — «без заливки». */
+function emptyCellFills(rows, columns) {
+  return Array.from({ length: rows }, () => Array.from({ length: columns }, () => null));
+}
+
+/** Заливка ячейки: пустая заливка не хранится — вместо неё null. */
+function normalizeCellFill(value) {
+  const fill = normalizeFill(value);
+  return fill.color === '' ? null : fill;
+}
+
+/** Матрица заливки ячеек таблицы rows × columns. */
+function normalizeCellFills(value, rows, columns) {
+  const source = Array.isArray(value) ? value : [];
+
+  return Array.from({ length: rows }, (_, rowIndex) =>
+    Array.from({ length: columns }, (_, columnIndex) => normalizeCellFill(source[rowIndex]?.[columnIndex])),
+  );
+}
+
+/**
+ * Заливка документа «Текст» и «Важного».
+ *
+ * До общей кнопки «Заливка» фон «Важного» жил в data.important.background
+ * (п. 6.2 ТЗ): пока data.fill пустая, текущей заливкой считается старый фон —
+ * цвет сразу виден в новой кнопке, а старые записи не меняются.
+ */
+function normalizeDocFill(data) {
+  const fill = normalizeFill(data.fill);
+  if (fill.color !== '') return fill;
+
+  const legacy = normalizeImportantStyle(data.important).background;
+  return legacy ? { ...FILL_DEFAULT, color: legacy } : fill;
+}
 
 /* --------------------------------------------------------- таблица (Шаг 10) */
 
@@ -428,7 +490,14 @@ function normalizeTable(data) {
   const merges = normalizeMerges(data.merges, rows, columns);
   clearCoveredCells(cells, merges);
 
-  return { columns, rows, cells, merges, headerRow: Boolean(data.headerRow) };
+  return {
+    columns,
+    rows,
+    cells,
+    merges,
+    headerRow: Boolean(data.headerRow),
+    cellFills: normalizeCellFills(data.cellFills, rows, columns),
+  };
 }
 
 function normalizeChecklist(data) {
@@ -443,6 +512,7 @@ function normalizeChecklist(data) {
     }),
     notes: normalizeNotes(data.notes),
     links: normalizeLinks(data.links),
+    fill: normalizeFill(data.fill),
   };
 }
 
@@ -554,6 +624,7 @@ function normalizeImage(data) {
     shapes: normalizeImageShapes(data.shapes),
     notes: normalizeNotes(data.notes),
     links: normalizeLinks(data.links),
+    fill: normalizeFill(data.fill),
   };
 }
 
@@ -628,6 +699,8 @@ function normalizeDialogLine(item, index) {
     avatarZoom: normalizeDialogZoom(source.avatarZoom),
     // NUL недопустим в DOM, но позиции примечаний должны остаться на месте
     text: asText(source.text, '').replace(/\u0000/g, ' ').slice(0, DIALOG_LIMITS.text),
+    // Заливка облачка реплики (ТЗ «Заливка»): была общей настройкой сцены, стала у реплики
+    fill: normalizeFill(source.fill),
   };
 }
 
@@ -641,6 +714,15 @@ function normalizeDialog(data) {
   if (lines.length === 0) {
     // Совместимость: «Реплика» старого формата — одна реплика
     lines = [normalizeDialogLine({ character: data.character, side: data.side, text: data.text }, 0)];
+  }
+
+  // Старый общий цвет облачков сцены (data.bubbleColor) становится заливкой
+  // реплик без своей заливки — цвет сразу виден в кнопке «Заливка» (п. 6.2 ТЗ)
+  const bubbleColor = normalizeDialogColor(data.bubbleColor);
+  if (bubbleColor) {
+    lines = lines.map((line) =>
+      line.fill.color === '' ? { ...line, fill: { ...FILL_DEFAULT, color: bubbleColor } } : line,
+    );
   }
 
   return {
@@ -669,6 +751,7 @@ const CONTENT_NORMALIZERS = {
     align: oneOf(data.align, ['left', 'center', 'right'], 'center'),
     notes: normalizeNotes(data.notes),
     links: normalizeLinks(data.links),
+    fill: normalizeFill(data.fill),
   }),
   code: (data) => ({
     language: oneOf(asText(data.language, 'javascript'), CODE_LANGUAGES, 'javascript'),
@@ -678,6 +761,7 @@ const CONTENT_NORMALIZERS = {
     code: asText(data.code).replace(/\u0000/g, ' '),
     notes: normalizeNotes(data.notes),
     links: normalizeLinks(data.links),
+    fill: normalizeFill(data.fill),
   }),
   replica: normalizeDialog,
 };
@@ -742,6 +826,7 @@ function normalizeAudio(data) {
       mimeType: AUDIO_MIME_TYPES.includes(mimeType) ? mimeType : '',
       size: asInt(data.size, 0, AUDIO_LIMITS.size, 0),
       align,
+      fill: normalizeFill(data.fill),
     },
   };
 }
@@ -788,11 +873,13 @@ export function normalizeContentData(type, data) {
       return { ok: false, message: 'Для текста ожидается Tiptap-документ (data.type = "doc")' };
     }
 
+    const fill = normalizeDocFill(data);
+
     if (type === 'important') {
-      return { ok: true, data: { ...data, important: normalizeImportantStyle(data.important) } };
+      return { ok: true, data: { ...data, important: normalizeImportantStyle(data.important), fill } };
     }
 
-    return { ok: true, data };
+    return { ok: true, data: { ...data, fill } };
   }
 
   const merged = { ...defaultContentData(type), ...data };
