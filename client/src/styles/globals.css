@@ -3222,7 +3222,9 @@ input.slide-head__title {
   overflow-wrap: anywhere;
   text-align: var(--dialog-text-align, left);
   background: var(--dialog-bubble-bg, var(--color-surface));
-  border: var(--dialog-border-width, 2px) solid var(--dialog-bubble-border, var(--color-primary));
+  /* Рамка облачка: общая «Рамка» (ТЗ «Рамка», п. 3.2) — у каждой реплики своя,
+     тип линии приходит в --dialog-border-style; без выбора — рамка темы */
+  border: var(--dialog-border-width, 2px) var(--dialog-border-style, solid) var(--dialog-bubble-border, var(--color-primary));
   border-radius: var(--dialog-radius, 16px);
 }
 
@@ -3233,7 +3235,7 @@ input.slide-head__title {
   width: 12px;
   height: 12px;
   background: var(--dialog-bubble-bg, var(--color-surface));
-  border: solid var(--dialog-bubble-border, var(--color-primary));
+  border: var(--dialog-border-style, solid) var(--dialog-bubble-border, var(--color-primary));
   border-width: 0;
   border-top-width: var(--dialog-border-width, 2px);
   border-left-width: var(--dialog-border-width, 2px);
@@ -4719,22 +4721,6 @@ input.slide-head__title {
   padding: 0 10px 10px;
 }
 
-.dialog-color {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.dialog-color__input {
-  width: 34px;
-  height: 28px;
-  padding: 0;
-  background: none;
-  border: 1px solid var(--color-border);
-  border-radius: 6px;
-  cursor: pointer;
-}
-
 .dialog-check {
   display: flex;
   align-items: center;
@@ -5824,6 +5810,24 @@ input.slide-head__title {
   opacity: 0.65;
 }
 
+/*
+ * Рамка заголовка (ТЗ «Рамка», подзадача 9): рамка стоит на обёртке заголовка
+ * (инлайном из utils/border.js) — как заливка. Плашке нужны отступы, а поле
+ * Tiptap остаётся без своей рамки фокуса, чтобы не было «рамки в рамке».
+ */
+.memo-title--border,
+.memo-card__input--border,
+.term-card__input--border {
+  padding: 2px 8px;
+}
+
+.memo-card__input--border .memo-card__title-editor.tiptap,
+.memo-card__input--border .memo-card__title-editor.tiptap:focus,
+.term-card__input--border .term-card__title-editor.tiptap,
+.term-card__input--border .term-card__title-editor.tiptap:focus {
+  border-color: transparent;
+}
+
 .memo-card__title-editor.tiptap p {
   margin: 0;
 }
@@ -6110,6 +6114,15 @@ input.slide-head__title {
 
 .term-card__body .tiptap {
   min-height: 70px;
+}
+
+/*
+ * Рамка определения термина (ТЗ «Рамка», подзадача 9): инлайн-рамка стоит на
+ * теле определения, поэтому с рамкой у него появляется внутренний отступ —
+ * без рамки отступа нет и разметка прежняя.
+ */
+.term-card__body--border {
+  padding: 10px;
 }
 
 /* Тонкий разделитель между заголовком термина и описанием — как в памятке */
@@ -8456,6 +8469,18 @@ iframe {
    и без рамки — скругление нужно, чтобы ring повторял форму блока. */
 .content-card--view.content-card--found {
   border-radius: 10px;
+}
+
+/*
+ * Рамка карточки фрагмента (ТЗ «Рамка», п. 3.1, подзадача 10): авторы сами
+ * обводят карточку в data.cardBorder — и в правке, и в просмотре, и в
+ * карточках памятки и глоссария. Своих отступов у карточки в просмотре нет
+ * (.content-card--view), поэтому карточка с рамкой получает их: текст не
+ * прилипает к линии. Правило стоит ниже и в правке, и в просмотре, и в
+ * памятке с глоссарием — перекрывает их нулевые отступы.
+ */
+.content-card--bordered > .content-card__body {
+  padding: 10px;
 }
 
 /* ------------------------------------------------ Читатель теста: шаги, таймер, итоги */

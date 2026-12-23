@@ -14,6 +14,7 @@ import {
   applyFragmentBorder,
   borderStyle,
   fragmentBorder,
+  fragmentCardBorder,
 } from '../../utils/border.js';
 import { applyFragmentFill, fillStyle, fragmentFill } from '../../utils/fill.js';
 import { importantBlockStyle, withImportantStyle } from '../../utils/important.js';
@@ -40,11 +41,13 @@ const TEXT_TYPES = new Set(['text', 'important']);
  * при сохранении текста и правке полей формы.
  *
  * Рамка (ТЗ «Рамка», п. 3.1, 5.1): тело «Текста», «Важного», «Чек-листа»,
- * «Кода» и таблицы живёт в data.border — её ставит общая кнопка «Рамка»
- * (ContentCard), а здесь рамка рисуется вокруг тела фрагмента или плашки
- * (в редакторе, чтении и печати одинаково — стиль считает utils/border.js).
- * У таблицы рамка идёт только вокруг всей таблицы (п. 4.2 ТЗ): плашку с
- * рамкой рисует сам редактор таблицы — вокруг сетки, без кнопок формы.
+ * «Кода», таблицы и подложка медиа живёт в data.border — её ставит общая
+ * кнопка «Рамка» (ContentCard), а здесь рамка рисуется вокруг тела фрагмента
+ * или плашки (в редакторе, чтении и печати одинаково — стиль считает
+ * utils/border.js). У таблицы рамка идёт только вокруг всей таблицы (п. 4.2
+ * ТЗ): плашку с рамкой рисует сам редактор таблицы — вокруг сетки, без кнопок
+ * формы. У медиа рамка идёт по краю подложки (content-fill--media) вместе с
+ * подписью — так же, как заливка.
  *
  * onFillFallback — цель заливки фрагмента из ContentCard: её возвращает
  * Tiptap-поле «Текста» и «Важного», когда курсор стоит в тексте без выделенных
@@ -71,15 +74,22 @@ export default function ContentEditor({
   fillRef.current = fill;
 
   // Рамка фрагмента — так же: Tiptap о data.border не знает. Общая «Рамка»
-  // пока обводит только тело «Текста» и «Важного» (BORDER_FRAGMENT_TYPES);
-  // остальным типам data.border не заводим — их подключают следующие
-  // подзадачи ТЗ.
+  // обводит тело фрагмента или подложку медиа только у типов из
+  // BORDER_FRAGMENT_TYPES; остальным data.border не заводим — их подключают
+  // следующие подзадачи ТЗ.
   const borderAllowed = BORDER_FRAGMENT_TYPES.includes(content.type);
   const borderAllowedRef = useRef(borderAllowed);
   borderAllowedRef.current = borderAllowed;
   const border = borderAllowed ? fragmentBorder(content.data) : null;
   const borderRef = useRef(border);
   borderRef.current = border;
+
+  // Рамка карточки фрагмента (ТЗ «Рамка», подзадача 10) лежит в data.cardBorder,
+  // а Tiptap и формы её не знают: как и заливку с рамкой, приклеиваем её заново
+  // при каждом сохранении — иначе правка текста или полей формы её бы стёрла
+  const cardBorder = fragmentCardBorder(content.data);
+  const cardBorderRef = useRef(cardBorder);
+  cardBorderRef.current = cardBorder;
 
   // Заливка, рамка и оформление «Важного» приклеиваются в момент отправки, а не
   // постановки в очередь: автосохранение держит только последний patch
@@ -91,7 +101,7 @@ export default function ContentEditor({
     const bordered = borderAllowedRef.current
       ? applyFragmentBorder(filled, borderRef.current)
       : filled;
-    return onSave(bordered);
+    return onSave({ ...bordered, cardBorder: cardBorderRef.current });
   });
 
   // Сохранение текста: Tiptap отдаёт только документ — рамка и заливка
@@ -103,9 +113,10 @@ export default function ContentEditor({
   const saveForm = (next) => queue(next);
 
   /**
-   * Плашка вокруг тела фрагмента: заливка (фон, градиент и цвет текста —
-   * utils/fill.js) и рамка (utils/border.js). Без заливки и рамки обёртки нет:
-   * разметка остаётся прежней.
+   * Плашка вокруг тела фрагмента (у медиа — подложка вместе с подписью):
+   * заливка (фон, градиент и цвет текста — utils/fill.js) и рамка
+   * (utils/border.js). Без заливки и рамки обёртки нет: разметка остаётся
+   * прежней.
    */
   const fillBody = (node, modifier = '') => {
     const style = { ...fillStyle(fill, { dark }), ...borderStyle(border, { dark: borderDark }) };

@@ -192,6 +192,18 @@
   min-width: 0;
 }
 
+/*
+ * Рамка карточки фрагмента (ТЗ «Рамка», п. 5.2, подзадача 10): карточка
+ * печатается своей рамкой (её ставит инлайн-стиль по data.cardBorder), а
+ * отступы внутри рамки — те же, что в редакторе и чтении.
+ */
+.print-cell--border {
+  padding: 10px;
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+  break-inside: avoid;
+}
+
 .print-video {
   font-size: 14px;
   overflow-wrap: anywhere;

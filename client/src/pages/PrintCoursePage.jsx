@@ -7,8 +7,9 @@ import Button from '../components/ui/Button.jsx';
 import Icon from '../components/ui/Icon.jsx';
 import { useAuthStore } from '../store/authStore.js';
 import { FillDarkContext, useFillDark } from '../store/fillStore.js';
-import { BorderDarkContext } from '../store/borderStore.js';
+import { BorderDarkContext, useBorderDark } from '../store/borderStore.js';
 import { usePrintStore } from '../store/printStore.js';
+import { borderStyle } from '../utils/border.js';
 import { fillStyle } from '../utils/fill.js';
 import {
   buildContentRows,
@@ -97,6 +98,9 @@ function PrintContent({ content, noteOffset = 0 }) {
 
 /** Раскладка контента слайда: те же ряды и ширины, что в редакторе. */
 function PrintContents({ contents, noteOffset = 0 }) {
+  // Рамка карточки фрагмента (ТЗ «Рамка», подзадача 10): лист белый, поэтому
+  // рамка печатается как выбрана (BorderDarkContext = false)
+  const borderDark = useBorderDark();
   // Строки слайда + колонки сетки (33 % → 4 колонки из 12), как в ContentGrid
   const rows = useMemo(
     () => buildContentRows(contents).map((row) => ({ ...row, spans: contentRowSpans(row.items) })),
@@ -110,11 +114,21 @@ function PrintContents({ contents, noteOffset = 0 }) {
 
   return rows.map((row) => (
     <div className="print-row" key={row.items.map((item) => item.id).join('-')}>
-      {row.items.map((content, index) => (
-        <div key={content.id} className="print-cell" style={{ gridColumn: `span ${row.spans[index]}` }}>
-          <PrintContent content={content} noteOffset={noteOffsets.get(content.id) ?? 0} />
-        </div>
-      ))}
+      {row.items.map((content, index) => {
+        // Карточка обводится целиком — своя рамка у любого фрагмента
+        const cardBorder = borderStyle(content.data?.cardBorder, { dark: borderDark });
+        const cardBordered = Object.keys(cardBorder).length > 0;
+
+        return (
+          <div
+            key={content.id}
+            className={`print-cell${cardBordered ? ' print-cell--border' : ''}`}
+            style={{ gridColumn: `span ${row.spans[index]}`, ...cardBorder }}
+          >
+            <PrintContent content={content} noteOffset={noteOffsets.get(content.id) ?? 0} />
+          </div>
+        );
+      })}
     </div>
   ));
 }
@@ -122,8 +136,10 @@ function PrintContents({ contents, noteOffset = 0 }) {
 /** Блок «Теория»: все слайды подряд, каждый — со своим контентом. */
 function PrintTheory({ block }) {
   // Заливка заголовка слайда (ТЗ «Заливка», п. 5.1, подзадача 9): фон и
-  // контрастный текст, как в редакторе и чтении
+  // контрастный текст, как в редакторе и чтении. Рамка заголовка (ТЗ «Рамка»,
+  // п. 5.2, подзадача 9) — titleBorder, на белом листе как выбрана.
   const dark = useFillDark();
+  const borderDark = useBorderDark();
 
   if (block.slides.length === 0) {
     return <p className="print-empty">В блоке пока нет слайдов.</p>;
@@ -131,7 +147,10 @@ function PrintTheory({ block }) {
 
   return block.slides.map((slide, index) => (
     <section className="print-slide" key={slide.id}>
-      <h3 className="print-slide__title" style={fillStyle(slide.titleFill, { dark })}>
+      <h3
+        className="print-slide__title"
+        style={{ ...fillStyle(slide.titleFill, { dark }), ...borderStyle(slide.titleBorder, { dark: borderDark }) }}
+      >
         <span className="print-slide__index">{index + 1}</span>
         {slide.title || 'Слайд без названия'}
       </h3>
@@ -228,8 +247,11 @@ function PrintTest({ block, answers }) {
 
 /** Блок «Памятка»: слайды, в каждом — сетка карточек (все типы контента). */
 function PrintMemo({ block }) {
-  // Заливка заголовков слайда и карточек памятки (ТЗ «Заливка», подзадача 9)
+  // Заливка заголовков слайда и карточек памятки (ТЗ «Заливка», подзадача 9).
+  // Рамка (ТЗ «Рамка», п. 5.2, подзадача 9): заголовки — titleBorder, сама
+  // карточка — border; на белом листе как выбрана.
   const dark = useFillDark();
+  const borderDark = useBorderDark();
 
   if (block.memoSlides.length === 0) {
     return <p className="print-empty">В блоке пока нет слайдов.</p>;
@@ -237,20 +259,24 @@ function PrintMemo({ block }) {
 
   return block.memoSlides.map((slide, slideIndex) => (
     <section className="print-memo" key={slide.id}>
-      <h3 className="print-memo__title" style={fillStyle(slide.titleFill, { dark })}>
+      <h3
+        className="print-memo__title"
+        style={{ ...fillStyle(slide.titleFill, { dark }), ...borderStyle(slide.titleBorder, { dark: borderDark }) }}
+      >
         Слайд {slideIndex + 1}. {slide.title}
       </h3>
 
       {slide.cells.length > 0 ? (
         <div className="print-memo__cards">
           {slide.cells.map((cell) => (
-            <article className="print-memo__card" key={cell.id}>
+            <article className="print-memo__card" key={cell.id} style={borderStyle(cell.border, { dark: borderDark })}>
               <MemoTitle
                 title={cell.title}
                 titleDoc={cell.titleDoc}
                 className="print-memo__card-title"
                 fallback="Без названия"
                 fill={cell.titleFill}
+                border={cell.titleBorder}
               />
               <PrintContents
                 contents={contentBodyContents(cell.body, cell.id)}
@@ -271,6 +297,9 @@ function PrintMemo({ block }) {
  * по алфавиту, как в блоке. Плоский список terms — старые данные и тесты.
  */
 function PrintGlossary({ block }) {
+  // Рамка термина (ТЗ «Рамка», п. 5.2, подзадача 9): заголовок — titleBorder,
+  // определение — border; на белом листе как выбрана
+  const borderDark = useBorderDark();
   const sections = useMemo(
     () => (block.glossarySections ?? []).map((section) => ({ ...section, terms: section.terms ?? [] })),
     [block.glossarySections],
@@ -290,6 +319,8 @@ function PrintGlossary({ block }) {
     const related = (Array.isArray(term.related) ? term.related : [])
       .map((id) => titlesById.get(id))
       .filter(Boolean);
+    const definitionStyle = borderStyle(term.border, { dark: borderDark });
+    const definition = <PrintContents contents={contentBodyContents(term.definition, term.id)} />;
 
     return (
       <div className="print-glossary__item" key={term.id}>
@@ -299,10 +330,17 @@ function PrintGlossary({ block }) {
             titleDoc={term.titleDoc}
             className="print-glossary__term"
             fill={term.titleFill}
+            border={term.titleBorder}
           />
         </dt>
         <dd>
-          <PrintContents contents={contentBodyContents(term.definition, term.id)} />
+          {Object.keys(definitionStyle).length > 0 ? (
+            <div className="print-glossary__definition" style={definitionStyle}>
+              {definition}
+            </div>
+          ) : (
+            definition
+          )}
           {related.length > 0 && (
             <p className="print-glossary__related">Связанные термины: {related.join(', ')}</p>
           )}

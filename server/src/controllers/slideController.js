@@ -1,4 +1,5 @@
 import prisma from '../config/prisma.js';
+import { normalizeBorder } from '../utils/border.js';
 import { CURRENT_DATA_VERSION, CONTENT_SELECT } from '../utils/content.js';
 import { ARCHIVE_LIMITS } from '../utils/courseArchive.js';
 import { normalizeFill } from '../utils/fill.js';
@@ -12,6 +13,7 @@ const SLIDE_SELECT = {
   blockId: true,
   title: true,
   titleFill: true,
+  titleBorder: true,
   order: true,
   contents: { orderBy: { order: 'asc' }, select: CONTENT_SELECT },
   _count: { select: { contents: true } },
@@ -98,9 +100,10 @@ export async function createSlide(req, res) {
 }
 
 /**
- * PUT /api/slides/:id — название слайда и заливка его заголовка
- * (ТЗ «Заливка», подзадача 9). Поля независимы: клиент присылает только то,
- * что изменилось, поэтому заливка сохраняется отдельным запросом.
+ * PUT /api/slides/:id — название слайда, заливка его заголовка (ТЗ «Заливка»,
+ * подзадача 9) и рамка заголовка (ТЗ «Рамка», подзадача 9). Поля независимы:
+ * клиент присылает только то, что изменилось, поэтому заливка и рамка
+ * сохраняются отдельными запросами.
  */
 export async function updateSlide(req, res) {
   const existing = await prisma.theorySlide.findUnique({
@@ -122,6 +125,10 @@ export async function updateSlide(req, res) {
     data.titleFill = normalizeFill(req.body.titleFill);
   }
 
+  if (req.body.titleBorder !== undefined) {
+    data.titleBorder = normalizeBorder(req.body.titleBorder);
+  }
+
   if (Object.keys(data).length === 0) {
     return res.status(400).json({ message: 'Нет полей для обновления' });
   }
@@ -138,8 +145,8 @@ export async function updateSlide(req, res) {
 
 /**
  * POST /api/slides/:id/duplicate — копия слайда сразу после оригинала.
- * Копируются название, заливка заголовка и весь контент (тип, ширина, data,
- * актуальный dataVersion); файлы не дублируются — ссылки ведут на те же
+ * Копируются название, заливка и рамка заголовка и весь контент (тип, ширина,
+ * data, актуальный dataVersion); файлы не дублируются — ссылки ведут на те же
  * записи File. Лимиты те же, что у импорта архива: 500 слайдов и 5000 фрагментов.
  */
 export async function duplicateSlide(req, res) {
@@ -150,6 +157,7 @@ export async function duplicateSlide(req, res) {
       blockId: true,
       title: true,
       titleFill: true,
+      titleBorder: true,
       order: true,
       block: { select: { type: true } },
       contents: {
@@ -187,6 +195,7 @@ export async function duplicateSlide(req, res) {
         blockId: existing.blockId,
         title: existing.title,
         titleFill: existing.titleFill ?? null,
+        titleBorder: existing.titleBorder ?? null,
         order: existing.order + 1,
         contents:
           existing.contents.length > 0

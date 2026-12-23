@@ -58,6 +58,7 @@ export const COURSE_EXPORT_SELECT = {
         select: {
           title: true,
           titleFill: true,
+          titleBorder: true,
           contents: {
             orderBy: { order: 'asc' },
             select: { type: true, data: true, dataVersion: true, width: true },
@@ -90,9 +91,10 @@ export const COURSE_EXPORT_SELECT = {
         select: {
           title: true,
           titleFill: true,
+          titleBorder: true,
           cells: {
             orderBy: [{ order: 'asc' }, { id: 'asc' }],
-            select: { title: true, titleDoc: true, titleFill: true, body: true },
+            select: { title: true, titleDoc: true, titleFill: true, titleBorder: true, border: true, body: true },
           },
         },
       },
@@ -104,7 +106,16 @@ export const COURSE_EXPORT_SELECT = {
           title: true,
           terms: {
             orderBy: [{ order: 'asc' }, { id: 'asc' }],
-            select: { id: true, term: true, titleDoc: true, titleFill: true, definition: true, related: true },
+            select: {
+              id: true,
+              term: true,
+              titleDoc: true,
+              titleFill: true,
+              titleBorder: true,
+              border: true,
+              definition: true,
+              related: true,
+            },
           },
         },
       },
@@ -277,6 +288,7 @@ export function buildBlockManifest(block, resolveFile) {
     result.slides = block.slides.map((slide) => ({
       ...(slide.title ? { title: slide.title } : {}),
       ...(slide.titleFill ? { titleFill: slide.titleFill } : {}),
+      ...(slide.titleBorder ? { titleBorder: slide.titleBorder } : {}),
       contents: slide.contents.map((content) => {
         const item = {
           type: content.type,
@@ -385,10 +397,13 @@ export function buildBlockManifest(block, resolveFile) {
     result.memoSlides = block.memoSlides.map((slide) => ({
       title: slide.title,
       ...(slide.titleFill ? { titleFill: slide.titleFill } : {}),
+      ...(slide.titleBorder ? { titleBorder: slide.titleBorder } : {}),
       cells: slide.cells.map((cell) => ({
         title: cell.title,
         ...(cell.titleDoc ? { titleDoc: cell.titleDoc } : {}),
         ...(cell.titleFill ? { titleFill: cell.titleFill } : {}),
+        ...(cell.titleBorder ? { titleBorder: cell.titleBorder } : {}),
+        ...(cell.border ? { border: cell.border } : {}),
         body: resolveBodyAudio(cell.body, resolveFile),
       })),
     }));
@@ -408,6 +423,8 @@ export function buildBlockManifest(block, resolveFile) {
 
           if (term.titleDoc) item.titleDoc = term.titleDoc;
           if (term.titleFill) item.titleFill = term.titleFill;
+          if (term.titleBorder) item.titleBorder = term.titleBorder;
+          if (term.border) item.border = term.border;
 
           const related = (term.related ?? [])
             .map((id) => termIndexes.get(id))

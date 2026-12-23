@@ -4,10 +4,10 @@ import RichInput from './RichInput.jsx';
 import DialogView from '../DialogView.jsx';
 import Icon from '../../ui/Icon.jsx';
 import ToolbarButton from '../../editor/toolbar/ToolbarButton.jsx';
+import { useBorderStore, useBorderTarget } from '../../../store/borderStore.js';
 import { useFillStore, useFillTarget } from '../../../store/fillStore.js';
 import { MAX_IMAGE_SIZE, IMAGE_MIME_TYPES, uploadImage } from '../../../api/files.js';
 import {
-  DIALOG_COLOR_FALLBACK,
   DIALOG_FOCUS_POINTS,
   DIALOG_LIMITS,
   DIALOG_POSITIONS,
@@ -21,7 +21,12 @@ import {
   normalizeDialogFocus,
   normalizeDialogZoom,
 } from '../../../utils/helpers.js';
-import { applyDialogLineFill, dialogLineFill } from '../../../utils/dialog.js';
+import {
+  applyDialogLineBorder,
+  applyDialogLineFill,
+  dialogLineBorder,
+  dialogLineFill,
+} from '../../../utils/dialog.js';
 import { collectPlainLinks } from '../../../utils/links.js';
 import { collectPlainNotes, plainNoteNumbers } from '../../../utils/notes.js';
 
@@ -32,16 +37,20 @@ const HOTKEY_HINTS = { left: 'Ctrl+Shift+L', center: 'Ctrl+Shift+E', right: 'Ctr
 /**
  * Редактор диалога (бывшая «Реплика»): несколько реплик персонажей.
  *
- * У каждой реплики свои имя, аватар, сторона на слайде, место персонажа и текст;
- * оформление (размер аватара, рамка, радиус, хвостик, выравнивание)
- * настраивается для всего фрагмента. Внизу — предпросмотр, он же рендер слайда.
+ * У каждой реплики свои имя, аватар, сторона на слайде, место персонажа, текст,
+ * заливка и рамка облачка; оформление сцены (размер аватара, хвостик и его
+ * направление, выравнивание) настраивается для всего фрагмента. Внизу —
+ * предпросмотр, он же рендер слайда.
  * Примечания и ссылки живут в общих data.notes / data.links, у реплики
  * поле 'text' и ref = id реплики (см. utils/dialog.js).
  *
  * Фон облачка реплики — общая кнопка «Заливка» (ТЗ «Заливка», п. 2, 4.7):
- * палитра «Цвет облака» из настроек переехала туда. Клик по блоку реплики
- * делает её облачко местом заливки (useFillTarget), клик мимо фрагмента —
- * снимает место (п. 1.4 ТЗ). Рамка диалога остаётся в настройках сцены.
+ * палитра «Цвет облака» из настроек переехала туда. Рамка облачка — общая
+ * кнопка «Рамка» (ТЗ «Рамка», п. 3.2, 5.6): цвет, толщина, скругление и тип
+ * линии панели рамки из настроек сцены тоже переехали туда, а хвостик и его
+ * направление остались здесь. Клик по блоку реплики делает её облачко местом
+ * заливки и рамки (useFillTarget, useBorderTarget), клик мимо фрагмента —
+ * снимает место (п. 1.4 ТЗ).
  */
 export default function DialogEditor({ content, onChange, noteOffset = 0 }) {
   const [data, setData] = useState(() => normalizeContentData('replica', content.data));
@@ -55,8 +64,8 @@ export default function DialogEditor({ content, onChange, noteOffset = 0 }) {
   const dataRef = useRef(data);
   dataRef.current = data;
 
-  /** Место заливки реплики: id фрагмента + id реплики (у каждой свой фон) */
-  const fillPrefix = `dialog:${content?.id ?? 'local'}`;
+  /** Место заливки и рамки реплики: id фрагмента + id реплики (у каждой свои) */
+  const dialogPrefix = `dialog:${content?.id ?? 'local'}`;
 
   // Примечания и ссылки в тексте реплик (Правки 5–6): номера сквозные по слайду
   const notes = collectPlainNotes(data);
@@ -77,6 +86,9 @@ export default function DialogEditor({ content, onChange, noteOffset = 0 }) {
   /** Заливка облачка выбранной реплики (из палитры кнопки «Заливка») */
   const applyLineFill = (lineId, fill) => save(applyDialogLineFill(dataRef.current, lineId, fill));
 
+  /** Рамка облачка выбранной реплики (из палитры кнопки «Рамка») */
+  const applyLineBorder = (lineId, border) => save(applyDialogLineBorder(dataRef.current, lineId, border));
+
   // Клик мимо фрагмента (и не по панели инструментов с её палитрой) снимает
   // цель: кнопка снова неактивна, пока не выбран другой фрагмент или поле
   // (п. 1.4 ТЗ)
@@ -87,12 +99,17 @@ export default function DialogEditor({ content, onChange, noteOffset = 0 }) {
       if (node?.closest?.('.toolbar, .tool-dropdown, .note-popover, .modal-overlay')) return;
 
       const { target, clearTarget } = useFillStore.getState();
-      if (target?.kind === 'dialog' && String(target.id).startsWith(`${fillPrefix}:`)) clearTarget(target.id);
+      if (target?.kind === 'dialog' && String(target.id).startsWith(`${dialogPrefix}:`)) clearTarget(target.id);
+
+      const borderPlace = useBorderStore.getState();
+      if (borderPlace.target?.kind === 'dialog' && String(borderPlace.target.id).startsWith(`${dialogPrefix}:`)) {
+        borderPlace.clearTarget(borderPlace.target.id);
+      }
     };
 
     document.addEventListener('pointerdown', handlePointerDown);
     return () => document.removeEventListener('pointerdown', handlePointerDown);
-  }, [fillPrefix]);
+  }, [dialogPrefix]);
 
   const addLine = () => {
     if (data.lines.length >= DIALOG_LIMITS.lines) return;
@@ -162,13 +179,15 @@ export default function DialogEditor({ content, onChange, noteOffset = 0 }) {
 
       {/* СЦЕНА */}
       {data.lines.map((line, index) => (
-        <DialogLineFill
+        <DialogLine
           key={line.id}
-          id={`${fillPrefix}:${line.id}`}
+          id={`${dialogPrefix}:${line.id}`}
           label={`Реплика ${index + 1}`}
           fill={dialogLineFill(data, line)}
+          border={dialogLineBorder(data, line)}
           active={activeLineId === line.id}
-          apply={(next) => applyLineFill(line.id, next)}
+          applyFill={(next) => applyLineFill(line.id, next)}
+          applyBorder={(next) => applyLineBorder(line.id, next)}
           onActivate={() => setActiveLineId(line.id)}
         >
           <div className="dialog-line__head">
@@ -287,7 +306,7 @@ export default function DialogEditor({ content, onChange, noteOffset = 0 }) {
               onChange={(event) => updateLine(line.id, { text: event.target.value })}
             />
           </EditorField>
-        </DialogLineFill>
+        </DialogLine>
       ))}
 
       <div className="content-actions">
@@ -322,51 +341,12 @@ export default function DialogEditor({ content, onChange, noteOffset = 0 }) {
             />
           </EditorField>
 
-          {/* Фон облачка реплики — кнопка «Заливка» (п. 4.7 ТЗ); рамка — здесь */}
-          <div className="content-field-row">
-            <EditorField label="Цвет рамки" className="content-field--grow">
-              <div className="dialog-color">
-                <input
-                  type="color"
-                  className="dialog-color__input"
-                  value={data.borderColor || DIALOG_COLOR_FALLBACK.border}
-                  onChange={(event) => update({ borderColor: event.target.value })}
-                />
-                <button
-                  type="button"
-                  className="btn btn--ghost btn--sm"
-                  disabled={!data.borderColor}
-                  onClick={() => update({ borderColor: '' })}
-                >
-                  Как в теме
-                </button>
-              </div>
-            </EditorField>
-          </div>
-
-          <div className="content-field-row">
-            <EditorField label={`Толщина рамки — ${data.borderWidth} px`} className="content-field--grow">
-              <input
-                className="dialog-range"
-                type="range"
-                min={DIALOG_LIMITS.borderWidth[0]}
-                max={DIALOG_LIMITS.borderWidth[1]}
-                value={data.borderWidth}
-                onChange={(event) => update({ borderWidth: Number(event.target.value) })}
-              />
-            </EditorField>
-
-            <EditorField label={`Скругление — ${data.radius} px`} className="content-field--grow">
-              <input
-                className="dialog-range"
-                type="range"
-                min={DIALOG_LIMITS.radius[0]}
-                max={DIALOG_LIMITS.radius[1]}
-                value={data.radius}
-                onChange={(event) => update({ radius: Number(event.target.value) })}
-              />
-            </EditorField>
-          </div>
+          {/* Фон и рамка облачка реплики — кнопки «Заливка» и «Рамка» на панели
+              (п. 4.7 ТЗ «Заливка», п. 3.2, 5.6 ТЗ «Рамка»): своей панели рамки у
+              диалога больше нет, здесь остались хвостик и выравнивание */}
+          <p className="content-field__hint">
+            Цвет облачка и рамка реплики — кнопки «Заливка» и «Рамка» на панели.
+          </p>
 
           <div className="content-field-row">
             <EditorField label="Хвостик">
@@ -422,16 +402,19 @@ export default function DialogEditor({ content, onChange, noteOffset = 0 }) {
 }
 
 /**
- * Блок реплики как место заливки (ТЗ «Заливка», п. 1.3, 2): клик или фокус
- * внутри реплики делает её облачко текущей заливкой панели инструментов, а
- * сама реплика сразу становится активной (горячие клавиши позиции).
+ * Блок реплики как место заливки и рамки (ТЗ «Заливка», п. 1.3, 2; ТЗ «Рамка»,
+ * п. 3.2, 4.1): клик или фокус внутри реплики делает её облачко текущим местом
+ * кнопок «Заливка» и «Рамка», а сама реплика сразу становится активной
+ * (горячие клавиши позиции).
  */
-function DialogLineFill({ id, label, fill, active, apply, onActivate, children }) {
-  const target = useFillTarget({ id, kind: 'dialog', fill, apply });
+function DialogLine({ id, label, fill, border, active, applyFill, applyBorder, onActivate, children }) {
+  const fillTarget = useFillTarget({ id, kind: 'dialog', fill, apply: applyFill });
+  const borderTarget = useBorderTarget({ id, kind: 'dialog', border, apply: applyBorder });
 
   const activate = () => {
     onActivate?.();
-    target.activate();
+    fillTarget.activate();
+    borderTarget.activate();
   };
 
   return (

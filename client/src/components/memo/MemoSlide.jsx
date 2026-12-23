@@ -5,8 +5,11 @@ import LiveStatus from '../ui/LiveStatus.jsx';
 import useListReorder from '../ui/useListReorder.js';
 import MemoCard from './MemoCard.jsx';
 import useAutoSave, { SAVE_STATUS_LABELS } from '../content/useAutoSave.js';
+import { useBorderDark } from '../../store/borderStore.js';
 import { useFillDark } from '../../store/fillStore.js';
+import { borderStyle } from '../../utils/border.js';
 import { fillStyle } from '../../utils/fill.js';
+import { mergeTargetBinds, useBoxBorderTarget } from '../editor/useBoxBorderTarget.js';
 import { useTitleFillTarget } from '../editor/useTitleFillTarget.js';
 
 /**
@@ -18,6 +21,10 @@ import { useTitleFillTarget } from '../editor/useTitleFillTarget.js';
  *
  * Заливка заголовка слайда (ТЗ «Заливка», подзадача 9) едет в том же patch,
  * что и текст: фон заголовка — у слайда, у карточек — свой (MemoCard).
+ *
+ * Рамка заголовка (ТЗ «Рамка», подзадача 9) лежит в titleBorder слайда и едет
+ * тем же patch — иначе автосохранение, хранящее только последний patch,
+ * теряло бы рамку при вводе текста.
  */
 export default function MemoSlide({
   slide,
@@ -38,15 +45,19 @@ export default function MemoSlide({
 }) {
   const [draft, setDraft] = useState(slide.title ?? '');
   const [titleFillValue, setTitleFillValue] = useState(slide.titleFill ?? null);
+  const [titleBorderValue, setTitleBorderValue] = useState(slide.titleBorder ?? null);
   const [error, setError] = useState(null);
   const dark = useFillDark();
+  const borderDark = useBorderDark();
 
   const { status, queue, flushNow } = useAutoSave((patch) => onSaveSlide(slide.id, patch));
 
-  // Свежая заливка заголовка для обработчика ввода: он может вызваться с
-  // замыканием первого рендера, а patch уходит целиком (как в MemoCard)
+  // Свежие заливка и рамка заголовка для обработчика ввода: он может вызваться
+  // с замыканием первого рендера, а patch уходит целиком (как в MemoCard)
   const titleFillRef = useRef(titleFillValue);
   titleFillRef.current = titleFillValue;
+  const titleBorderRef = useRef(titleBorderValue);
+  titleBorderRef.current = titleBorderValue;
 
   // Родитель (MemoBlock) перед дублированием слайда дожидается автосохранения
   // заголовка: «Дублировать» стоит в содержании, а черновик заголовка — здесь.
@@ -68,7 +79,7 @@ export default function MemoSlide({
     }
 
     setError(null);
-    queue({ title, titleFill: titleFillRef.current });
+    queue({ title, titleFill: titleFillRef.current, titleBorder: titleBorderRef.current });
   };
 
   /** Заливка заголовка слайда (ТЗ «Заливка», подзадача 9): фон заголовка. */
@@ -84,18 +95,50 @@ export default function MemoSlide({
     }
 
     setError(null);
-    queue({ title, titleFill: next });
+    queue({ title, titleFill: next, titleBorder: titleBorderRef.current });
   };
 
-  // Клик или фокус в названии слайда — место заливки «заголовок» (п. 1.3, 2 ТЗ)
+  /** Рамка заголовка слайда (ТЗ «Рамка», подзадача 9): цвет, толщина, скругление и линия. */
+  const applyTitleBorder = (next) => {
+    setTitleBorderValue(next);
+    titleBorderRef.current = next;
+
+    const title = draft.trim();
+
+    if (!title) {
+      setError('Заголовок не может быть пустым');
+      return;
+    }
+
+    setError(null);
+    queue({ title, titleFill: titleFillRef.current, titleBorder: next });
+  };
+
+  // Клик или фокус в названии слайда — место заливки и рамки «заголовок»
+  // (п. 1.3, 2 ТЗ): ref общий, чтобы клик мимо снимал обе цели
+  const titleRef = useRef(null);
   const titleFill = useTitleFillTarget({
     id: `memo-slide-title:${slide.id}`,
     fill: titleFillValue,
     apply: applyTitleFill,
     enabled: canEdit,
+    rootRef: titleRef,
   });
-  const titleFillStyle = fillStyle(titleFillValue, { dark });
-  const viewTitleFillStyle = fillStyle(slide.titleFill, { dark });
+  const titleBorder = useBoxBorderTarget({
+    id: `memo-slide-title:${slide.id}`,
+    border: titleBorderValue,
+    apply: applyTitleBorder,
+    enabled: canEdit,
+    rootRef: titleRef,
+  });
+  const titleStyle = {
+    ...fillStyle(titleFillValue, { dark }),
+    ...borderStyle(titleBorderValue, { dark: borderDark }),
+  };
+  const viewTitleStyle = {
+    ...fillStyle(slide.titleFill, { dark }),
+    ...borderStyle(slide.titleBorder, { dark: borderDark }),
+  };
 
   return (
     <article
@@ -112,8 +155,8 @@ export default function MemoSlide({
               value={draft}
               placeholder="Название слайда"
               aria-label="Название слайда"
-              style={titleFillStyle}
-              {...titleFill.bind}
+              style={titleStyle}
+              {...mergeTargetBinds(titleFill.bind, titleBorder.bind)}
               onChange={(event) => applyTitle(event.target.value)}
             />
             <span className={`content-editor__status content-editor__status--${status}`} role="status">
@@ -121,7 +164,7 @@ export default function MemoSlide({
             </span>
           </>
         ) : (
-          <h2 className="slide-head__title" style={viewTitleFillStyle}>
+          <h2 className="slide-head__title" style={viewTitleStyle}>
             {slide.title || `Слайд ${index + 1}`}
           </h2>
         )}

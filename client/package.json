@@ -13,6 +13,7 @@
     "check:editor": "node scripts/editor-check.mjs",
     "check:theme": "node scripts/theme-check.mjs",
     "check:fill": "node scripts/fill-check.mjs",
+    "check:border": "node scripts/border-check.mjs",
     "check:csv": "node scripts/csv-check.mjs",
     "check:audio": "node scripts/audio-check.mjs",
     "smoke": "node scripts/smoke-client.mjs"

@@ -7,7 +7,6 @@ import { normalizeImportantStyle } from './important.js';
  * Здесь они реэкспортируются, чтобы редакторы импортировали всё из helpers.
  */
 export {
-  DIALOG_COLOR_FALLBACK,
   DIALOG_FOCUS_DEFAULT,
   DIALOG_FOCUS_POINTS,
   DIALOG_LIMITS,

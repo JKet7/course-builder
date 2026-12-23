@@ -21,7 +21,15 @@
  * градиент и прозрачность лежат в line.fill. Раньше цвет облачков был общим на
  * сцену (data.bubbleColor) — такие записи читаются как заливка каждой реплики
  * (dialogLineFill, normalizeDialogData) и совпадают с server/src/utils/content.js.
+ *
+ * Рамка облачка — общая «Рамка» (ТЗ «Рамка», п. 3.2, 5.6): цвет, толщина 1–2,
+ * скругление 8–12 и тип линии лежат в line.border, своей панели рамки у диалога
+ * больше нет — хвостик и его направление остались в настройках сцены. Пока
+ * автор не выбрал рамку реплики (line.border === null), облачко рисуется как
+ * раньше: рамкой темы или старой рамкой сцены (data.borderColor, borderWidth,
+ * radius) — эти поля остались в данных ради старых курсов (п. 6.1, 6.2 ТЗ).
  */
+import { normalizeBorder } from './border.js';
 import { FILL_DEFAULT, normalizeFill } from './fill.js';
 
 /** Пределы полей диалога (совпадает с server/src/utils/content.js). */
@@ -32,6 +40,9 @@ export const DIALOG_LIMITS = {
   avatar: 1000,
   avatarSize: [40, 240],
   avatarZoom: [1, 3],
+  // Старые настройки рамки сцены (ТЗ «Рамка», п. 3.2, 6.1): толщина и
+  // скругление остались в данных ради старых курсов. Пределы новой «Рамки» —
+  // 1–2 px и 8–12 px (utils/border.js).
   borderWidth: [0, 8],
   radius: [0, 32],
 };
@@ -123,14 +134,6 @@ export const DIALOG_TEXT_ALIGNS = [
   { value: 'center', label: 'По центру' },
 ];
 
-/**
- * Цвет по умолчанию для поля выбора цвета рамки (пусто = «как в теме»).
- * Фон облачка сюда не входит: он переехал в общую кнопку «Заливка».
- */
-export const DIALOG_COLOR_FALLBACK = {
-  border: '#2563EB',
-};
-
 const SIDE_VALUES = DIALOG_SIDES.map((item) => item.value);
 const POSITION_VALUES = DIALOG_POSITIONS.map((item) => item.value);
 const TAIL_VALUES = DIALOG_TAILS.map((item) => item.value);
@@ -156,6 +159,8 @@ export function createDialogLine(overrides = {}) {
     // Кружок аватара: какая часть картинки видна и насколько крупно
     avatarFocus: { ...DIALOG_FOCUS_DEFAULT },
     avatarZoom: DIALOG_ZOOM_DEFAULT,
+    // Рамка облачка: null — как у сцены (рамка темы или старая рамка сцены)
+    border: null,
     text: '',
     ...overrides,
   };
@@ -180,7 +185,8 @@ export function normalizeDialogColor(value) {
 
 /**
  * Одна реплика: { id, character, side, position, avatar, avatarFocus,
- * avatarZoom, text, fill }. fill — заливка облачка (ТЗ «Заливка»).
+ * avatarZoom, text, fill, border }. fill — заливка облачка (ТЗ «Заливка»),
+ * border — рамка облачка (ТЗ «Рамка»).
  */
 function normalizeLine(line, index) {
   const source = line && typeof line === 'object' ? line : {};
@@ -199,6 +205,10 @@ function normalizeLine(line, index) {
     avatarZoom: normalizeDialogZoom(source.avatarZoom),
     text: String(source.text ?? '').slice(0, DIALOG_LIMITS.text),
     fill: normalizeFill(source.fill),
+    // null — автор ещё не выбирал рамку реплики: облачко рисуется рамкой темы
+    // или старой рамкой сцены (см. dialogLineBorder). Пустая рамка — это явное
+    // «Без рамки» (п. 2.3 ТЗ), поэтому «не выбрано» и «без рамки» различаются.
+    border: source.border == null ? null : normalizeBorder(source.border),
   };
 }
 
@@ -262,6 +272,9 @@ export function normalizeDialogData(data) {
     showTail: source.showTail !== false,
     tail: TAIL_VALUES.includes(source.tail) ? source.tail : defaults.tail,
     textAlign: TEXT_ALIGN_VALUES.includes(source.textAlign) ? source.textAlign : defaults.textAlign,
+    // Рамка карточки фрагмента на слайде (подзадача 10 ТЗ): у диалога она тоже
+    // своя — вокруг всей карточки, а не облачка реплики
+    cardBorder: normalizeBorder(source.cardBorder),
     notes: Array.isArray(source.notes) ? source.notes : [],
     links: Array.isArray(source.links) ? source.links : [],
   };
@@ -298,6 +311,50 @@ export function applyDialogLineFill(dialog, lineId, fill) {
   if (!legacy) return { ...source, lines };
 
   return { ...source, lines, bubbleColor: '' };
+}
+
+/**
+ * Рамка облачка реплики (ТЗ «Рамка», п. 3.2, 6.1, 6.2).
+ *
+ * Своя рамка реплики — line.border, если автор уже выбирал её общей кнопкой
+ * «Рамка». Пустая рамка там — явное «Без рамки» (п. 2.3 ТЗ), поэтому она тоже
+ * возвращается как есть. Пока выбора нет (line.border === null), облачко рисуется
+ * как раньше: старой рамкой сцены (data.borderColor, borderWidth, radius), а без
+ * неё — рамкой темы. Толщина 0–8 и скругление 0–32 старых настроек сцены
+ * сохраняются как были (п. 6.1 ТЗ): пределы 1–2 и 8–12 — у выбора в «Рамке».
+ *
+ * Те же правила — в DialogView (рисует облачко) и server/src/utils/content.js
+ * (хранит lines[].border и старые поля сцены).
+ */
+export function dialogLineBorder(dialog, line) {
+  if (line?.border != null) return normalizeBorder(line.border);
+
+  const legacy = normalizeDialogColor(dialog?.borderColor);
+  if (!legacy) return normalizeBorder(line?.border);
+
+  return {
+    color: legacy,
+    width: clampOption(dialog?.borderWidth, DIALOG_LIMITS.borderWidth, 2),
+    radius: clampOption(dialog?.radius, DIALOG_LIMITS.radius, 16),
+    style: 'solid',
+  };
+}
+
+/**
+ * Data диалога с новой рамкой реплики (общая кнопка «Рамка»).
+ *
+ * Старые настройки рамки сцены не стираем: реплики, которых автор ещё не
+ * касался, продолжают выглядеть как раньше (п. 6.1 ТЗ), а у выбранной реплики
+ * появляется своя рамка — «Без рамки» снимает обводку её облачка (п. 2.3 ТЗ).
+ */
+export function applyDialogLineBorder(dialog, lineId, border) {
+  const source = dialog && typeof dialog === 'object' ? dialog : {};
+  const next = normalizeBorder(border);
+  const lines = (Array.isArray(source.lines) ? source.lines : []).map((line) =>
+    line?.id === lineId ? { ...line, border: next } : line,
+  );
+
+  return { ...source, lines };
 }
 
 /**

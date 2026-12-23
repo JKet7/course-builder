@@ -258,6 +258,9 @@ export function normalizeTableData(data, limits = TABLE_LIMITS) {
     cellFills,
     // Рамка вокруг всей таблицы (п. 3.1, 4.2 ТЗ) — те же правила, что на сервере
     border: normalizeBorder(source.border),
+    // Рамка карточки фрагмента на слайде (подзадача 10 ТЗ): у таблицы в
+    // карточке памятки и определении термина она тоже своя
+    cardBorder: normalizeBorder(source.cardBorder),
     notes: [],
     links: [],
   };

@@ -41,17 +41,30 @@ export const BORDER_DEFAULT = { color: '', width: 1, radius: 10, style: 'solid' 
 export const BORDER_MARK_TYPE = 'border';
 
 /**
- * Фрагменты, у которых «Рамка» обводит тело фрагмента (data.border):
- * «Текст», «Важное», «Чек-лист», «Код» и таблица.
+ * Фрагменты, у которых «Рамка» обводит тело фрагмента или подложку (data.border):
+ * «Текст», «Важное», «Чек-лист», «Код», таблица и медиа (картинка, видео, аудио).
  *
  * У таблицы рамка идёт только вокруг всей таблицы (п. 3.1, 4.2 ТЗ): своей
  * логики выделения у «Рамки» нет, поэтому ни отдельная ячейка, ни диапазон
  * ячеек рамкой не обводятся — рамка всегда одна, на всю таблицу. Списки мест у
  * «Заливки» и «Рамки» поэтому не совпадают: у таблицы заливка красит ячейку,
- * диапазон, строку или столбец (data.cellFills). Медиа, диалог, памятка и
- * заголовки подключаются следующими подзадачами ТЗ.
+ * диапазон, строку или столбец (data.cellFills).
+ *
+ * У медиа рамка идёт по краю той же подложки, что и заливка (плашка
+ * .content-fill--media), — вместе с подписью картинки или видео (п. 3.1 ТЗ).
+ * У диалога рамка своя у каждой реплики (data.lines[].border) — её подключает
+ * DialogEditor и рисует DialogView (utils/dialog.js, dialogLineBorder).
+ * У памятки и глоссария рамка лежит не в data, а в своих полях записи
+ * (подзадача 9 ТЗ): titleBorder — заголовок слайда, карточки или термина,
+ * border — карточка памятки и определение термина (MemoCard, MemoSlide,
+ * TermCard, MemoTitle).
+ *
+ * Карточка фрагмента на слайде (подзадача 10 ТЗ) — своя рамка у любого
+ * фрагмента в data.cardBorder: обводит карточку целиком (шапку и тело),
+ * независимо от рамки тела фрагмента (data.border). Её ставит та же кнопка
+ * «Рамка», когда местом выбрана карточка — шапка или отступы (ContentCard).
  */
-export const BORDER_FRAGMENT_TYPES = ['text', 'important', 'checklist', 'code', 'table'];
+export const BORDER_FRAGMENT_TYPES = ['text', 'important', 'checklist', 'code', 'table', 'image', 'video', 'audio'];
 
 /** Затемнение рамки в тёмной теме (отрицательное — к чёрному). */
 export const BORDER_DARK_SHADE = -0.45;
@@ -155,4 +168,20 @@ export function applyFragmentBorder(data, border) {
   if (!legacy) return { ...source, border: next };
 
   return { ...source, border: next, important: { ...source.important, borderColor: '' } };
+}
+
+/**
+ * Рамка карточки фрагмента на слайде (п. 3.1 ТЗ, подзадача 10): карточка
+ * обводится целиком. Лежит в data.cardBorder у любого фрагмента и с рамкой
+ * его тела (data.border) не связана — как заливка с рамкой.
+ */
+export function fragmentCardBorder(data) {
+  return normalizeBorder(data?.cardBorder);
+}
+
+/** Data фрагмента с новой рамкой карточки: остальные поля не трогаем. */
+export function applyFragmentCardBorder(data, border) {
+  const source = data && typeof data === 'object' ? data : {};
+
+  return { ...source, cardBorder: normalizeBorder(border) };
 }

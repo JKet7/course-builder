@@ -1230,7 +1230,7 @@ try {
   check(
     'диалог (редактор): палитры «Цвет облака» больше нет — она в «Заливке»',
     !shapeHost.querySelector('.dialog-settings')?.textContent.includes('Цвет облака') &&
-      shapeHost.querySelector('.dialog-settings')?.textContent.includes('Цвет рамки'),
+      shapeHost.querySelector('.dialog-settings')?.textContent.includes('Хвостик'),
   );
 
   clickOn(lineOf(1)?.querySelector('.dialog-line__title'));

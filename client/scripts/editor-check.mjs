@@ -1090,18 +1090,20 @@ try {
 
   const fillButton = host.querySelector('.toolbar-fill');
   const borderButton = host.querySelector('.toolbar-border');
+  // Тело карточки — место рамки тела фрагмента (data.border); шапка — место
+  // рамки самой карточки (data.cardBorder, подзадача 10 ТЗ)
   importantCard
-    ?.querySelector('.content-card__head')
+    ?.querySelector('.content-card__body')
     ?.dispatchEvent(new dom.window.MouseEvent('pointerdown', { bubbles: true }));
   await tick();
 
   check(
-    'render: клик по карточке «Важного» — место заливки «фрагмент»',
+    'render: клик по телу карточки «Важного» — место заливки «фрагмент»',
     useFillStore.getState().target?.kind === 'fragment' && fillButton?.disabled === false,
     JSON.stringify({ kind: useFillStore.getState().target?.kind, disabled: fillButton?.disabled }),
   );
   check(
-    'render: клик по карточке «Важного» — место рамки «фрагмент»',
+    'render: клик по телу карточки «Важного» — место рамки «фрагмент»',
     useBorderStore.getState().target?.kind === 'fragment' && borderButton?.disabled === false,
     JSON.stringify({ kind: useBorderStore.getState().target?.kind, disabled: borderButton?.disabled }),
   );
@@ -1208,12 +1210,75 @@ try {
     JSON.stringify(savedImportant?.patch?.data?.border ?? null),
   );
 
+  // ===== Рамка карточки фрагмента на слайде (п. 3.1 ТЗ, подзадача 10) =====
+  // Шапка карточки — место рамки самой карточки (data.cardBorder, kind 'card'):
+  // она обводит карточку целиком, шапку и тело. Рамка карточки и рамка тела
+  // (data.border) независимы: выбор одной не стирает другую, а правка текста
+  // рамку карточки не теряет.
+  const cardHead = host
+    .querySelector('.content-important--edit')
+    ?.closest('.content-card')
+    ?.querySelector('.content-card__head');
+  cardHead?.dispatchEvent(new dom.window.MouseEvent('pointerdown', { bubbles: true }));
+  await tick();
+
+  check(
+    'render: клик по шапке карточки — место рамки карточки',
+    useBorderStore.getState().target?.id === 'card:content-3' &&
+      useBorderStore.getState().target?.kind === 'card' &&
+      borderButton?.disabled === false,
+    JSON.stringify({
+      id: useBorderStore.getState().target?.id,
+      kind: useBorderStore.getState().target?.kind,
+      disabled: borderButton?.disabled,
+    }),
+  );
+
+  savedImportant = null;
+  useBorderStore.getState().applyBorder({ color: '#0ca678', width: 1, radius: 8, style: 'dotted' });
+  await tick();
+
+  check(
+    'render: рамка карточки из палитры сохраняется в data.cardBorder, рамка тела на месте',
+    savedImportant?.contentId === 'content-3' &&
+      savedImportant?.patch?.data?.cardBorder?.color === '#0CA678' &&
+      savedImportant?.patch?.data?.cardBorder?.width === 1 &&
+      savedImportant?.patch?.data?.cardBorder?.radius === 8 &&
+      savedImportant?.patch?.data?.cardBorder?.style === 'dotted' &&
+      savedImportant?.patch?.data?.border?.color === borderColor,
+    JSON.stringify(savedImportant?.patch?.data?.cardBorder ?? null),
+  );
+
+  const importantCardStyle = String(
+    host.querySelector('.content-important--edit')?.closest('.content-card')?.getAttribute('style') ?? '',
+  );
+  check(
+    'render: карточка «Важного» сразу обводится рамкой карточки',
+    host.querySelector('.content-important--edit')?.closest('.content-card')?.classList.contains('content-card--bordered') &&
+      importantCardStyle.includes('dotted') &&
+      importantCardStyle.includes('rgb(12, 166, 120)'),
+    importantCardStyle || 'карточки нет',
+  );
+
+  // Правка текста: Tiptap отдаёт только документ, рамка карточки
+  // приклеивается заново и не теряется
+  importantEditor?.view.dispatch(importantEditor.state.tr.insertText('+', 1));
+  await new Promise((resolve) => setTimeout(resolve, 900));
+
+  check(
+    'render: рамка карточки не теряется при сохранении текста',
+    savedImportant?.patch?.data?.cardBorder?.color === '#0CA678' &&
+      savedImportant?.patch?.data?.cardBorder?.style === 'dotted' &&
+      JSON.stringify(savedImportant?.patch?.data?.content ?? '').includes('"+'),
+    JSON.stringify(savedImportant?.patch?.data?.cardBorder ?? null),
+  );
+
   // ===== Чек-лист: рамка через общую «Рамку» (п. 3.1 ТЗ) =====
   // Чек-лист — форма, а не Tiptap: рамка обводит тело фрагмента (плашку
   // .content-fill вокруг формы) и пишется в data.border, как у «Текста».
   const checklistCard = host.querySelector('.checklist-editor')?.closest('.content-card');
   checklistCard
-    ?.querySelector('.content-card__head')
+    ?.querySelector('.content-card__body')
     ?.dispatchEvent(new dom.window.MouseEvent('pointerdown', { bubbles: true }));
   await tick();
 
@@ -1283,6 +1348,473 @@ try {
       title: savedImportant?.patch?.data?.title ?? null,
     }),
   );
+
+  // ===== Медиа: рамка подложки вместе с подписью (п. 3.1 ТЗ, подзадача 7) =====
+  // Картинка, видео и аудио — формы, как чек-лист: рамка обводит подложку
+  // .content-fill--media (вместе с подписью) и пишется в data.border. Клик по
+  // карточке делает фрагмент местом кнопки «Рамка», а правка полей формы
+  // рамку не теряет.
+  const { default: ContentGrid } = await vite.ssrLoadModule('/src/components/content/ContentGrid.jsx');
+  const { useState: useStateHook } = await import('react');
+
+  const mediaSaves = [];
+  const mediaContents = [
+    {
+      id: 'media-image',
+      slideId: 'slide-1',
+      type: 'image',
+      data: {
+        url: '/uploads/photo.png',
+        caption: 'Схема эвакуации',
+        width: 100,
+        align: 'center',
+        notes: [],
+        links: [],
+      },
+      dataVersion: 1,
+      width: 100,
+      order: 0,
+    },
+    {
+      id: 'media-video',
+      slideId: 'slide-1',
+      type: 'video',
+      // Встраиваемая ссылка: плеер рисуется iframe, медиаэлемент в jsdom не нужен
+      data: {
+        url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
+        caption: 'Ролик о безопасности',
+        align: 'center',
+        notes: [],
+        links: [],
+      },
+      dataVersion: 1,
+      width: 100,
+      order: 1,
+    },
+    {
+      id: 'media-audio',
+      slideId: 'slide-1',
+      type: 'audio',
+      // Черновик без ссылки: форма аудио без медиаэлемента (jsdom его не играет)
+      data: { fileId: null, url: '', title: '', duration: 0, mimeType: '', size: 0, align: 'center' },
+      dataVersion: 1,
+      width: 100,
+      order: 2,
+    },
+  ];
+
+  function MediaGrid() {
+    const [contents, setContents] = useStateHook(mediaContents);
+    return createElement(ContentGrid, {
+      contents,
+      canEdit: true,
+      onAddContent: () => {},
+      onDeleteContent: () => {},
+      onWidthChange: () => {},
+      onSaveContent: (contentId, data) => {
+        mediaSaves.push({ contentId, data });
+        // Как стор после ответа сервера: новые данные сразу попадают в карточку
+        setContents((list) => list.map((item) => (item.id === contentId ? { ...item, data } : item)));
+      },
+    });
+  }
+
+  const mediaHost = document.createElement('div');
+  document.body.appendChild(mediaHost);
+  const mediaRoot = createRoot(mediaHost);
+  mediaRoot.render(createElement(MediaGrid));
+
+  await waitFor(() => Boolean(mediaHost.querySelector('.content-card[data-content-id="media-image"] .image-dropzone--editor')));
+
+  const cardOfMedia = (id) => mediaHost.querySelector(`.content-card[data-content-id="${id}"]`);
+  // Тело карточки — место рамки тела фрагмента (data.border), шапка — место
+  // рамки самой карточки (data.cardBorder, подзадача 10 ТЗ)
+  const clickMediaBody = async (id) => {
+    cardOfMedia(id)
+      ?.querySelector('.content-card__body')
+      ?.dispatchEvent(new dom.window.MouseEvent('pointerdown', { bubbles: true }));
+    await tick();
+  };
+  const clickMediaHead = async (id) => {
+    cardOfMedia(id)
+      ?.querySelector('.content-card__head')
+      ?.dispatchEvent(new dom.window.MouseEvent('pointerdown', { bubbles: true }));
+    await tick();
+  };
+
+  await clickMediaBody('media-image');
+  check(
+    'render: клик по телу карточки картинки — место рамки «фрагмент»',
+    useBorderStore.getState().target?.id === 'fragment:media-image' &&
+      useBorderStore.getState().target?.kind === 'fragment',
+    JSON.stringify({ id: useBorderStore.getState().target?.id, kind: useBorderStore.getState().target?.kind }),
+  );
+
+  useBorderStore.getState().applyBorder({ color: '#2f71c8', width: 2, radius: 12, style: 'dashed' });
+  await tick();
+
+  const imageBorderSave = mediaSaves.find((item) => item.contentId === 'media-image');
+  check(
+    'render: рамка картинки из палитры сохраняется в data.border',
+    imageBorderSave?.data?.border?.color === '#2F71C8' &&
+      imageBorderSave?.data?.border?.width === 2 &&
+      imageBorderSave?.data?.border?.radius === 12 &&
+      imageBorderSave?.data?.border?.style === 'dashed',
+    JSON.stringify(imageBorderSave?.data?.border ?? null),
+  );
+
+  const imagePlate = cardOfMedia('media-image')?.querySelector('.content-fill.content-fill--media');
+  const imagePlateStyle = String(imagePlate?.getAttribute('style') ?? '');
+  check(
+    'render: картинка в редакторе обведена подложкой с рамкой',
+    imagePlateStyle.includes('dashed') &&
+      imagePlateStyle.includes('2px') &&
+      imagePlateStyle.includes('12px') &&
+      Boolean(imagePlate?.querySelector('.image-dropzone--editor')),
+    imagePlateStyle || 'подложки нет',
+  );
+
+  // Правка формы после рамки: форма отдаёт свои данные целиком, рамка
+  // приклеивается заново (applyFragmentBorder) и не теряется
+  const imageAltInput = cardOfMedia('media-image')?.querySelector('input[placeholder="Что изображено на картинке"]');
+  if (imageAltInput) {
+    const setter = Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, 'value').set;
+    setter.call(imageAltInput, 'План эвакуации');
+    imageAltInput.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
+  }
+  await new Promise((resolve) => setTimeout(resolve, 900));
+
+  const imageAfterEdit = mediaSaves.filter((item) => item.contentId === 'media-image').at(-1);
+  check(
+    'render: рамка картинки не теряется при правке полей формы',
+    imageAfterEdit?.data?.border?.color === '#2F71C8' &&
+      imageAfterEdit?.data?.border?.style === 'dashed' &&
+      imageAfterEdit?.data?.alt === 'План эвакуации',
+    JSON.stringify({ border: imageAfterEdit?.data?.border ?? null, alt: imageAfterEdit?.data?.alt ?? null }),
+  );
+
+  await clickMediaBody('media-video');
+  check(
+    'render: клик по телу карточки видео — место рамки «фрагмент»',
+    useBorderStore.getState().target?.id === 'fragment:media-video' &&
+      useBorderStore.getState().target?.kind === 'fragment',
+    JSON.stringify({ id: useBorderStore.getState().target?.id, kind: useBorderStore.getState().target?.kind }),
+  );
+
+  useBorderStore.getState().applyBorder({ color: '#e03131', width: 1, radius: 8, style: 'dotted' });
+  await tick();
+
+  const videoBorderSave = mediaSaves.find((item) => item.contentId === 'media-video');
+  const videoPlate = cardOfMedia('media-video')?.querySelector('.content-fill.content-fill--media');
+  const videoPlateStyle = String(videoPlate?.getAttribute('style') ?? '');
+  check(
+    'render: рамка видео сохраняется в data.border и обводит подложку',
+    videoBorderSave?.data?.border?.color === '#E03131' &&
+      videoBorderSave?.data?.border?.style === 'dotted' &&
+      videoPlateStyle.includes('dotted') &&
+      videoPlateStyle.includes('8px') &&
+      Boolean(videoPlate?.querySelector('.video-dropzone')),
+    JSON.stringify({ border: videoBorderSave?.data?.border ?? null, style: videoPlateStyle }),
+  );
+
+  await clickMediaBody('media-audio');
+  check(
+    'render: клик по телу карточки аудио — место рамки «фрагмент»',
+    useBorderStore.getState().target?.id === 'fragment:media-audio' &&
+      useBorderStore.getState().target?.kind === 'fragment',
+    JSON.stringify({ id: useBorderStore.getState().target?.id, kind: useBorderStore.getState().target?.kind }),
+  );
+
+  useBorderStore.getState().applyBorder({ color: '#0ca678', width: 2, radius: 10, style: 'solid' });
+  await tick();
+
+  const audioBorderSave = mediaSaves.find((item) => item.contentId === 'media-audio');
+  const audioPlate = cardOfMedia('media-audio')?.querySelector('.content-fill.content-fill--media');
+  const audioPlateStyle = String(audioPlate?.getAttribute('style') ?? '');
+  check(
+    'render: рамка аудио сохраняется в data.border и обводит подложку',
+    audioBorderSave?.data?.border?.color === '#0CA678' &&
+      audioBorderSave?.data?.border?.style === 'solid' &&
+      audioPlateStyle.includes('10px') &&
+      Boolean(audioPlate?.querySelector('.audio-dropzone')),
+    JSON.stringify({ border: audioBorderSave?.data?.border ?? null, style: audioPlateStyle }),
+  );
+
+  // ===== Карточка фрагмента на слайде: рамка карточки (п. 3.1 ТЗ, подзадача 10) =====
+  // Своя рамка у карточки любого фрагмента — data.cardBorder. Место кнопки
+  // «Рамка» — шапка и отступы карточки (kind 'card'), клик по телу фрагмента
+  // переключает кнопку обратно на рамку тела (data.border). Рамка карточки
+  // видна на карточке сразу, а «Без рамки» её снимает, не трогая рамку тела.
+  await clickMediaHead('media-image');
+  check(
+    'render: клик по шапке карточки — место рамки карточки (kind card)',
+    useBorderStore.getState().target?.id === 'card:media-image' &&
+      useBorderStore.getState().target?.kind === 'card' &&
+      useBorderStore.getState().target?.border?.color === '',
+    JSON.stringify({
+      id: useBorderStore.getState().target?.id,
+      kind: useBorderStore.getState().target?.kind,
+      border: useBorderStore.getState().target?.border ?? null,
+    }),
+  );
+
+  useBorderStore.getState().applyBorder({ color: '#0ca678', width: 1, radius: 8, style: 'dotted' });
+  await tick();
+
+  const imageCardSave = mediaSaves.filter((item) => item.contentId === 'media-image').at(-1);
+  check(
+    'render: рамка карточки из палитры сохраняется в data.cardBorder, рамка тела на месте',
+    imageCardSave?.data?.cardBorder?.color === '#0CA678' &&
+      imageCardSave?.data?.cardBorder?.width === 1 &&
+      imageCardSave?.data?.cardBorder?.radius === 8 &&
+      imageCardSave?.data?.cardBorder?.style === 'dotted' &&
+      imageCardSave?.data?.border?.color === '#2F71C8' &&
+      imageCardSave?.data?.border?.style === 'dashed',
+    JSON.stringify({ cardBorder: imageCardSave?.data?.cardBorder ?? null, border: imageCardSave?.data?.border ?? null }),
+  );
+
+  const imageCardStyle = String(cardOfMedia('media-image')?.getAttribute('style') ?? '');
+  check(
+    'render: карточка картинки сразу обводится рамкой карточки',
+    cardOfMedia('media-image')?.classList.contains('content-card--bordered') &&
+      imageCardStyle.includes('dotted') &&
+      imageCardStyle.includes('rgb(12, 166, 120)') &&
+      imageCardStyle.includes('grid-column: span 12'),
+    imageCardStyle || 'карточки нет',
+  );
+
+  await clickMediaBody('media-image');
+  check(
+    'render: клик по телу карточки возвращает место рамки тела фрагмента',
+    useBorderStore.getState().target?.id === 'fragment:media-image' &&
+      useBorderStore.getState().target?.kind === 'fragment' &&
+      useBorderStore.getState().target?.border?.color === '#2F71C8',
+    JSON.stringify({
+      id: useBorderStore.getState().target?.id,
+      kind: useBorderStore.getState().target?.kind,
+      border: useBorderStore.getState().target?.border ?? null,
+    }),
+  );
+
+  await clickMediaHead('media-image');
+  useBorderStore.getState().applyBorder({ color: '' });
+  await tick();
+
+  const imageCardCleared = mediaSaves.filter((item) => item.contentId === 'media-image').at(-1);
+  check(
+    'render: «Без рамки» у карточки — пустая рамка карточки, рамка тела на месте',
+    imageCardCleared?.data?.cardBorder?.color === '' &&
+      imageCardCleared?.data?.border?.color === '#2F71C8' &&
+      !cardOfMedia('media-image')?.classList.contains('content-card--bordered') &&
+      !String(cardOfMedia('media-image')?.getAttribute('style') ?? '').includes('dotted'),
+    String(cardOfMedia('media-image')?.getAttribute('style') ?? ''),
+  );
+
+  // Рамка карточки не мешает рамке тела: у видео обе сразу
+  await clickMediaHead('media-video');
+  useBorderStore.getState().applyBorder({ color: '#e03131', width: 2, radius: 12, style: 'dashed' });
+  await tick();
+  await clickMediaBody('media-video');
+  useBorderStore.getState().applyBorder({ color: '#2f71c8', width: 1, radius: 8, style: 'dotted' });
+  await tick();
+
+  const videoBothBorders = mediaSaves.filter((item) => item.contentId === 'media-video').at(-1);
+  check(
+    'render: рамка карточки и рамка тела видео независимы',
+    videoBothBorders?.data?.cardBorder?.color === '#E03131' &&
+      videoBothBorders?.data?.cardBorder?.style === 'dashed' &&
+      videoBothBorders?.data?.border?.color === '#2F71C8' &&
+      videoBothBorders?.data?.border?.style === 'dotted',
+    JSON.stringify({
+      cardBorder: videoBothBorders?.data?.cardBorder ?? null,
+      border: videoBothBorders?.data?.border ?? null,
+    }),
+  );
+
+  // ===== Диалог: рамка облачка реплики (п. 3.2, 5.6 ТЗ, подзадача 8) =====
+  // Своя рамка у каждой реплики: клик по реплике делает её облачко местом кнопки
+  // «Рамка», выбор пишется в data.lines[].border. Своя панель рамки из настроек
+  // сцены («Цвет рамки», «Толщина рамки», «Скругление») убрана — хвостик и его
+  // направление остались. Старая рамка сцены (borderColor, borderWidth, radius)
+  // показывается в кнопке как текущая, пока у реплики своей рамки нет (п. 6.2
+  // ТЗ), а «Без рамки» у реплики гасит обводку облачка и хвостика (п. 2.3 ТЗ).
+  const dialogSaves = [];
+  const dialogContents = [
+    {
+      id: 'dialog-card',
+      slideId: 'slide-1',
+      type: 'replica',
+      data: {
+        lines: [
+          {
+            id: 'line-1',
+            character: 'Клиент',
+            side: 'left',
+            position: 'auto',
+            avatar: '',
+            avatarFocus: { x: 50, y: 50 },
+            avatarZoom: 1,
+            text: 'Здравствуйте',
+          },
+          {
+            id: 'line-2',
+            character: 'Менеджер',
+            side: 'right',
+            position: 'auto',
+            avatar: '',
+            avatarFocus: { x: 50, y: 50 },
+            avatarZoom: 1,
+            text: 'Добрый день',
+          },
+        ],
+        avatarSize: 72,
+        bubbleColor: '',
+        borderColor: '#2563EB',
+        borderWidth: 4,
+        radius: 20,
+        showTail: true,
+        tail: 'auto',
+        textAlign: 'left',
+        notes: [],
+        links: [],
+      },
+      dataVersion: 1,
+      width: 100,
+      order: 0,
+    },
+  ];
+
+  function DialogGrid() {
+    const [contents, setContents] = useStateHook(dialogContents);
+    return createElement(ContentGrid, {
+      contents,
+      canEdit: true,
+      onAddContent: () => {},
+      onDeleteContent: () => {},
+      onWidthChange: () => {},
+      onSaveContent: (contentId, data) => {
+        dialogSaves.push({ contentId, data });
+        // Как стор после ответа сервера: новые данные сразу попадают в карточку
+        setContents((list) => list.map((item) => (item.id === contentId ? { ...item, data } : item)));
+      },
+    });
+  }
+
+  const dialogGridHost = document.createElement('div');
+  document.body.appendChild(dialogGridHost);
+  const dialogGridRoot = createRoot(dialogGridHost);
+  dialogGridRoot.render(createElement(DialogGrid));
+
+  await waitFor(() => Boolean(dialogGridHost.querySelector('.dialog-line')));
+
+  const dialogSettingsText = dialogGridHost.querySelector('.dialog-settings')?.textContent ?? '';
+  check(
+    'render: у диалога своей панели рамки нет — рамка через общую «Рамку»',
+    !dialogGridHost.querySelector('.dialog-color') &&
+      !dialogSettingsText.includes('Цвет рамки') &&
+      !dialogSettingsText.includes('Толщина рамки') &&
+      !dialogSettingsText.includes('Скругление') &&
+      dialogSettingsText.includes('Хвостик') &&
+      Boolean(dialogGridHost.querySelector('.dialog-settings select')),
+    dialogSettingsText.slice(0, 200),
+  );
+
+  const dialogLineOf = (index) => dialogGridHost.querySelectorAll('.dialog-line')[index];
+  const clickDialogLine = async (index) => {
+    dialogLineOf(index)
+      ?.querySelector('.dialog-line__title')
+      ?.dispatchEvent(new dom.window.MouseEvent('pointerdown', { bubbles: true }));
+    await tick();
+  };
+
+  await clickDialogLine(0);
+  check(
+    'render: клик по реплике — место рамки «диалог»',
+    useBorderStore.getState().target?.kind === 'dialog' &&
+      useBorderStore.getState().target?.id === 'dialog:dialog-card:line-1',
+    JSON.stringify({ id: useBorderStore.getState().target?.id, kind: useBorderStore.getState().target?.kind }),
+  );
+  check(
+    'render: старая рамка сцены видна в кнопке как текущая (п. 6.2 ТЗ)',
+    useBorderStore.getState().target?.border?.color === '#2563EB',
+    JSON.stringify(useBorderStore.getState().target?.border ?? null),
+  );
+
+  useBorderStore.getState().applyBorder({ color: '#e03131', width: 2, radius: 12, style: 'dashed' });
+  await tick();
+  // Сохранение идёт через автосохранение (700 мс) — ждём, пока данные уйдут
+  await new Promise((resolve) => setTimeout(resolve, 900));
+
+  const dialogBorderSave = dialogSaves.filter((item) => item.contentId === 'dialog-card').at(-1);
+  check(
+    'render: рамка реплики из палитры сохраняется в data.lines[].border',
+    dialogBorderSave?.data?.lines?.[0]?.border?.color === '#E03131' &&
+      dialogBorderSave?.data?.lines?.[0]?.border?.width === 2 &&
+      dialogBorderSave?.data?.lines?.[0]?.border?.radius === 12 &&
+      dialogBorderSave?.data?.lines?.[0]?.border?.style === 'dashed' &&
+      dialogBorderSave?.data?.lines?.[1]?.border === null &&
+      dialogBorderSave?.data?.borderColor === '#2563EB',
+    JSON.stringify({
+      lines: dialogBorderSave?.data?.lines?.map((line) => line.border) ?? null,
+      scene: dialogBorderSave?.data?.borderColor,
+    }),
+  );
+
+  const dialogBubbles = () => [...dialogGridHost.querySelectorAll('.content-dialog__bubble')];
+  const firstDialogBubbleStyle = String(dialogBubbles()[0]?.getAttribute('style') ?? '');
+  check(
+    'render: предпросмотр обводит облачко выбранной реплики',
+    firstDialogBubbleStyle.includes('--dialog-bubble-border: #E03131') &&
+      firstDialogBubbleStyle.includes('--dialog-border-width: 2px') &&
+      firstDialogBubbleStyle.includes('--dialog-radius: 12px') &&
+      firstDialogBubbleStyle.includes('--dialog-border-style: dashed'),
+    firstDialogBubbleStyle || 'облачка нет',
+  );
+
+  await clickDialogLine(1);
+  check(
+    'render: клик по другой реплике — своя рамка (пока старая рамка сцены)',
+    useBorderStore.getState().target?.id === 'dialog:dialog-card:line-2' &&
+      useBorderStore.getState().target?.border?.color === '#2563EB',
+    `${useBorderStore.getState().target?.id} | ${JSON.stringify(useBorderStore.getState().target?.border ?? null)}`,
+  );
+
+  useBorderStore.getState().applyBorder({ color: '' });
+  await tick();
+  await new Promise((resolve) => setTimeout(resolve, 900));
+
+  const dialogClearSave = dialogSaves.filter((item) => item.contentId === 'dialog-card').at(-1);
+  check(
+    'render: «Без рамки» у реплики — пустая рамка, рамка соседа и сцена на месте',
+    dialogClearSave?.data?.lines?.[1]?.border?.color === '' &&
+      dialogClearSave?.data?.lines?.[0]?.border?.color === '#E03131' &&
+      dialogClearSave?.data?.borderColor === '#2563EB' &&
+      dialogClearSave?.data?.borderWidth === 4,
+    JSON.stringify({
+      lines: dialogClearSave?.data?.lines?.map((line) => line.border) ?? null,
+      scene: [dialogClearSave?.data?.borderColor, dialogClearSave?.data?.borderWidth],
+    }),
+  );
+  const secondDialogBubbleStyle = String(dialogBubbles()[1]?.getAttribute('style') ?? '');
+  check(
+    'render: облачко «Без рамки» гасит обводку облачка и хвостика',
+    secondDialogBubbleStyle.includes('--dialog-border-width: 0px') &&
+      !secondDialogBubbleStyle.includes('--dialog-bubble-border') &&
+      useBorderStore.getState().target?.border?.color === '',
+    secondDialogBubbleStyle || 'облачка нет',
+  );
+
+  document.body.dispatchEvent(new dom.window.MouseEvent('pointerdown', { bubbles: true }));
+  await tick();
+  check(
+    'render: клик мимо снимает место рамки реплики',
+    useBorderStore.getState().target === null,
+    JSON.stringify(useBorderStore.getState().target),
+  );
+
+  dialogGridRoot.unmount();
+  await tick();
+
 
   // ===== Аудио (п. 10.8 ТЗ): черновик без годной ссылки не уходит на сервер =====
   // Сервер строго требует url (normalizeAudio → 400 на пустую ссылку), поэтому
@@ -2058,6 +2590,424 @@ try {
 
   ghostCard.rootNode.unmount();
   ghostCard.hostNode.remove();
+
+  // ===== Рамка памятки и глоссария (ТЗ «Рамка», п. 3.1, подзадача 9) =====
+  // Общая кнопка «Рамка» работает и в памятке с глоссарием: заголовок слайда и
+  // карточки, сама карточка памятки, заголовок и определение термина — свои
+  // места (titleBorder и border). Вложенное место перекрывает внешнее:
+  // заголовок и фрагменты — раньше карточки, фрагменты — раньше определения.
+  const { default: BorderGroup } = await vite.ssrLoadModule('/src/components/editor/toolbar/BorderGroup.jsx');
+  const { default: MemoCard } = await vite.ssrLoadModule('/src/components/memo/MemoCard.jsx');
+  const { default: MemoSlide } = await vite.ssrLoadModule('/src/components/memo/MemoSlide.jsx');
+  const { default: TermCard } = await vite.ssrLoadModule('/src/components/glossary/TermCard.jsx');
+
+  const borderSleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  const clickTag = (node) =>
+    node?.dispatchEvent(new dom.window.MouseEvent('pointerdown', { bubbles: true }));
+  const resetBorderStore = () =>
+    useBorderStore.setState({ target: null, last: { color: '', width: 1, radius: 10, style: 'solid' } });
+
+  // --- Карточка памятки: заголовок (titleBorder) и сама карточка (border) ---
+  const memoBorderSaves = [];
+  const memoBorderCell = {
+    id: 'cell-border',
+    title: 'Показатели',
+    titleDoc: null,
+    titleFill: null,
+    titleBorder: null,
+    border: null,
+    body: { version: 2, contents: [] },
+  };
+
+  function MemoCardBorderEditor() {
+    const [cell, setCell] = useStateHook(memoBorderCell);
+
+    return createElement(
+      'div',
+      { className: 'memo-card-border-editor' },
+      createElement(BorderGroup),
+      createElement(MemoCard, {
+        cell,
+        canEdit: true,
+        onSave: (cellId, patch) => {
+          memoBorderSaves.push({ cellId, patch });
+          setCell((current) => ({ ...current, ...patch }));
+          return Promise.resolve({ ok: true });
+        },
+        onDelete: () => {},
+      }),
+    );
+  }
+
+  const memoCardHost = document.createElement('div');
+  document.body.appendChild(memoCardHost);
+  const memoCardRoot = createRoot(memoCardHost);
+  memoCardRoot.render(createElement(MemoCardBorderEditor));
+  await waitFor(() => Boolean(memoCardHost.querySelector('.memo-card__title-editor')));
+  resetBorderStore();
+
+  const memoBorderButton = memoCardHost.querySelector('.toolbar-border');
+  const memoCardEl = () => memoCardHost.querySelector('.memo-card');
+  const memoTitleBox = () => memoCardHost.querySelector('.memo-card__input');
+
+  check(
+    'рамка карточки памятки: пока место не выбрано — кнопка «Рамка» неактивна',
+    memoBorderButton?.disabled === true,
+  );
+
+  clickTag(memoTitleBox());
+  await tick();
+  check(
+    'рамка карточки памятки: клик по заголовку — место рамки «заголовок»',
+    useBorderStore.getState().target?.kind === 'title' &&
+      useBorderStore.getState().target?.id === 'memo-card-title:cell-border' &&
+      memoBorderButton?.disabled === false,
+    JSON.stringify({ id: useBorderStore.getState().target?.id, kind: useBorderStore.getState().target?.kind }),
+  );
+  // Заголовок — место сразу двух кнопок: «Рамка» не должна перекрывать
+  // «Заливку» (общий приём обработчиков клика и фокуса)
+  check(
+    'рамка карточки памятки: заголовок остаётся и местом «Заливки»',
+    useFillStore.getState().target?.kind === 'title' &&
+      useFillStore.getState().target?.id === 'memo-card-title:cell-border',
+    JSON.stringify({ id: useFillStore.getState().target?.id, kind: useFillStore.getState().target?.kind }),
+  );
+
+  useBorderStore.getState().applyBorder({ color: '#2f71c8', width: 1, radius: 8, style: 'dotted' });
+  await tick();
+  check(
+    'рамка карточки памятки: заголовок обведён, рамка карточки не тронута',
+    memoTitleBox()?.classList.contains('memo-card__input--border') &&
+      String(memoTitleBox()?.getAttribute('style') ?? '').includes('1px dotted rgb(47, 113, 200)') &&
+      !String(memoCardEl()?.getAttribute('style') ?? '').includes('border'),
+    `${memoTitleBox()?.getAttribute('style') ?? 'стиля нет'} | ${memoCardEl()?.getAttribute('style') ?? 'без стиля'}`,
+  );
+  await borderSleep(900);
+  const memoTitleBorderSave = memoBorderSaves.filter((item) => item.cellId === 'cell-border').at(-1);
+  check(
+    'рамка карточки памятки: рамка заголовка пишется в titleBorder',
+    memoTitleBorderSave?.patch?.titleBorder?.color === '#2F71C8' &&
+      memoTitleBorderSave?.patch?.titleBorder?.style === 'dotted' &&
+      memoTitleBorderSave?.patch?.border === null &&
+      memoTitleBorderSave?.patch?.title === 'Показатели',
+    JSON.stringify(memoTitleBorderSave?.patch?.titleBorder ?? null),
+  );
+
+  // Клик по самой карточке (разделитель — не заголовок и не фрагмент) —
+  // место рамки карточки: вложенный заголовок её перекрывает, а карточка нет
+  clickTag(memoCardHost.querySelector('.memo-card__divider'));
+  await tick();
+  check(
+    'рамка карточки памятки: клик по карточке — место рамки «карточка памятки»',
+    useBorderStore.getState().target?.kind === 'memo-card' &&
+      useBorderStore.getState().target?.id === 'memo-card:cell-border',
+    JSON.stringify({ id: useBorderStore.getState().target?.id, kind: useBorderStore.getState().target?.kind }),
+  );
+
+  useBorderStore.getState().applyBorder({ color: '#e03131', width: 2, radius: 12, style: 'dashed' });
+  await tick();
+  check(
+    'рамка карточки памятки: карточка обведена, рамка заголовка на месте',
+    String(memoCardEl()?.getAttribute('style') ?? '').includes('2px dashed rgb(224, 49, 49)') &&
+      String(memoCardEl()?.getAttribute('style') ?? '').includes('border-radius: 12px') &&
+      memoTitleBox()?.classList.contains('memo-card__input--border'),
+    memoCardEl()?.getAttribute('style') ?? 'стиля нет',
+  );
+  await borderSleep(900);
+  const memoCardBorderSave = memoBorderSaves.filter((item) => item.cellId === 'cell-border').at(-1);
+  check(
+    'рамка карточки памятки: рамка карточки пишется в border, заголовок не тронут',
+    memoCardBorderSave?.patch?.border?.color === '#E03131' &&
+      memoCardBorderSave?.patch?.border?.width === 2 &&
+      memoCardBorderSave?.patch?.border?.radius === 12 &&
+      memoCardBorderSave?.patch?.border?.style === 'dashed' &&
+      memoCardBorderSave?.patch?.titleBorder?.color === '#2F71C8',
+    JSON.stringify(memoCardBorderSave?.patch?.border ?? null),
+  );
+
+  useBorderStore.getState().applyBorder({ color: '' });
+  await tick();
+  await borderSleep(900);
+  const memoClearedBorderSave = memoBorderSaves.filter((item) => item.cellId === 'cell-border').at(-1);
+  check(
+    'рамка карточки памятки: «Без рамки» возвращает карточке рамку темы, заголовок на месте',
+    !String(memoCardEl()?.getAttribute('style') ?? '').includes('border') &&
+      memoClearedBorderSave?.patch?.border?.color === '' &&
+      memoClearedBorderSave?.patch?.titleBorder?.color === '#2F71C8',
+    JSON.stringify(memoClearedBorderSave?.patch?.border ?? null),
+  );
+
+  document.body.dispatchEvent(new dom.window.MouseEvent('pointerdown', { bubbles: true }));
+  await tick();
+  check(
+    'рамка карточки памятки: клик мимо снимает место, кнопка неактивна',
+    useBorderStore.getState().target === null && memoBorderButton?.disabled === true,
+    JSON.stringify({ target: useBorderStore.getState().target, disabled: memoBorderButton?.disabled }),
+  );
+
+  memoCardRoot.unmount();
+  await tick();
+
+  // --- Слайд памятки: заголовок (titleBorder) ---
+  const memoSlideBorderSaves = [];
+  const memoSlideBorder = {
+    id: 'memo-slide-border',
+    blockId: 'block-memo',
+    title: 'Слайд памятки',
+    titleFill: null,
+    titleBorder: null,
+    cells: [],
+  };
+
+  function MemoSlideBorderEditor() {
+    const [slide, setSlide] = useStateHook(memoSlideBorder);
+
+    return createElement(
+      'div',
+      { className: 'memo-slide-border-editor' },
+      createElement(BorderGroup),
+      createElement(MemoSlide, {
+        slide,
+        index: 0,
+        canEdit: true,
+        onSaveSlide: (slideId, patch) => {
+          memoSlideBorderSaves.push({ slideId, patch });
+          setSlide((current) => ({ ...current, ...patch }));
+          return Promise.resolve({ ok: true });
+        },
+        onAddCard: () => {},
+        onSaveCell: () => {},
+        onDeleteCell: () => {},
+        onReorderCells: () => {},
+      }),
+    );
+  }
+
+  const memoSlideHost = document.createElement('div');
+  document.body.appendChild(memoSlideHost);
+  const memoSlideRoot = createRoot(memoSlideHost);
+  memoSlideRoot.render(createElement(MemoSlideBorderEditor));
+  await waitFor(() => Boolean(memoSlideHost.querySelector('input.slide-head__title')));
+  resetBorderStore();
+
+  const memoSlideBorderButton = memoSlideHost.querySelector('.toolbar-border');
+  const memoSlideTitleInput = () => memoSlideHost.querySelector('input.slide-head__title');
+
+  memoSlideTitleInput()?.focus();
+  await tick();
+  check(
+    'рамка слайда памятки: фокус в названии — место рамки «заголовок»',
+    useBorderStore.getState().target?.kind === 'title' &&
+      useBorderStore.getState().target?.id === 'memo-slide-title:memo-slide-border' &&
+      memoSlideBorderButton?.disabled === false,
+    JSON.stringify({ id: useBorderStore.getState().target?.id, kind: useBorderStore.getState().target?.kind }),
+  );
+
+  useBorderStore.getState().applyBorder({ color: '#e03131', width: 2, radius: 12, style: 'dashed' });
+  await tick();
+  check(
+    'рамка слайда памятки: название обведено выбранной рамкой',
+    String(memoSlideTitleInput()?.getAttribute('style') ?? '').includes('2px dashed rgb(224, 49, 49)') &&
+      String(memoSlideTitleInput()?.getAttribute('style') ?? '').includes('border-radius: 12px'),
+    memoSlideTitleInput()?.getAttribute('style') ?? 'стиля нет',
+  );
+  await borderSleep(900);
+  const memoSlideBorderSave = memoSlideBorderSaves
+    .filter((item) => item.slideId === 'memo-slide-border')
+    .at(-1);
+  check(
+    'рамка слайда памятки: рамка заголовка пишется в titleBorder слайда',
+    memoSlideBorderSave?.patch?.titleBorder?.color === '#E03131' &&
+      memoSlideBorderSave?.patch?.titleBorder?.radius === 12 &&
+      memoSlideBorderSave?.patch?.title === 'Слайд памятки',
+    JSON.stringify(memoSlideBorderSave?.patch ?? null),
+  );
+
+  memoSlideRoot.unmount();
+  await tick();
+
+  // --- Термин глоссария: заголовок (titleBorder) и определение (border) ---
+  const termBorderSaves = [];
+  const termBorderFixture = {
+    id: 'term-border',
+    term: 'Выручка',
+    titleDoc: null,
+    titleFill: null,
+    titleBorder: null,
+    border: null,
+    definition: { version: 2, contents: [] },
+    related: [],
+  };
+
+  function TermCardBorderEditor() {
+    const [term, setTerm] = useStateHook(termBorderFixture);
+
+    return createElement(
+      'div',
+      { className: 'term-card-border-editor' },
+      createElement(BorderGroup),
+      createElement(TermCard, {
+        term,
+        canEdit: true,
+        onSave: (termId, patch) => {
+          termBorderSaves.push({ termId, patch });
+          setTerm((current) => ({ ...current, ...patch }));
+          return Promise.resolve({ ok: true });
+        },
+        onDelete: () => {},
+        related: [],
+        sections: [],
+        onSelectRelated: () => {},
+      }),
+    );
+  }
+
+  const termBorderHost = document.createElement('div');
+  document.body.appendChild(termBorderHost);
+  const termBorderRoot = createRoot(termBorderHost);
+  termBorderRoot.render(createElement(TermCardBorderEditor));
+  await waitFor(() => Boolean(termBorderHost.querySelector('.term-card__title-editor')));
+  resetBorderStore();
+
+  const termBorderButton = termBorderHost.querySelector('.toolbar-border');
+  const termTitleBox = () => termBorderHost.querySelector('.term-card__input');
+  const termBodyEl = () => termBorderHost.querySelector('.term-card__body');
+
+  clickTag(termTitleBox());
+  await tick();
+  check(
+    'рамка термина: клик по заголовку — место рамки «заголовок»',
+    useBorderStore.getState().target?.kind === 'title' &&
+      useBorderStore.getState().target?.id === 'term-title:term-border' &&
+      termBorderButton?.disabled === false,
+    JSON.stringify({ id: useBorderStore.getState().target?.id, kind: useBorderStore.getState().target?.kind }),
+  );
+
+  useBorderStore.getState().applyBorder({ color: '#2f71c8', width: 1, radius: 8, style: 'dotted' });
+  await tick();
+  await borderSleep(900);
+  const termTitleBorderSave = termBorderSaves.filter((item) => item.termId === 'term-border').at(-1);
+  check(
+    'рамка термина: рамка заголовка пишется в titleBorder, определение не тронуто',
+    termTitleBox()?.classList.contains('term-card__input--border') &&
+      termTitleBorderSave?.patch?.titleBorder?.color === '#2F71C8' &&
+      termTitleBorderSave?.patch?.border === null &&
+      termTitleBorderSave?.patch?.term === 'Выручка',
+    JSON.stringify(termTitleBorderSave?.patch?.titleBorder ?? null),
+  );
+
+  // Клик по телу определения (пустое — ни фрагмента, ни заголовка) — место
+  // рамки определения термина
+  clickTag(termBodyEl());
+  await tick();
+  check(
+    'рамка термина: клик по определению — место рамки «определение термина»',
+    useBorderStore.getState().target?.kind === 'term-definition' &&
+      useBorderStore.getState().target?.id === 'term-definition:term-border',
+    JSON.stringify({ id: useBorderStore.getState().target?.id, kind: useBorderStore.getState().target?.kind }),
+  );
+
+  useBorderStore.getState().applyBorder({ color: '#e03131', width: 2, radius: 12, style: 'dashed' });
+  await tick();
+  await borderSleep(900);
+  const termDefinitionBorderSave = termBorderSaves.filter((item) => item.termId === 'term-border').at(-1);
+  check(
+    'рамка термина: рамка определения пишется в border, заголовок на месте',
+    termBodyEl()?.classList.contains('term-card__body--border') &&
+      String(termBodyEl()?.getAttribute('style') ?? '').includes('2px dashed rgb(224, 49, 49)') &&
+      termDefinitionBorderSave?.patch?.border?.color === '#E03131' &&
+      termDefinitionBorderSave?.patch?.border?.style === 'dashed' &&
+      termDefinitionBorderSave?.patch?.titleBorder?.color === '#2F71C8',
+    JSON.stringify(termDefinitionBorderSave?.patch?.border ?? null),
+  );
+
+  document.body.dispatchEvent(new dom.window.MouseEvent('pointerdown', { bubbles: true }));
+  await tick();
+  check(
+    'рамка термина: клик мимо снимает место, кнопка неактивна',
+    useBorderStore.getState().target === null && termBorderButton?.disabled === true,
+    JSON.stringify({ target: useBorderStore.getState().target, disabled: termBorderButton?.disabled }),
+  );
+
+  termBorderRoot.unmount();
+  await tick();
+
+  // --- Слайд теории: заголовок (titleBorder) через настоящий TheoryBlock ---
+  const theoryBorderSaves = [];
+  useAuthStore.setState({ isEditor: true, isAuthenticated: true, user: { id: 'u1', login: 'admin', role: 'admin' } });
+  useUiStore.setState({ uiMode: 'edit' });
+  useContentStore.setState({
+    fetchSlides: async () => [],
+    blockId: 'block-border',
+    activeSlideId: 'slide-border',
+    loading: false,
+    loaded: true,
+    error: null,
+    slides: [
+      {
+        id: 'slide-border',
+        blockId: 'block-border',
+        title: 'Слайд с рамкой',
+        titleBorder: null,
+        order: 0,
+        contentCount: 0,
+        contents: [],
+      },
+    ],
+    updateSlide: async (slideId, patch) => {
+      const body = typeof patch === 'string' ? { title: patch } : patch;
+      theoryBorderSaves.push({ slideId, patch: body });
+
+      const slides = useContentStore
+        .getState()
+        .slides.map((slide) => (slide.id === slideId ? { ...slide, ...body } : slide));
+      useContentStore.setState({ slides });
+      return { ok: true, slide: slides.find((slide) => slide.id === slideId) };
+    },
+  });
+  resetBorderStore();
+
+  const theoryBorderHost = document.createElement('div');
+  document.body.appendChild(theoryBorderHost);
+  const theoryBorderRoot = createRoot(theoryBorderHost);
+  theoryBorderRoot.render(
+    createElement(TheoryBlock, { block: { id: 'block-border', type: 'theory', title: 'Теория', contentCount: 0 } }),
+  );
+  await waitFor(() => Boolean(theoryBorderHost.querySelector('input.slide-head__title')));
+
+  const theoryBorderButton = theoryBorderHost.querySelector('.toolbar-border');
+  const theoryTitleInput = () => theoryBorderHost.querySelector('input.slide-head__title');
+
+  theoryTitleInput()?.focus();
+  await tick();
+  check(
+    'рамка заголовка слайда теории: фокус в названии — место рамки «заголовок»',
+    useBorderStore.getState().target?.kind === 'title' &&
+      useBorderStore.getState().target?.id === 'slide-title:slide-border' &&
+      theoryBorderButton?.disabled === false,
+    JSON.stringify({ id: useBorderStore.getState().target?.id, kind: useBorderStore.getState().target?.kind }),
+  );
+
+  useBorderStore.getState().applyBorder({ color: '#e03131', width: 2, radius: 12, style: 'dashed' });
+  await tick();
+  check(
+    'рамка заголовка слайда теории: название обведено выбранной рамкой',
+    String(theoryTitleInput()?.getAttribute('style') ?? '').includes('2px dashed rgb(224, 49, 49)'),
+    theoryTitleInput()?.getAttribute('style') ?? 'стиля нет',
+  );
+  const theoryBorderSave = theoryBorderSaves.filter((item) => item.slideId === 'slide-border').at(-1);
+  check(
+    'рамка заголовка слайда теории: рамка пишется в titleBorder слайда',
+    theoryBorderSave?.patch?.titleBorder?.color === '#E03131' &&
+      theoryBorderSave?.patch?.titleBorder?.width === 2 &&
+      theoryBorderSave?.patch?.titleBorder?.radius === 12 &&
+      theoryBorderSave?.patch?.titleBorder?.style === 'dashed',
+    JSON.stringify(theoryBorderSave?.patch ?? null),
+  );
+
+  theoryBorderRoot.unmount();
+  await tick();
+
 } finally {
   await vite.close();
 }

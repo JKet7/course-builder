@@ -126,6 +126,7 @@ cd server && node scripts/check-table.mjs    # таблица: ячейки-до
 cd server && node scripts/check-image.mjs    # картинка: маркеры, обрезка, пропорции, справка (без БД)
 cd server && node scripts/check-audio.mjs    # аудио: нормализация, ссылки, MIME, длительность, справка (без БД)
 cd server && node scripts/check-fill.mjs     # заливка: формат, нормализация контента, заголовки, архив (без БД)
+cd server && node scripts/check-border.mjs   # рамка: формат, контент, реплики, заголовки, карточка, архив, печать (без БД)
 cd server && node scripts/smoke-glossary.mjs # глоссарий: разделы, термины, дублирование, импорт блока
 cd client && npm run smoke         # vite dev + proxy: логин; без API прокси отдаёт 503
 cd client && npm run check:render  # рендер страниц без браузера (SSR-проверка)
@@ -135,6 +136,7 @@ cd client && npm run check:responsive  # адаптивность: брейкп�
 cd client && npm run check:search      # поиск по документу: поля типов, сниппеты, панель
 cd client && npm run check:audio       # аудио: волна, форматы, длительность, зеркало helpers (без браузера)
 cd client && npm run check:fill        # заливка: кнопка, палитра, фрагменты, таблица, заголовки, печать (jsdom)
+cd client && npm run check:border      # рамка: кнопка, палитра, выделенный текст, чтение, тёмная тема, печать (jsdom)
 cd client && npm run build
 ```
 
@@ -1542,5 +1544,174 @@ apply })`); клик мимо снимает цель (`clearTarget`). Виды 
 - Прогон после подзадач 9–11: `check:render` — 593/593, `check:editor` — 169/169,
   `check:theme` — 26/26, `check:responsive` — 75/75, `check:search` — 58/58,
   `check:audio` — 35/35, `npm run build` — успешно (без регрессий).
+
+## Рамка
+
+Отдельная кнопка «Рамка» на панели инструментов рядом с «Заливкой» (как в Word
+и Google Docs): квадрат с рамкой, полоска текущего цвета под ним, выпадающая
+палитра настроек. Одна кнопка на все места — фрагменты и медиа, таблицу,
+чек-лист, код, выделенный текст, облачка реплик диалога, памятку, глоссарий,
+заголовки и саму карточку фрагмента на слайде. Своей логики выделения у
+«Рамки» нет: место выбирается так же, как у «Заливки» (курсор в поле,
+выделенные слова, клик по блоку). Старые панели рамки («Важное», «рамка
+реплики» в настройках сцены диалога, рамка карточки) убраны — их настройки
+переехали в общую «Рамку», а старые данные читаются как текущая рамка.
+
+### Формат и утилиты
+
+Рамка — объект `{ color, width, radius, style }`: `color` — цвет `#RRGGBB`
+(`''` — рамки нет), `width` — толщина 1–2 px, `radius` — скругление 8–12 px,
+`style` — тип линии `solid | dashed | dotted`. Зеркала:
+`client/src/utils/border.js` и `server/src/utils/border.js` — `normalizeBorder`,
+`hasBorder`, `borderCss`, `borderStyle`, `borderTitle` (подсказка кнопки:
+«Рамка выбрана» / «Рамка: нет», без px и HEX). Мусор в толщине и скруглении
+заменяется значениями по умолчанию, чужой тип линии — сплошной, цвет
+приводится к `#RRGGBB`.
+
+Клиентские функции: `darkenBorder` (затемнение в тёмной теме),
+`borderColorValue` (цвет с учётом темы), `fragmentBorder` /
+`applyFragmentBorder` (рамка фрагмента и переезд старой рамки «Важного» из
+`data.important`), `fragmentCardBorder` / `applyFragmentCardBorder` (рамка
+карточки на слайде). Наборы для палитры — `BORDER_STYLES`,
+`BORDER_STYLE_LABELS`, `BORDER_SYSTEM_COLORS` (тот же `SYSTEM_COLORS` из
+`utils/palette.js`, что у заливки и рамок выделения картинки), `BORDER_LIMITS`,
+`BORDER_DEFAULT`, `BORDER_DARK_SHADE`, `BORDER_MARK_TYPE`, `BORDER_FRAGMENT_TYPES`.
+
+### Где хранится рамка
+
+- фрагменты «Текст», «Важное», «Чек-лист», «Код» — `data.border` (тело
+  фрагмента). Старая рамка «Важного» (`data.important.borderColor`) остаётся
+  как была и показывается в кнопке, пока `data.border` пустая; при выборе
+  новой рамки старое поле стирается, иначе «Без рамки» возвращал бы прежний
+  цвет (п. 2.3, 6.2 ТЗ);
+- таблица — `data.border`, одна рамка вокруг всей таблицы (п. 4.2 ТЗ):
+  к отдельной ячейке или диапазону рамка не применяется, выделения у «Рамки»
+  нет;
+- медиа (картинка, видео, аудио) — `data.border` по краю той же подложки, что
+  и заливка, вместе с подписью;
+- карточка фрагмента на слайде — `data.cardBorder` (подзадача 10 ТЗ): обводит
+  карточку целиком (шапку и тело) и с рамкой тела не связана; поле едет в
+  каждом сохранении фрагмента (`ContentEditor.jsx` держит его в ref, чтобы
+  сохранение не затирало рамку карточки);
+- выделенный текст — метка `border` в Tiptap JSON (`components/editor/
+  extensions/textBorder.js`, `BORDER_MARK_TYPE = 'border'`, команды
+  `setTextBorder` / `unsetTextBorder`, `inclusive: false`): в документе лежат
+  только настройки, CSS считается при отрисовке, Ctrl+Z — штатная история
+  Tiptap;
+- диалог — `data.lines[].border` у каждой реплики (`utils/dialog.js →
+  dialogLineBorder` / `applyDialogLineBorder`); старые поля сцены
+  (`data.borderColor`, `borderWidth`, `radius`) читаются как рамка реплики,
+  пока у неё нет своей. Хвостик и его направление остались в настройках сцены;
+- памятка и глоссарий — поля Prisma: `titleBorder` у `TheorySlide`,
+  `MemoSlide`, `MemoCell`, `GlossaryTerm` и `border` у `MemoCell`,
+  `GlossaryTerm` (карточка памятки и определение термина). Миграция
+  `20261223000000_title_border`; сервер нормализует поля в `slideController.js`,
+  `memoController.js`, `glossaryController.js`.
+
+На сервере `normalizeContentData` (`server/src/utils/content.js`) прогоняет
+`data.border` и `data.cardBorder` через `normalizeBorder` у всех типов контента,
+а реплики диалога — `lines[].border`.
+
+### Кнопка и палитра
+
+`components/editor/toolbar/BorderGroup.jsx` — одна кнопка `.toolbar-border` со
+значком `border` (квадрат с рамкой, `.toolbar-border__frame`) и полоской
+текущего цвета под ним (`.toolbar-border__bar`; без рамки — белая,
+`.toolbar-border__bar--default`). Подсказка — `borderTitle`: «Рамка выбрана»
+или «Рамка: нет». Кнопка видна только редактору в режиме редактирования, а без
+места неактивна (п. 1.4, 1.5 ТЗ). Место без рамки показывает последние
+толщину, скругление и тип линии из `last`, а цвет — пустым.
+
+`BorderPalette.jsx` — «Цвета темы» (10 цветов активной темы), «Цвета системы»
+(8), свой цвет (пипетка и HEX-поле: битый HEX подсвечивается `is-invalid` и не
+уходит в место), толщина 1–2 px, скругление 8–12 px, тип линии (сплошная /
+пунктир / точка) и «Без рамки» — снимает рамку и закрывает панель. Фон в
+палитре не настраивается (п. 2.2 ТЗ) — им занимается «Заливка». Выбор из
+палитры применяется сразу и запоминается; «Без рамки» не стирает последние
+цвет и настройки. Клавиатура — как у остальных панелей `ToolbarDropdown`
+(Esc закрывает и возвращает фокус на кнопку, стрелки и Tab ходят по пунктам).
+
+`store/borderStore.js` — `last` (последний выбор, `localStorage` —
+`course-builder:border:last`), `target`, `setTarget` / `clearTarget` /
+`applyBorder` / `setLast` и хук `useBorderTarget({ id, kind, border, apply })`:
+его `activate` вешают на `onPointerDownCapture` / `onFocusCapture` контейнера
+места. `kind` — для читаемых имён и проверок: `fragment` (карточка
+фрагмента), `card` (карточка фрагмента на слайде — шапка и отступы, id
+`card:<id>`), `text` (выделение в rich-text поле, `useTextBorderTarget.js`),
+`dialog` (облачко реплики), `title` (заголовок), `memo-card`, `term-definition`
+(`useBoxBorderTarget.js`). Клик в тело фрагмента даёт `fragment:<id>` и
+перекрывает рамку карточки — `card:<id>` остаётся для шапки и отступов.
+У заголовка две цели — «Заливка» и «Рамка» — склеиваются
+`mergeTargetBinds`. Блок снимает свою цель по клику мимо (исключения —
+`.toolbar`, `.tool-dropdown`, `.note-popover`, `.modal-overlay`), а при
+изменении данных места цель обновляется — Ctrl+Z сразу виден в кнопке.
+
+### Чтение, тёмная тема и печать
+
+В режиме чтения рамка рисуется теми же функциями и компонентами
+(`ContentRenderer.jsx` — `.text-border` и `data.border` / `data.cardBorder`,
+`DialogView.jsx`, `MemoTitle.jsx`, `MemoCard.jsx`, `MemoSlide.jsx`,
+`TermCard.jsx`, `TheoryBlock.jsx`), поэтому толщина, линия, скругление и цвет
+совпадают с редактором (п. 5.3 ТЗ).
+
+Тёмная тема: признак даёт `useBorderDark()` — по фону страницы активной темы
+(`isDarkBackground`, порог яркости 0.35); цвет рамки затемняется на
+`BORDER_DARK_SHADE = -0.45` (`darkenBorder`, `borderCss(..., { dark: true })`),
+оттенок сохраняется (п. 5.4 ТЗ). У метки `border` в редакторе признак берёт
+`isBorderDark()`. Печать (п. 5.2 ТЗ) — наоборот: лист белый, поэтому
+`pages/PrintCoursePage.jsx` оборачивает документ в
+`BorderDarkContext.Provider value={false}` и рамка печатается как выбрана.
+В `styles/print.css` у `.print-cell--border` (рамка карточки фрагмента) стоят
+отступы, `print-color-adjust: exact` и `break-inside: avoid`; тот же
+`print-color-adjust` есть у `.content-fill`, `.content-important`,
+`.content-dialog__bubble`, `.text-fill`, `.image-shape` и заголовков, а
+`.content-card--bordered` в `styles/globals.css` добавляет отступы самой
+карточке с рамкой. Данные для печати собирает `server/src/utils/coursePrint.js`
+(`titleBorder` слайдов, карточек и терминов, `data` фрагментов вместе с
+`border` и `cardBorder`).
+
+### Архив, дублирование, справка и поиск
+
+- Архив: рамка едет в ZIP и JSON (`exportCourse` / `exportBlock` в
+  `courseExport.js`, `courseArchive.js`, `courseImportController.js`) —
+  `data.border` и `data.cardBorder` фрагментов, `lines[].border` реплик,
+  `titleBorder` слайдов, карточек памятки и терминов и `border` карточки
+  памятки и определения термина. `borderOf` в `courseArchive.js` нормализует
+  старые и битые значения; старый архив без этих полей читается как `null`
+  (рамка по умолчанию).
+- Дублирование блока идёт тем же путём: `duplicateBlock`
+  (`blockTransferController.js`) и `duplicateCourse` (`courseController.js`)
+  строят манифест и создают копию, поэтому рамка всех уровней переносится.
+  Дублирование слайда теории, слайда памятки, карточки памятки и термина
+  копирует `titleBorder` и `border` (`slideController.js`, `memoController.js`,
+  `glossaryController.js`).
+- «Справка о блоке» и поиск по документу рамку не отражают — как заливку:
+  в подсказках и сниппетах её нет.
+- Печать курса получает рамку из `coursePrint.js` (`titleBorder` у слайдов,
+  карточек и терминов, `data` фрагментов как есть — вместе с `border` и
+  `cardBorder`).
+
+### Проверки рамки
+
+- `server/scripts/check-border.mjs` (`npm run check:border`) — 50 проверок:
+  формат и мусор в рамке, `data.border` всех типов контента, `lines[].border`
+  реплик, `data.cardBorder` карточки фрагмента (в том числе у аудио),
+  `titleBorder` и `border` заголовков и карточек памятки и термина,
+  нормализация в контроллерах, архив и импорт, дублирование, справка и поиск
+  без рамки, печать.
+- `client/scripts/border-check.mjs` (`npm run check:border`) — 82 проверки в
+  jsdom: утилиты (`normalizeBorder`, `hasBorder`, `borderCss`, `borderStyle`,
+  `borderTitle`), переезд старой рамки «Важного», `cardBorder` отдельно от
+  `data.border`, стор (место, применение, последний выбор в `localStorage`),
+  тёмная тема и `BorderDarkContext` для печати, кнопка и её подсказки, полоска
+  цвета, палитра (тема, система, свой цвет, HEX, толщина, скругление, тип
+  линии, «Без рамки», отсутствие настройки фона, Esc), метка `border` в
+  настоящем Tiptap (цвет, толщина, скругление, Ctrl+Z, «Без рамки»), чтение в
+  светлой и тёмной теме, правила `print.css` и класс `.content-card--bordered`.
+- Прогон после подзадач 9–14: `check-border` — 50/50, `check-fill` — 43/43,
+  `check-table` — 15/15, `check-code` — 13/13, `check-audio` — 70/70,
+  `check-image` — 36/36, `check-help` — 37/37; `check:render` — 636/636,
+  `check:editor` — 227/227, `check:fill` — 178/178, `check:border` — 82/82,
+  `check:theme` — 26/26, `check:search` — 58/58, `npm run build` — успешно.
 
 

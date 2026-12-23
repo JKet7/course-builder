@@ -10,11 +10,14 @@ import DocumentSearch from './DocumentSearch.jsx';
 import Navigation from './Navigation.jsx';
 import SlideGrid from './SlideGrid.jsx';
 import Toolbar from './toolbar/Toolbar.jsx';
+import { mergeTargetBinds, useBoxBorderTarget } from './useBoxBorderTarget.js';
 import { useTitleFillTarget } from './useTitleFillTarget.js';
 import { useAuthStore } from '../../store/authStore.js';
+import { useBorderDark } from '../../store/borderStore.js';
 import { useContentStore } from '../../store/contentStore.js';
 import { useFillDark } from '../../store/fillStore.js';
 import { useUiStore } from '../../store/uiStore.js';
+import { borderStyle } from '../../utils/border.js';
 import { fillStyle } from '../../utils/fill.js';
 import { getBlockContentLabel } from '../../utils/helpers.js';
 import { useOptionalSearchParams } from '../../utils/router.js';
@@ -27,7 +30,9 @@ const EMPTY_SLIDES = [];
  *
  * Заголовок слайда — место заливки (ТЗ «Заливка», подзадача 9): в правке клик по
  * названию делает его целью кнопки «Заливка» (фон заголовка, titleFill слайда),
- * в чтении и печати тот же фон рисуется по данным слайда.
+ * в чтении и печати тот же фон рисуется по данным слайда. Рамка заголовка
+ * (ТЗ «Рамка», подзадача 9) — то же место для кнопки «Рамка»: цвет, толщина,
+ * скругление и тип линии лежат в titleBorder слайда.
  */
 export default function TheoryBlock({ block }) {
   const isEditor = useAuthStore((state) => state.isEditor);
@@ -61,6 +66,7 @@ export default function TheoryBlock({ block }) {
 
   const [editorInstance, setEditorInstance] = useState(null);
   const fillDark = useFillDark();
+  const borderDark = useBorderDark();
   const [titleDraft, setTitleDraft] = useState('');
   const [pendingDelete, setPendingDelete] = useState(null);
   const [deleting, setDeleting] = useState(false);
@@ -277,6 +283,10 @@ export default function TheoryBlock({ block }) {
   // названия. Цель называется по слайду — при переключении слайда это другое
   // место, и кнопка снова неактивна, пока не выбран новый заголовок.
   const slideTitleFill = activeSlide?.titleFill ?? null;
+  const slideTitleBorder = activeSlide?.titleBorder ?? null;
+  // Заголовок — одно место для двух кнопок: у заливки и рамки общий ref, чтобы
+  // клик мимо снимал обе цели (п. 1.4 ТЗ)
+  const titleRef = useRef(null);
   const titleFillTarget = useTitleFillTarget({
     id: `slide-title:${activeSlide?.id ?? 'none'}`,
     fill: slideTitleFill,
@@ -287,8 +297,26 @@ export default function TheoryBlock({ block }) {
       });
     },
     enabled: canEdit && Boolean(activeSlide),
+    rootRef: titleRef,
   });
-  const titleFillStyle = fillStyle(slideTitleFill, { dark: fillDark });
+  // Рамка заголовка слайда (ТЗ «Рамка», подзадача 9): цвет, толщина,
+  // скругление и тип линии — titleBorder слайда
+  const titleBorderTarget = useBoxBorderTarget({
+    id: `slide-title:${activeSlide?.id ?? 'none'}`,
+    border: slideTitleBorder,
+    apply: (next) => {
+      if (!activeSlide) return;
+      updateSlide(activeSlide.id, { titleBorder: next }).then((result) => {
+        if (!result.ok) setActionError(result.message);
+      });
+    },
+    enabled: canEdit && Boolean(activeSlide),
+    rootRef: titleRef,
+  });
+  const titleStyle = {
+    ...fillStyle(slideTitleFill, { dark: fillDark }),
+    ...borderStyle(slideTitleBorder, { dark: borderDark }),
+  };
 
   return (
     <section className="theory">
@@ -371,12 +399,12 @@ export default function TheoryBlock({ block }) {
                     value={titleDraft}
                     placeholder="Название слайда"
                     aria-label="Название слайда"
-                    style={titleFillStyle}
-                    {...titleFillTarget.bind}
+                    style={titleStyle}
+                    {...mergeTargetBinds(titleFillTarget.bind, titleBorderTarget.bind)}
                     onChange={(event) => handleTitleChange(event.target.value)}
                   />
                 ) : (
-                  <h2 className="slide-head__title" style={titleFillStyle}>
+                  <h2 className="slide-head__title" style={titleStyle}>
                     {activeSlide.title || `Слайд ${activeIndex + 1}`}
                   </h2>
                 )}

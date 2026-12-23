@@ -1903,6 +1903,107 @@ try {
       globalsCss.includes('.content-fill--media'),
   );
 
+  // Рамка облачка реплики (подзадача 8 ТЗ «Рамка»): своя у реплики
+  // (lines[].border) из общей кнопки «Рамка»; старая рамка сцены (data.borderColor,
+  // borderWidth, radius) читается как текущая, пока своей рамки у реплики нет
+  // (п. 3.2, 6.1, 6.2 ТЗ). Пустая рамка у реплики — явное «Без рамки»: толщина 0
+  // гасит обводку облачка и хвостика (п. 2.3 ТЗ).
+  const dialogUtils = await vite.ssrLoadModule('/src/utils/dialog.js');
+  const dialogBorderData = dialogUtils.normalizeDialogData({
+    lines: [
+      { id: 'line-1', text: 'Привет', border: { color: '#e03131', width: 9, radius: 40, style: 'dotted' } },
+      { id: 'line-2', text: 'Здравствуйте' },
+    ],
+  });
+  check(
+    'dialog (border): своя рамка реплики нормализуется, без выбора — null',
+    dialogBorderData.lines[0].border.color === '#E03131' &&
+      dialogBorderData.lines[0].border.width === 2 &&
+      dialogBorderData.lines[0].border.radius === 12 &&
+      dialogBorderData.lines[0].border.style === 'dotted' &&
+      dialogBorderData.lines[1].border === null,
+    JSON.stringify(dialogBorderData.lines.map((line) => line.border)),
+  );
+  // Рамка карточки фрагмента (подзадача 10 ТЗ) не теряется при нормализации
+  // диалога: она вокруг всей карточки, а не облачка реплики
+  const dialogCardBorderData = dialogUtils.normalizeDialogData({
+    lines: [{ id: 'line-1', text: 'Привет' }],
+    cardBorder: { color: '#0ca678', width: 1, radius: 8, style: 'dotted' },
+  });
+  check(
+    'dialog (border): рамка карточки диалога сохраняется',
+    dialogCardBorderData.cardBorder.color === '#0CA678' &&
+      dialogCardBorderData.cardBorder.style === 'dotted' &&
+      dialogUtils.normalizeDialogData({ lines: [{ id: 'line-1', text: 'Привет' }] }).cardBorder.color === '',
+    JSON.stringify(dialogCardBorderData.cardBorder),
+  );
+
+  const legacyDialogBorder = dialogUtils.dialogLineBorder(
+    { borderColor: '#2563EB', borderWidth: 4, radius: 20 },
+    { border: null },
+  );
+  check(
+    'dialog (border): старая рамка сцены — текущая, пока своей нет (п. 6.1, 6.2 ТЗ)',
+    legacyDialogBorder.color === '#2563EB' &&
+      legacyDialogBorder.width === 4 &&
+      legacyDialogBorder.radius === 20 &&
+      legacyDialogBorder.style === 'solid',
+    JSON.stringify(legacyDialogBorder),
+  );
+  check(
+    'dialog (border): «Без рамки» у реплики не возвращает старую рамку сцены',
+    dialogUtils.dialogLineBorder({ borderColor: '#2563EB', borderWidth: 4, radius: 20 }, { border: { color: '' } })
+      .color === '',
+  );
+
+  const dialogBorderLine = { color: '#E03131', width: 2, radius: 12, style: 'dashed' };
+  const dialogBorderHtml = renderToStaticMarkup(
+    React.createElement(DialogView, {
+      data: {
+        lines: [
+          { id: 'line-1', character: 'Клиент', text: 'Привет', border: dialogBorderLine },
+          { id: 'line-2', character: 'Менеджер', text: 'Без рамки', border: { color: '' } },
+          { id: 'line-3', character: 'Инспектор', text: 'Как у сцены' },
+        ],
+        borderColor: '#2563EB',
+        borderWidth: 4,
+        radius: 20,
+      },
+    }),
+  );
+  const dialogBorderBubbles = dialogBorderHtml.match(/<p class="content-dialog__bubble[^"]*"[^>]*>/g) ?? [];
+  const dialogRootStyle = String(dialogBorderHtml.match(/<div class="content-dialog" style="([^"]*)"/)?.[1] ?? '');
+  check(
+    'dialog (border): рамка реплики приходит в облачко и хвостик',
+    dialogBorderBubbles.length === 3 &&
+      dialogBorderBubbles[0].includes('--dialog-bubble-border:#E03131') &&
+      dialogBorderBubbles[0].includes('--dialog-border-width:2px') &&
+      dialogBorderBubbles[0].includes('--dialog-radius:12px') &&
+      dialogBorderBubbles[0].includes('--dialog-border-style:dashed'),
+    dialogBorderBubbles[0] ?? dialogBorderHtml.slice(0, 320),
+  );
+  check(
+    'dialog (border): «Без рамки» гасит обводку облачка и хвостика',
+    dialogBorderBubbles[1]?.includes('--dialog-border-width:0px') &&
+      !dialogBorderBubbles[1]?.includes('--dialog-bubble-border'),
+    dialogBorderBubbles[1] ?? 'облачка нет',
+  );
+  check(
+    'dialog (border): реплика без своей рамки — старая рамка сцены из .content-dialog',
+    dialogRootStyle.includes('--dialog-border-width:4px') &&
+      dialogRootStyle.includes('--dialog-radius:20px') &&
+      dialogRootStyle.includes('--dialog-bubble-border:#2563EB') &&
+      !dialogBorderBubbles[2]?.includes('--dialog-bubble-border'),
+    `${dialogRootStyle} | ${dialogBorderBubbles[2] ?? 'облачка нет'}`,
+  );
+  check(
+    'dialog (css): тип линии рамки облачка — из «Рамки»',
+    globalsCss.includes(
+      'border: var(--dialog-border-width, 2px) var(--dialog-border-style, solid) var(--dialog-bubble-border, var(--color-primary))',
+    ) &&
+      globalsCss.includes('border: var(--dialog-border-style, solid) var(--dialog-bubble-border, var(--color-primary))'),
+  );
+
   // Правка «Работа с таблицей»: ячейка — Tiptap-документ, объединения — data.merges.
   // В просмотре видно форматирование внутри ячейки и объединённую ячейку.
   const richTableContent = {
@@ -2000,20 +2101,20 @@ try {
     '',
   );
 
-  // Рамка фрагментов «Таблица», «Чек-лист» и «Код» (ТЗ «Рамка», п. 3.1, 4.2,
-  // 5.3): data.border рисует плашку .content-fill по краю тела фрагмента — в
-  // чтении и печати так же, как в редакторе. У таблицы заливка своя у каждой
+  // Рамка фрагментов «Таблица», «Чек-лист», «Код» и медиа (ТЗ «Рамка», п. 3.1,
+  // 4.2, 5.3): data.border рисует плашку .content-fill по краю тела фрагмента —
+  // в чтении и печати так же, как в редакторе. У таблицы заливка своя у каждой
   // ячейки (cellFills), поэтому плашка таблицы появляется только с рамкой и
   // обводит всю таблицу целиком: ни ячейка, ни диапазон ячеек рамкой не
-  // обводятся.
+  // обводятся. У медиа рамка идёт по краю подложки (content-fill--media)
+  // вместе с подписью — как заливка.
   const borderUtils = await vite.ssrLoadModule('/src/utils/border.js');
   check(
-    'border: рамка доступна у «Текста», «Важного», «Чек-листа», «Кода» и таблицы',
-    ['text', 'important', 'checklist', 'code', 'table'].every((type) =>
+    'border: рамка доступна у «Текста», «Важного», «Чек-листа», «Кода», таблицы и медиа',
+    ['text', 'important', 'checklist', 'code', 'table', 'image', 'video', 'audio'].every((type) =>
       borderUtils.BORDER_FRAGMENT_TYPES.includes(type),
     ) &&
-      !borderUtils.BORDER_FRAGMENT_TYPES.includes('replica') &&
-      !borderUtils.BORDER_FRAGMENT_TYPES.includes('image'),
+      !borderUtils.BORDER_FRAGMENT_TYPES.includes('replica'),
     borderUtils.BORDER_FRAGMENT_TYPES.join(', '),
   );
 
@@ -2095,11 +2196,139 @@ try {
     framedCodeHtml.slice(0, 320),
   );
 
+  // Медиа (ТЗ «Рамка», п. 3.1, подзадача 7): рамка идёт по краю подложки
+  // .content-fill--media вместе с подписью — так же, как заливка. Без рамки и
+  // заливки обёртки нет: разметка медиа остаётся прежней.
+  const framedImageHtml = renderToStaticMarkup(
+    React.createElement(ContentRenderer, {
+      content: {
+        id: 'content-image-border',
+        type: 'image',
+        data: {
+          url: '/uploads/photo.png',
+          caption: 'Схема эвакуации',
+          width: 100,
+          align: 'center',
+          border: frameBorder,
+        },
+      },
+    }),
+  );
+  check(
+    'image (view): рамка из data.border обводит подложку вместе с подписью',
+    framedImageHtml.includes('class="content-fill content-fill--media"') &&
+      framedImageHtml.includes(frameStyleCss) &&
+      framedImageHtml.includes('border-radius:12px') &&
+      framedImageHtml.indexOf('class="content-fill') < framedImageHtml.indexOf('content-image') &&
+      framedImageHtml.includes('<figcaption>') &&
+      framedImageHtml.indexOf('class="content-fill') < framedImageHtml.indexOf('<figcaption>'),
+    framedImageHtml.slice(0, 360),
+  );
+
+  const plainImageHtml = renderToStaticMarkup(
+    React.createElement(ContentRenderer, {
+      content: {
+        id: 'content-image-plain',
+        type: 'image',
+        data: { url: '/uploads/photo.png', caption: 'Схема эвакуации', width: 100, align: 'center' },
+      },
+    }),
+  );
+  check(
+    'image (view): без рамки и заливки подложки вокруг картинки нет',
+    plainImageHtml.includes('content-image') && !plainImageHtml.includes('content-fill'),
+    plainImageHtml.slice(0, 240),
+  );
+
+  const framedMediaFillHtml = renderToStaticMarkup(
+    React.createElement(ContentRenderer, {
+      content: {
+        id: 'content-image-fill-border',
+        type: 'image',
+        data: {
+          url: '/uploads/photo.png',
+          caption: 'Схема эвакуации',
+          width: 100,
+          align: 'center',
+          fill: { color: '#FEF3C7' },
+          border: frameBorder,
+        },
+      },
+    }),
+  );
+  check(
+    'image (view): заливка и рамка на одной подложке независимы',
+    framedMediaFillHtml.includes('class="content-fill content-fill--media"') &&
+      framedMediaFillHtml.includes('background:rgba(254, 243, 199, 1)') &&
+      framedMediaFillHtml.includes(frameStyleCss),
+    framedMediaFillHtml.slice(0, 360),
+  );
+
+  const framedVideoHtml = renderToStaticMarkup(
+    React.createElement(ContentRenderer, {
+      content: {
+        id: 'content-video-border',
+        type: 'video',
+        data: {
+          url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
+          caption: 'Ролик о безопасности',
+          align: 'center',
+          border: frameBorder,
+        },
+      },
+    }),
+  );
+  check(
+    'video (view): рамка из data.border обводит подложку вместе с подписью',
+    framedVideoHtml.includes('class="content-fill content-fill--media"') &&
+      framedVideoHtml.includes(frameStyleCss) &&
+      framedVideoHtml.includes('border-radius:12px') &&
+      framedVideoHtml.indexOf('class="content-fill') < framedVideoHtml.indexOf('content-video') &&
+      framedVideoHtml.indexOf('class="content-fill') < framedVideoHtml.indexOf('content-video__caption'),
+    framedVideoHtml.slice(0, 360),
+  );
+
+  const framedAudioHtml = renderToStaticMarkup(
+    React.createElement(ContentRenderer, {
+      content: {
+        id: 'content-audio-border',
+        type: 'audio',
+        data: {
+          url: '/uploads/voice.mp3',
+          title: 'Вводный инструктаж',
+          duration: 125.4,
+          mimeType: 'audio/mpeg',
+          align: 'center',
+          border: frameBorder,
+        },
+      },
+    }),
+  );
+  check(
+    'audio (view): рамка из data.border обводит подложку записи',
+    framedAudioHtml.includes('class="content-fill content-fill--media"') &&
+      framedAudioHtml.includes(frameStyleCss) &&
+      framedAudioHtml.includes('border-radius:12px') &&
+      framedAudioHtml.indexOf('class="content-fill') < framedAudioHtml.indexOf('content-audio'),
+    framedAudioHtml.slice(0, 360),
+  );
+
   const { normalizeTableData } = await vite.ssrLoadModule('/src/utils/table.js');
   check(
     'table (utils): normalizeTableData сохраняет рамку таблицы',
     normalizeTableData({ columns: 1, rows: 1, cells: [['']], border: frameBorder }).border.style === 'dashed' &&
       normalizeTableData({ columns: 1, rows: 1, cells: [['']] }).border.color === '',
+  );
+  check(
+    'table (utils): normalizeTableData сохраняет рамку карточки фрагмента',
+    normalizeTableData({
+      columns: 1,
+      rows: 1,
+      cells: [['']],
+      cardBorder: { color: '#0ca678', width: 1, radius: 8, style: 'dotted' },
+    }).cardBorder.color === '#0CA678' &&
+      normalizeTableData({ columns: 1, rows: 1, cells: [['']] }).cardBorder.color === '',
+    JSON.stringify(normalizeTableData({ columns: 1, rows: 1, cells: [['']] }).cardBorder),
   );
 
   // Правка «Изображение», часть 1: маркеры — примечания с координатами,
@@ -4904,6 +5133,295 @@ try {
 
   check('glossary (view): панели инструментов нет', !glossaryView.includes('role="toolbar"'));
 
+  // ===== Рамка памятки и глоссария (ТЗ «Рамка», п. 3.1, подзадача 9) =====
+  // Рамка заголовков (слайда теории, слайда и карточки памятки, термина) лежит
+  // в titleBorder, рамка карточки памятки и определения термина — в border.
+  // В чтении и правке она рисуется инлайном по данным записи (utils/border.js),
+  // «без рамки» — пустая рамка: у карточки и термина остаётся рамка темы.
+  const borderFrame = { color: '#E03131', width: 2, radius: 12, style: 'dashed' };
+  const borderTitleFrame = { color: '#2F71C8', width: 1, radius: 8, style: 'dotted' };
+  const borderCssFrame = 'border:2px dashed #E03131;border-radius:12px';
+  const borderTitleCssFrame = 'border:1px dotted #2F71C8;border-radius:8px';
+
+  // Тег элемента по его data-атрибуту: порядок атрибутов в SSR не важен
+  const tagByAttr = (html, attr, value, tag = 'article') => {
+    const at = html.indexOf(`${attr}="${value}"`);
+    if (at < 0) return '';
+    const open = html.lastIndexOf(`<${tag}`, at);
+    return html.slice(open, html.indexOf('>', at) + 1);
+  };
+
+  seed(useMemoStore, {
+    blockId: 'block-memo',
+    activeSlideId: 'ms-border',
+    slides: [
+      {
+        id: 'ms-border',
+        blockId: 'block-memo',
+        title: 'Слайд с рамкой',
+        titleBorder: borderFrame,
+        order: 0,
+        cells: [
+          {
+            id: 'm-border',
+            blockId: 'block-memo',
+            slideId: 'ms-border',
+            title: 'Карточка с рамкой',
+            titleDoc: null,
+            titleBorder: borderTitleFrame,
+            border: borderFrame,
+            body: docWith('Текст карточки'),
+            order: 0,
+          },
+          {
+            id: 'm-plain',
+            blockId: 'block-memo',
+            slideId: 'ms-border',
+            title: 'Карточка без рамки',
+            titleDoc: null,
+            body: docWith('Обычная карточка'),
+            order: 1,
+          },
+        ],
+      },
+    ],
+    loading: false,
+    loaded: true,
+    error: null,
+  });
+
+  seed(useUiStore, { uiMode: 'view' });
+  const memoBorderView = render(MemoBlock, '/block/block-memo', { block: memoBlockData });
+  check(
+    'memo (border): в чтении рамка карточки из border',
+    tagByAttr(memoBorderView, 'data-memo-id', 'm-border').includes(`style="${borderCssFrame}"`),
+    tagByAttr(memoBorderView, 'data-memo-id', 'm-border') || 'карточки нет',
+  );
+  check(
+    'memo (border): в чтении рамка заголовка карточки из titleBorder',
+    memoBorderView.includes('memo-card__title memo-title--border') &&
+      memoBorderView.includes(`style="${borderTitleCssFrame}"`),
+    memoBorderView.slice(memoBorderView.indexOf('memo-card__title'), memoBorderView.indexOf('memo-card__title') + 220),
+  );
+  check(
+    'memo (border): в чтении рамка заголовка слайда памятки из titleBorder',
+    memoBorderView.includes(`<h2 class="slide-head__title" style="${borderCssFrame}">`),
+    memoBorderView.slice(memoBorderView.indexOf('slide-head__title'), memoBorderView.indexOf('slide-head__title') + 160),
+  );
+  check(
+    'memo (border): карточка без рамки — без инлайновой рамки и без класса рамки',
+    !tagByAttr(memoBorderView, 'data-memo-id', 'm-plain').includes('style=') &&
+      (memoBorderView.match(/memo-title--border/g) ?? []).length === 1,
+    tagByAttr(memoBorderView, 'data-memo-id', 'm-plain') || 'карточки нет',
+  );
+
+  seed(useUiStore, { uiMode: 'edit' });
+  const memoBorderEdit = render(MemoBlock, '/block/block-memo', { block: memoBlockData });
+  check(
+    'memo (border): в правке рамка карточки из border',
+    tagByAttr(memoBorderEdit, 'data-memo-id', 'm-border').includes(`style="${borderCssFrame}"`),
+    tagByAttr(memoBorderEdit, 'data-memo-id', 'm-border') || 'карточки нет',
+  );
+  const memoEditTitleBox = tagByAttr(memoBorderEdit, 'class', 'memo-card__input memo-card__input--border', 'div');
+  check(
+    'memo (border): в правке рамка заголовка карточки из titleBorder',
+    memoEditTitleBox.includes(`style="${borderTitleCssFrame}"`),
+    memoEditTitleBox || 'заголовка нет',
+  );
+  check(
+    'memo (border): в правке рамка заголовка слайда памятки из titleBorder',
+    tagByAttr(memoBorderEdit, 'aria-label', 'Название слайда', 'input').includes(`style="${borderCssFrame}"`),
+    tagByAttr(memoBorderEdit, 'aria-label', 'Название слайда', 'input') || 'заголовка нет',
+  );
+
+  seed(useGlossaryStore, {
+    blockId: 'block-glossary',
+    sections: [{ id: 'gs-border', blockId: 'block-glossary', title: 'Раздел', order: 0, termsCount: 1 }],
+    terms: [
+      {
+        id: 't-border',
+        blockId: 'block-glossary',
+        sectionId: 'gs-border',
+        term: 'Термин с рамкой',
+        titleDoc: null,
+        titleBorder: borderTitleFrame,
+        border: borderFrame,
+        definition: docWith('Определение термина'),
+        related: [],
+        order: 0,
+      },
+    ],
+    activeSectionId: 'gs-border',
+    activeTermId: 't-border',
+    lastTermBySection: { 'gs-border': 't-border' },
+    loading: false,
+    loaded: true,
+    error: null,
+  });
+
+  seed(useUiStore, { uiMode: 'view' });
+  const glossaryBorderView = render(GlossaryBlock, '/block/block-glossary', { block: glossaryBlockData });
+  check(
+    'glossary (border): в чтении рамка заголовка термина из titleBorder',
+    glossaryBorderView.includes('term-card__title memo-title--border') &&
+      tagByAttr(glossaryBorderView, 'class', 'term-card__title memo-title--border', 'div').includes(
+        `style="${borderTitleCssFrame}"`,
+      ),
+    tagByAttr(glossaryBorderView, 'class', 'term-card__title memo-title--border', 'div') || 'заголовка нет',
+  );
+  check(
+    'glossary (border): в чтении рамка определения термина из border',
+    tagByAttr(glossaryBorderView, 'class', 'term-card__body term-card__body--border', 'div').includes(
+      `style="${borderCssFrame}"`,
+    ) && glossaryBorderView.includes('Определение термина'),
+    tagByAttr(glossaryBorderView, 'class', 'term-card__body term-card__body--border', 'div') || 'определения нет',
+  );
+
+  seed(useUiStore, { uiMode: 'edit' });
+  const glossaryBorderEdit = render(GlossaryBlock, '/block/block-glossary', { block: glossaryBlockData });
+  check(
+    'glossary (border): в правке рамка заголовка термина из titleBorder',
+    tagByAttr(glossaryBorderEdit, 'class', 'term-card__input term-card__input--border', 'div').includes(
+      `style="${borderTitleCssFrame}"`,
+    ),
+    tagByAttr(glossaryBorderEdit, 'class', 'term-card__input term-card__input--border', 'div') || 'заголовка нет',
+  );
+  check(
+    'glossary (border): в правке рамка определения термина из border',
+    tagByAttr(glossaryBorderEdit, 'class', 'term-card__body term-card__body--border', 'div').includes(
+      `style="${borderCssFrame}"`,
+    ),
+    tagByAttr(glossaryBorderEdit, 'class', 'term-card__body term-card__body--border', 'div') || 'определения нет',
+  );
+
+  // Слайд теории: заголовок — titleBorder, в чтении и в правке
+  seed(useContentStore, {
+    blockId: 'block-1',
+    activeSlideId: 'slide-border',
+    loading: false,
+    loaded: true,
+    error: null,
+    slides: [
+      {
+        id: 'slide-border',
+        blockId: 'block-1',
+        title: 'Слайд с рамкой',
+        titleBorder: borderFrame,
+        order: 0,
+        contentCount: 0,
+        contents: [],
+      },
+    ],
+  });
+  seed(useUiStore, { uiMode: 'view' });
+  const theoryTitleBorderView = render(TheoryBlock, '/block/block-1', { block: theoryBlock });
+  check(
+    'theory (border): в чтении рамка заголовка слайда из titleBorder',
+    theoryTitleBorderView.includes(`<h2 class="slide-head__title" style="${borderCssFrame}">`),
+    theoryTitleBorderView.slice(
+      theoryTitleBorderView.indexOf('slide-head__title'),
+      theoryTitleBorderView.indexOf('slide-head__title') + 160,
+    ),
+  );
+
+  seed(useAuthStore, { isEditor: true, isAuthenticated: true });
+  seed(useUiStore, { uiMode: 'edit' });
+  const theoryTitleBorderEdit = render(TheoryBlock, '/block/block-1', { block: theoryBlock });
+  check(
+    'theory (border): в правке рамка заголовка слайда из titleBorder',
+    tagByAttr(theoryTitleBorderEdit, 'aria-label', 'Название слайда', 'input').includes(
+      `style="${borderCssFrame}"`,
+    ),
+    tagByAttr(theoryTitleBorderEdit, 'aria-label', 'Название слайда', 'input') || 'заголовка нет',
+  );
+
+  // Стили: рамка заголовка и определения термина — плашка с отступами
+  check(
+    'border (css): отступы плашек заголовков и определения термина',
+    globalsCss.includes('.memo-title--border,') &&
+      globalsCss.includes('.memo-card__input--border,') &&
+      globalsCss.includes('.term-card__input--border {') &&
+      globalsCss.includes('.term-card__body--border {'),
+  );
+
+  // ===== Рамка карточки фрагмента на слайде (ТЗ «Рамка», п. 3.1, подзадача 10) =====
+  // Своя рамка у карточки любого фрагмента — data.cardBorder. Она обводит
+  // карточку целиком (шапку и тело) и видна и в чтении, и в правке; с рамкой
+  // тела фрагмента (data.border) не связана. «Без рамки» — пустая рамка: у
+  // карточки остаётся её обычный вид темы.
+  const cardBorderFrame = { color: '#0CA678', width: 1, radius: 8, style: 'dotted' };
+  const cardBorderCssFrame = 'border:1px dotted #0CA678;border-radius:8px';
+
+  seed(useContentStore, {
+    blockId: 'block-1',
+    activeSlideId: 'slide-card-border',
+    loading: false,
+    loaded: true,
+    error: null,
+    slides: [
+      {
+        id: 'slide-card-border',
+        blockId: 'block-1',
+        title: 'Слайд с рамкой карточки',
+        order: 0,
+        contentCount: 2,
+        contents: [
+          {
+            id: 'c-bordered',
+            slideId: 'slide-card-border',
+            type: 'text',
+            data: { ...docWith('Текст в рамке'), border: borderFrame, cardBorder: cardBorderFrame },
+            dataVersion: 1,
+            width: 100,
+            order: 0,
+          },
+          {
+            id: 'c-plain',
+            slideId: 'slide-card-border',
+            type: 'text',
+            data: docWith('Текст без рамки'),
+            dataVersion: 1,
+            width: 100,
+            order: 1,
+          },
+        ],
+      },
+    ],
+  });
+
+  seed(useUiStore, { uiMode: 'view' });
+  const cardBorderView = render(TheoryBlock, '/block/block-1', { block: theoryBlock });
+  const cardBorderViewTag = tagByAttr(cardBorderView, 'data-content-id', 'c-bordered', 'article');
+  check(
+    'theory (border): в чтении рамка карточки фрагмента из cardBorder',
+    cardBorderViewTag.includes('class="content-card content-card--view content-card--bordered"') &&
+      cardBorderViewTag.includes(`style="grid-column:span 12;${cardBorderCssFrame}"`),
+    cardBorderViewTag || 'карточки нет',
+  );
+  const cardPlainViewTag = tagByAttr(cardBorderView, 'data-content-id', 'c-plain', 'article');
+  check(
+    'theory (border): карточка без рамки — без инлайновой рамки и без класса рамки',
+    cardPlainViewTag.includes('class="content-card content-card--view"') &&
+      cardPlainViewTag.includes('style="grid-column:span 12"'),
+    cardPlainViewTag || 'карточки нет',
+  );
+
+  seed(useAuthStore, { isEditor: true, isAuthenticated: true });
+  seed(useUiStore, { uiMode: 'edit' });
+  const cardBorderEdit = render(TheoryBlock, '/block/block-1', { block: theoryBlock });
+  const cardBorderEditTag = tagByAttr(cardBorderEdit, 'data-content-id', 'c-bordered', 'article');
+  check(
+    'theory (border): в правке рамка карточки фрагмента из cardBorder',
+    cardBorderEditTag.includes('class="content-card content-card--bordered"') &&
+      cardBorderEditTag.includes(`style="grid-column:span 12;${cardBorderCssFrame}"`),
+    cardBorderEditTag || 'карточки нет',
+  );
+  check(
+    'border (css): отступы внутри рамки карточки фрагмента',
+    globalsCss.includes('.content-card--bordered > .content-card__body {') &&
+      printCss.includes('.print-cell--border {'),
+  );
+
   // 10.1 Шаг 13: импорт курса — кнопка на дашборде и клиентская проверка файла
   const { default: DashboardPage } = await vite.ssrLoadModule('/src/pages/DashboardPage.jsx');
   const { validateArchiveFile } = await vite.ssrLoadModule('/src/api/courseImport.js');
@@ -5293,6 +5811,137 @@ try {
   check('print: без ответов нет пояснений', !plainPrintHtml.includes('Пояснение'));
   check('print: без ответов нет обратной стороны карточки', !plainPrintHtml.includes('print-label">Ответ<'));
   check('print: сам документ на месте', plainPrintHtml.includes('Что делать при пожаре?'));
+
+  // Рамка в печати (ТЗ «Рамка», п. 5.2, подзадача 9): заголовки — titleBorder,
+  // карточка памятки и определение термина — border. Лист белый, тёмная тема
+  // приложения рамку не затемняет (BorderDarkContext = false).
+  const printBorderCourse = {
+    id: 'print-course',
+    title: 'Печать с рамкой',
+    description: '',
+    updatedAt: '2026-12-23T10:00:00.000Z',
+    blocks: [
+      {
+        id: 'pbr-theory',
+        type: 'theory',
+        title: 'Теория',
+        description: '',
+        coverImage: null,
+        slides: [
+          {
+            id: 'pbr-slide',
+            title: 'Слайд с рамкой',
+            titleBorder: { color: '#E03131', width: 2, radius: 12, style: 'dashed' },
+            order: 0,
+            // Рамка карточки фрагмента (ТЗ «Рамка», подзадача 10) — data.cardBorder
+            contents: [
+              {
+                id: 'pbr-content',
+                type: 'text',
+                data: {
+                  type: 'doc',
+                  content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Текст в рамке' }] }],
+                  cardBorder: { color: '#0CA678', width: 1, radius: 8, style: 'dotted' },
+                },
+                width: 100,
+                order: 0,
+              },
+            ],
+          },
+        ],
+      },
+      {
+        id: 'pbr-memo',
+        type: 'memo',
+        title: 'Памятка',
+        description: '',
+        coverImage: null,
+        memoSlides: [
+          {
+            id: 'pbr-ms',
+            title: 'Слайд памятки',
+            titleBorder: { color: '#2F71C8', width: 1, radius: 8, style: 'dotted' },
+            order: 0,
+            cells: [
+              {
+                id: 'pbr-cell',
+                title: 'Карточка с рамкой',
+                titleBorder: { color: '#0CA678', width: 1, radius: 8, style: 'dotted' },
+                border: { color: '#E03131', width: 2, radius: 12, style: 'dashed' },
+                body: { version: 2, contents: [] },
+                order: 0,
+              },
+            ],
+          },
+        ],
+      },
+      {
+        id: 'pbr-glossary',
+        type: 'glossary',
+        title: 'Глоссарий',
+        description: '',
+        coverImage: null,
+        glossarySections: [
+          {
+            id: 'pbr-gs',
+            title: 'Раздел',
+            order: 0,
+            terms: [
+              {
+                id: 'pbr-term',
+                term: 'Термин с рамкой',
+                titleBorder: { color: '#2F71C8', width: 1, radius: 8, style: 'dotted' },
+                border: { color: '#E03131', width: 2, radius: 12, style: 'dashed' },
+                definition: { version: 2, contents: [] },
+                related: [],
+                order: 0,
+              },
+            ],
+          },
+        ],
+      },
+    ],
+  };
+
+  seed(usePrintStore, { course: printBorderCourse, showAnswers: false });
+  const printBorderHtml = render(App, '/course/print-course/print');
+  check(
+    'print (border): рамка заголовка слайда теории',
+    printBorderHtml.includes(
+      `<h3 class="print-slide__title" style="${borderCssFrame}"><span class="print-slide__index">`,
+    ),
+    printBorderHtml.slice(printBorderHtml.indexOf('print-slide__title'), printBorderHtml.indexOf('print-slide__title') + 200),
+  );
+  check(
+    'print (border): рамка заголовка слайда памятки',
+    printBorderHtml.includes(`<h3 class="print-memo__title" style="${borderTitleCssFrame}">`),
+    printBorderHtml.slice(printBorderHtml.indexOf('print-memo__title'), printBorderHtml.indexOf('print-memo__title') + 200),
+  );
+  check(
+    'print (border): рамка карточки памятки и её заголовка',
+    printBorderHtml.includes(`<article class="print-memo__card" style="${borderCssFrame}">`) &&
+      printBorderHtml.includes(
+        '<div class="print-memo__card-title memo-title--border" style="border:1px dotted #0CA678;border-radius:8px">',
+      ),
+    printBorderHtml.slice(printBorderHtml.indexOf('print-memo__card"'), printBorderHtml.indexOf('print-memo__card"') + 320),
+  );
+  check(
+    'print (border): рамка заголовка термина и его определения',
+    printBorderHtml.includes('print-glossary__term memo-title--border') &&
+      printBorderHtml.includes(`style="${borderTitleCssFrame}"`) &&
+      printBorderHtml.includes(`<div class="print-glossary__definition" style="${borderCssFrame}">`),
+    printBorderHtml.slice(
+      printBorderHtml.indexOf('print-glossary__item'),
+      printBorderHtml.indexOf('print-glossary__item') + 420,
+    ),
+  );
+  check(
+    'print (border): рамка карточки фрагмента',
+    printBorderHtml.includes(
+      '<div class="print-cell print-cell--border" style="grid-column:span 12;border:1px dotted #0CA678;border-radius:8px">',
+    ),
+    printBorderHtml.slice(printBorderHtml.indexOf('print-cell'), printBorderHtml.indexOf('print-cell') + 240),
+  );
 
   seed(usePrintStore, { course: null, loaded: true, notFound: true, showAnswers: true });
   const printMissingHtml = render(App, '/course/missing/print');

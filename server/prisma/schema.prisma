@@ -72,11 +72,12 @@ model Block {
 
 // ---------------------------------------------------------------- Теория
 model TheorySlide {
-  id        String  @id @default(cuid())
-  blockId   String
-  title     String?
-  titleFill Json? // заливка заголовка (ТЗ «Заливка», подзадача 9)
-  order     Int     @default(0)
+  id          String  @id @default(cuid())
+  blockId     String
+  title       String?
+  titleFill   Json? // заливка заголовка (ТЗ «Заливка», подзадача 9)
+  titleBorder Json? // рамка заголовка (ТЗ «Рамка», подзадача 9)
+  order       Int     @default(0)
 
   block    Block           @relation(fields: [blockId], references: [id], onDelete: Cascade)
   contents TheoryContent[]
@@ -205,11 +206,12 @@ model TestPair {
 // (MemoCell) лежат в собственной сетке, как раньше; несколько слайдов
 // показываются по одному через содержание.
 model MemoSlide {
-  id        String @id @default(cuid())
-  blockId   String
-  title     String
-  titleFill Json? // заливка заголовка слайда памятки (ТЗ «Заливка», подзадача 9)
-  order     Int    @default(0)
+  id          String @id @default(cuid())
+  blockId     String
+  title       String
+  titleFill   Json? // заливка заголовка слайда памятки (ТЗ «Заливка», подзадача 9)
+  titleBorder Json? // рамка заголовка слайда памятки (ТЗ «Рамка», подзадача 9)
+  order       Int    @default(0)
 
   block Block      @relation(fields: [blockId], references: [id], onDelete: Cascade)
   cells MemoCell[]
@@ -219,14 +221,16 @@ model MemoSlide {
 }
 
 model MemoCell {
-  id        String @id @default(cuid())
-  blockId   String
-  slideId   String
-  title     String // простой текст заголовка — для поиска и старых записей
-  titleDoc  Json? // Tiptap JSON форматированного заголовка (ссылки, курсив, выравнивание)
-  titleFill Json? // заливка заголовка карточки (ТЗ «Заливка», подзадача 9)
-  body      Json // Tiptap JSON или { version: 2, contents: [...] }
-  order     Int    @default(0)
+  id          String @id @default(cuid())
+  blockId     String
+  slideId     String
+  title       String // простой текст заголовка — для поиска и старых записей
+  titleDoc    Json? // Tiptap JSON форматированного заголовка (ссылки, курсив, выравнивание)
+  titleFill   Json? // заливка заголовка карточки (ТЗ «Заливка», подзадача 9)
+  titleBorder Json? // рамка заголовка карточки (ТЗ «Рамка», подзадача 9)
+  border      Json? // рамка карточки памятки (ТЗ «Рамка», подзадача 9)
+  body        Json // Tiptap JSON или { version: 2, contents: [...] }
+  order       Int    @default(0)
 
   block Block     @relation(fields: [blockId], references: [id], onDelete: Cascade)
   slide MemoSlide @relation(fields: [slideId], references: [id], onDelete: Cascade)
@@ -255,15 +259,17 @@ model GlossarySection {
 }
 
 model GlossaryTerm {
-  id         String  @id @default(cuid())
-  blockId    String
-  sectionId  String
-  term       String // простой текст заголовка — для списка терминов, поиска и ссылок
-  titleDoc   Json? // Tiptap JSON форматированного заголовка (жирный, курсив, ссылки, выравнивание)
-  titleFill  Json? // заливка заголовка термина (ТЗ «Заливка», подзадача 9)
-  definition Json // тело карточки: { version: 2, contents: [...] } или старый Tiptap JSON
-  related    Json? // связанные термины: массив id терминов этого же блока
-  order      Int     @default(0) // порядок редактора (когда алфавитная сортировка выключена)
+  id          String  @id @default(cuid())
+  blockId     String
+  sectionId   String
+  term        String // простой текст заголовка — для списка терминов, поиска и ссылок
+  titleDoc    Json? // Tiptap JSON форматированного заголовка (жирный, курсив, ссылки, выравнивание)
+  titleFill   Json? // заливка заголовка термина (ТЗ «Заливка», подзадача 9)
+  titleBorder Json? // рамка заголовка термина (ТЗ «Рамка», подзадача 9)
+  border      Json? // рамка определения термина (ТЗ «Рамка», подзадача 9)
+  definition  Json // тело карточки: { version: 2, contents: [...] } или старый Tiptap JSON
+  related     Json? // связанные термины: массив id терминов этого же блока
+  order       Int     @default(0) // порядок редактора (когда алфавитная сортировка выключена)
 
   block   Block           @relation(fields: [blockId], references: [id], onDelete: Cascade)
   section GlossarySection @relation(fields: [sectionId], references: [id], onDelete: Cascade)

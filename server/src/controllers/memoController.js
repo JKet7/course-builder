@@ -1,4 +1,5 @@
 import prisma from '../config/prisma.js';
+import { normalizeBorder } from '../utils/border.js';
 import { BLOCK_LIMITS, loadBlockOfType, textField } from '../utils/blocks.js';
 import { normalizeContentBody } from '../utils/contentBody.js';
 import { ARCHIVE_LIMITS } from '../utils/courseArchive.js';
@@ -13,6 +14,8 @@ const CELL_SELECT = {
   title: true,
   titleDoc: true,
   titleFill: true,
+  titleBorder: true,
+  border: true,
   body: true,
   order: true,
 };
@@ -23,6 +26,7 @@ const SLIDE_SELECT = {
   blockId: true,
   title: true,
   titleFill: true,
+  titleBorder: true,
   order: true,
   cells: {
     orderBy: [{ order: 'asc' }, { id: 'asc' }],
@@ -84,9 +88,10 @@ export async function createSlide(req, res) {
 }
 
 /**
- * PUT /api/memo-slides/:id  body: { title?, titleFill? }
- * Поля независимы: заливка заголовка (ТЗ «Заливка», подзадача 9) сохраняется
- * отдельным запросом, когда текст заголовка не менялся.
+ * PUT /api/memo-slides/:id  body: { title?, titleFill?, titleBorder? }
+ * Поля независимы: заливка заголовка (ТЗ «Заливка», подзадача 9) и рамка
+ * заголовка (ТЗ «Рамка», подзадача 9) сохраняются отдельным запросом, когда
+ * текст заголовка не менялся.
  */
 export async function updateSlide(req, res) {
   const data = {};
@@ -103,6 +108,10 @@ export async function updateSlide(req, res) {
 
   if (req.body.titleFill !== undefined) {
     data.titleFill = normalizeFill(req.body.titleFill);
+  }
+
+  if (req.body.titleBorder !== undefined) {
+    data.titleBorder = normalizeBorder(req.body.titleBorder);
   }
 
   if (Object.keys(data).length === 0) {
@@ -126,8 +135,9 @@ export async function updateSlide(req, res) {
 
 /**
  * POST /api/memo-slides/:id/duplicate — копия слайда памятки сразу после
- * оригинала: заголовок и все карточки (title, titleDoc, body). Файлы в телах
- * карточек не дублируются. Лимиты те же, что у импорта архива.
+ * оригинала: заголовок и все карточки (title, titleDoc, titleFill, titleBorder,
+ * border, body). Файлы в телах карточек не дублируются. Лимиты те же, что у
+ * импорта архива.
  */
 export async function duplicateSlide(req, res) {
   const existing = await prisma.memoSlide.findUnique({
@@ -137,10 +147,11 @@ export async function duplicateSlide(req, res) {
       blockId: true,
       title: true,
       titleFill: true,
+      titleBorder: true,
       order: true,
       cells: {
         orderBy: [{ order: 'asc' }, { id: 'asc' }],
-        select: { title: true, titleDoc: true, titleFill: true, body: true },
+        select: { title: true, titleDoc: true, titleFill: true, titleBorder: true, border: true, body: true },
       },
     },
   });
@@ -172,6 +183,7 @@ export async function duplicateSlide(req, res) {
         blockId: existing.blockId,
         title: existing.title,
         titleFill: existing.titleFill ?? null,
+        titleBorder: existing.titleBorder ?? null,
         order: existing.order + 1,
         cells:
           existing.cells.length > 0
@@ -181,6 +193,8 @@ export async function duplicateSlide(req, res) {
                   title: cell.title,
                   titleDoc: cell.titleDoc ?? null,
                   titleFill: cell.titleFill ?? null,
+                  titleBorder: cell.titleBorder ?? null,
+                  border: cell.border ?? null,
                   body: cell.body,
                   order: index,
                 })),
@@ -327,6 +341,8 @@ export async function createCell(req, res) {
       title,
       titleDoc,
       titleFill: req.body.titleFill === undefined ? null : normalizeFill(req.body.titleFill),
+      titleBorder: req.body.titleBorder === undefined ? null : normalizeBorder(req.body.titleBorder),
+      border: req.body.border === undefined ? null : normalizeBorder(req.body.border),
       body: body.body,
       order,
     },
@@ -382,6 +398,16 @@ export async function updateCell(req, res) {
     data.titleFill = normalizeFill(req.body.titleFill);
   }
 
+  // Рамка карточки и её заголовка (ТЗ «Рамка», подзадача 9): формат тот же,
+  // что у data.border фрагмента, — мусор заменяется значениями по умолчанию.
+  if (req.body.titleBorder !== undefined) {
+    data.titleBorder = normalizeBorder(req.body.titleBorder);
+  }
+
+  if (req.body.border !== undefined) {
+    data.border = normalizeBorder(req.body.border);
+  }
+
   if (Object.keys(data).length === 0) {
     return res.status(400).json({ message: 'Нет полей для обновления' });
   }
@@ -421,7 +447,8 @@ export async function updateCell(req, res) {
 
 /**
  * POST /api/memo-cells/:id/duplicate — копия карточки сразу после оригинала
- * в том же слайде: title, titleDoc, body и slideId.
+ * в том же слайде: title, titleDoc, заливка и рамка (titleBorder, border),
+ * body и slideId.
  */
 export async function duplicateCell(req, res) {
   const existing = await prisma.memoCell.findUnique({
@@ -433,6 +460,8 @@ export async function duplicateCell(req, res) {
       title: true,
       titleDoc: true,
       titleFill: true,
+      titleBorder: true,
+      border: true,
       body: true,
       order: true,
     },
@@ -460,6 +489,8 @@ export async function duplicateCell(req, res) {
         title: existing.title,
         titleDoc: existing.titleDoc ?? null,
         titleFill: existing.titleFill ?? null,
+        titleBorder: existing.titleBorder ?? null,
+        border: existing.border ?? null,
         body: existing.body,
         order: existing.order + 1,
       },

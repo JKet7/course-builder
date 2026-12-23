@@ -12,9 +12,13 @@ import { useFillStore, useFillTarget } from '../../store/fillStore.js';
  *
  * Возвращает { bind, activate }: bind вешается на контейнер заголовка (ref и
  * обработчики клика/фокуса), activate — как onFillFallback для Tiptap-поля.
+ *
+ * rootRef — готовый ref элемента заголовка: он же нужен соседней цели «Рамка»
+ * того же заголовка (useBoxBorderTarget), чтобы клик мимо снимал обе цели.
  */
-export function useTitleFillTarget({ id, kind = 'title', fill, apply, enabled = true }) {
-  const rootRef = useRef(null);
+export function useTitleFillTarget({ id, kind = 'title', fill, apply, enabled = true, rootRef: externalRef }) {
+  const ownRef = useRef(null);
+  const rootRef = externalRef ?? ownRef;
   const target = useFillTarget({ id, kind, fill, apply });
 
   // Клик мимо заголовка (и не по панели инструментов с её палитрой) снимает

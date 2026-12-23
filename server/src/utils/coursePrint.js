@@ -23,6 +23,7 @@ const PRINT_SLIDE_SELECT = {
   id: true,
   title: true,
   titleFill: true,
+  titleBorder: true,
   order: true,
   contents: {
     orderBy: [{ order: 'asc' }, { createdAt: 'asc' }],
@@ -35,6 +36,8 @@ const PRINT_MEMO_CELL_SELECT = {
   title: true,
   titleDoc: true,
   titleFill: true,
+  titleBorder: true,
+  border: true,
   body: true,
   order: true,
 };
@@ -43,6 +46,7 @@ const PRINT_MEMO_SLIDE_SELECT = {
   id: true,
   title: true,
   titleFill: true,
+  titleBorder: true,
   order: true,
   cells: {
     orderBy: [{ order: 'asc' }, { id: 'asc' }],
@@ -55,6 +59,8 @@ const PRINT_TERM_SELECT = {
   term: true,
   titleDoc: true,
   titleFill: true,
+  titleBorder: true,
+  border: true,
   definition: true,
   related: true,
   order: true,
@@ -109,7 +115,12 @@ function toPrintContent(content) {
   if (content?.type !== 'audio') return content;
 
   const data = content.data ?? {};
-  return { ...content, data: { url: data.url ?? '', title: data.title ?? '', duration: data.duration ?? 0 } };
+  return {
+    ...content,
+    // Рамка карточки фрагмента (ТЗ «Рамка», подзадача 10) печатается как в
+    // редакторе, поэтому едет в печать и у аудио — вместе с подписью и ссылкой.
+    data: { url: data.url ?? '', title: data.title ?? '', duration: data.duration ?? 0, cardBorder: data.cardBorder ?? null },
+  };
 }
 
 /** Блок печати: оставляем только содержимое своего типа. */
@@ -131,6 +142,7 @@ function toPrintBlock(block) {
           id: slide.id,
           title: slide.title,
           titleFill: slide.titleFill ?? null,
+          titleBorder: slide.titleBorder ?? null,
           order: slide.order,
           contents: (slide.contents ?? []).map(toPrintContent),
         })),
@@ -144,6 +156,7 @@ function toPrintBlock(block) {
           id: slide.id,
           title: slide.title,
           titleFill: slide.titleFill ?? null,
+          titleBorder: slide.titleBorder ?? null,
           order: slide.order,
           cells: slide.cells ?? [],
         })),

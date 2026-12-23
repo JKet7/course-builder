@@ -4,8 +4,15 @@ import ContentRenderer from './ContentRenderer.jsx';
 import Icon from '../ui/Icon.jsx';
 import ToolbarButton from '../editor/toolbar/ToolbarButton.jsx';
 import { useFillStore, useFillTarget } from '../../store/fillStore.js';
-import { useBorderStore, useBorderTarget } from '../../store/borderStore.js';
-import { BORDER_FRAGMENT_TYPES, applyFragmentBorder, fragmentBorder } from '../../utils/border.js';
+import { useBorderDark, useBorderStore, useBorderTarget } from '../../store/borderStore.js';
+import {
+  BORDER_FRAGMENT_TYPES,
+  applyFragmentBorder,
+  applyFragmentCardBorder,
+  borderStyle,
+  fragmentBorder,
+  fragmentCardBorder,
+} from '../../utils/border.js';
 import { FILL_BODY_TYPES, FILL_MEDIA_TYPES, applyFragmentFill, fragmentFill } from '../../utils/fill.js';
 import {
   buildContentRows,
@@ -279,8 +286,9 @@ function ContentCard({
   // border и рамка тела фрагмента: без выделенных слов поле возвращает эту
   // цель (onBorderFallback), поэтому курсор в «Тексте» обводит тело фрагмента.
   const borderId = `fragment:${content.id}`;
-  // Тело «Текста» и «Важного» — рамка в data.border (utils/border.js).
-  // Остальные фрагменты подключаются следующими подзадачами ТЗ.
+  // Тело «Текста», «Важного», «Чек-листа», «Кода», таблицы и подложка медиа —
+  // рамка в data.border (utils/border.js). У диалога рамка у каждой реплики
+  // (lines[].border), её подключает сам DialogEditor — как заливку.
   const borderAllowed = canEdit && BORDER_FRAGMENT_TYPES.includes(content.type);
   const borderTarget = useBorderTarget({
     id: borderId,
@@ -289,11 +297,30 @@ function ContentCard({
     apply: (next) => onSaveContent?.(content.id, applyFragmentBorder(content.data, next)),
   });
 
+  // Рамка карточки фрагмента на слайде (ТЗ «Рамка», п. 3.1, подзадача 10):
+  // карточка обводится целиком — шапка и тело. Своя у любого фрагмента
+  // (data.cardBorder) и с рамкой тела (data.border) не связана: место рамки
+  // карточки — шапка и отступы, клик по телу фрагмента ниже переключает
+  // кнопку на рамку тела.
+  const cardBorderId = `card:${content.id}`;
+  const cardBorderAllowed = canEdit;
+  const cardBorder = fragmentCardBorder(content.data);
+  const cardBorderTarget = useBorderTarget({
+    id: cardBorderId,
+    kind: 'card',
+    border: cardBorder,
+    apply: (next) => onSaveContent?.(content.id, applyFragmentCardBorder(content.data, next)),
+  });
+  // Тёмная тема затемняет рамку карточки, как и остальные рамки (п. 5.4 ТЗ)
+  const borderDark = useBorderDark();
+  const cardBorderStyle = borderStyle(cardBorder, { dark: borderDark });
+  const cardBordered = Object.keys(cardBorderStyle).length > 0;
+
   // Клик мимо фрагмента (и не по панели инструментов с её палитрой) снимает
   // цель: кнопка снова неактивна, пока не выбран другой фрагмент или поле
   // (п. 1.4 ТЗ)
   useEffect(() => {
-    if (!fillAllowed && !borderAllowed) return undefined;
+    if (!fillAllowed && !borderAllowed && !cardBorderAllowed) return undefined;
 
     const handlePointerDown = (event) => {
       const node = event.target;
@@ -305,20 +332,35 @@ function ContentCard({
         if (target?.id === fillId) clearTarget(fillId);
       }
 
-      if (borderAllowed) {
+      if (borderAllowed || cardBorderAllowed) {
         const { target, clearTarget } = useBorderStore.getState();
-        if (target?.id === borderId) clearTarget(borderId);
+        if (borderAllowed && target?.id === borderId) clearTarget(borderId);
+        if (cardBorderAllowed && target?.id === cardBorderId) clearTarget(cardBorderId);
       }
     };
 
     document.addEventListener('pointerdown', handlePointerDown);
     return () => document.removeEventListener('pointerdown', handlePointerDown);
-  }, [fillAllowed, borderAllowed, fillId, borderId]);
+  }, [fillAllowed, borderAllowed, cardBorderAllowed, fillId, borderId, cardBorderId]);
 
-  /** Клик или фокус на тексте — это заливка/рамка выделения, а не фрагмента. */
-  const activateFragment = (event) => {
+  /**
+   * Клик или фокус по самой карточке — её шапке или отступам: заливка
+   * фрагмента и рамка карточки. На тексте (.tiptap) не срабатывает — там свои
+   * места: заливка и рамка выделенных слов.
+   */
+  const activateCard = (event) => {
     if (event.target?.closest?.('.tiptap')) return;
     if (fillAllowed) fillTarget.activate();
+    if (cardBorderAllowed) cardBorderTarget.activate();
+  };
+
+  /**
+   * Клик или фокус внутри тела фрагмента (не на тексте Tiptap) — рамка тела
+   * фрагмента (data.border). Срабатывает после захвата карточки и перекрывает
+   * её цель: кнопка «Рамка» снова обводит тело фрагмента.
+   */
+  const activateBody = (event) => {
+    if (event.target?.closest?.('.tiptap')) return;
     if (borderAllowed) borderTarget.activate();
   };
 
@@ -332,13 +374,16 @@ function ContentCard({
   return (
     <article
       ref={cardRef}
-      onPointerDownCapture={fillAllowed || borderAllowed ? activateFragment : undefined}
-      onFocusCapture={fillAllowed || borderAllowed ? activateFragment : undefined}
+      onPointerDownCapture={fillAllowed || cardBorderAllowed ? activateCard : undefined}
+      onFocusCapture={fillAllowed || cardBorderAllowed ? activateCard : undefined}
       className={[
         'content-card',
         // Правка 9: в просмотре карточка только раскладывает контент —
         // без рамки, фона и шапки с типом (стили в content-card--view).
         canEdit ? '' : 'content-card--view',
+        // Рамка карточки фрагмента (подзадача 10 ТЗ): своя рамка автора видна
+        // и в правке, и в просмотре; класс — для отступов внутри рамки
+        cardBordered ? 'content-card--bordered' : '',
         dragging ? 'is-dragging' : '',
         content.type === 'video' ? 'content-card--video' : '',
         content.type === 'audio' ? 'content-card--audio' : '',
@@ -348,7 +393,7 @@ function ContentCard({
         .join(' ')}
       data-content-id={content.id}
       data-align={mediaAlign ?? undefined}
-      style={{ gridColumn: `span ${span}` }}
+      style={{ gridColumn: `span ${span}`, ...cardBorderStyle }}
       draggable={canEdit}
       onDragStart={onDragStart}
       onDragEnd={onDragEnd}
@@ -391,7 +436,11 @@ function ContentCard({
         </header>
       )}
 
-      <div className="content-card__body">
+      <div
+        className="content-card__body"
+        onPointerDownCapture={borderAllowed ? activateBody : undefined}
+        onFocusCapture={borderAllowed ? activateBody : undefined}
+      >
         {canEdit ? (
           <ContentEditor
             content={content}

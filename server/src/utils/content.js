@@ -659,6 +659,8 @@ function normalizeImage(data) {
     notes: normalizeNotes(data.notes),
     links: normalizeLinks(data.links),
     fill: normalizeFill(data.fill),
+    // Рамка подложки картинки вместе с подписью (ТЗ «Рамка», п. 3.1)
+    border: normalizeBorder(data.border),
   };
 }
 
@@ -735,6 +737,12 @@ function normalizeDialogLine(item, index) {
     text: asText(source.text, '').replace(/\u0000/g, ' ').slice(0, DIALOG_LIMITS.text),
     // Заливка облачка реплики (ТЗ «Заливка»): была общей настройкой сцены, стала у реплики
     fill: normalizeFill(source.fill),
+    // Рамка облачка реплики (ТЗ «Рамка», п. 3.2): тоже была общей настройкой
+    // сцены. null — автор её ещё не выбирал: облачко рисуется рамкой темы или
+    // старой рамкой сцены (data.borderColor, borderWidth, radius), а пустая
+    // рамка — это явное «Без рамки» (п. 2.3 ТЗ). Те же правила на клиенте —
+    // client/src/utils/dialog.js (dialogLineBorder).
+    border: source.border === undefined || source.border === null ? null : normalizeBorder(source.border),
   };
 }
 
@@ -763,6 +771,10 @@ function normalizeDialog(data) {
     lines,
     avatarSize: asInt(data.avatarSize, ...DIALOG_LIMITS.avatarSize, 72),
     bubbleColor: normalizeDialogColor(data.bubbleColor),
+    // Старые настройки рамки сцены (ТЗ «Рамка», п. 3.2, 6.1): остаются в данных
+    // как были — пока у реплики своей рамки нет (line.border === null), облачко
+    // рисуется ими, как до общей кнопки «Рамка». Пределы 0–8 и 0–32 — тоже
+    // старые: у выбора в «Рамке» свои 1–2 и 8–12 (server/src/utils/border.js).
     borderColor: normalizeDialogColor(data.borderColor),
     borderWidth: asInt(data.borderWidth, ...DIALOG_LIMITS.borderWidth, 2),
     radius: asInt(data.radius, ...DIALOG_LIMITS.radius, 16),
@@ -786,6 +798,8 @@ const CONTENT_NORMALIZERS = {
     notes: normalizeNotes(data.notes),
     links: normalizeLinks(data.links),
     fill: normalizeFill(data.fill),
+    // Рамка подложки видео вместе с подписью (ТЗ «Рамка», п. 3.1)
+    border: normalizeBorder(data.border),
   }),
   code: (data) => ({
     language: oneOf(asText(data.language, 'javascript'), CODE_LANGUAGES, 'javascript'),
@@ -863,6 +877,8 @@ function normalizeAudio(data) {
       size: asInt(data.size, 0, AUDIO_LIMITS.size, 0),
       align,
       fill: normalizeFill(data.fill),
+      // Рамка подложки записи вместе с подписью (ТЗ «Рамка», п. 3.1)
+      border: normalizeBorder(data.border),
     },
   };
 }
@@ -894,8 +910,24 @@ export function normalizeImportantStyle(value) {
 /**
  * Проверка и нормализация data для указанного типа.
  * Возвращает { ok: true, data } либо { ok: false, message }.
+ *
+ * Рамка карточки фрагмента (ТЗ «Рамка», п. 3.1, подзадача 10) — своя у любого
+ * фрагмента: data.cardBorder, независимо от рамки его тела (data.border).
+ * Карточка обводится целиком, поэтому поле есть у всех типов, старые записи
+ * без него получают пустую рамку («Без рамки»).
  */
 export function normalizeContentData(type, data) {
+  const result = normalizeContentDataBody(type, data);
+  if (!result.ok) return result;
+
+  return {
+    ok: true,
+    data: { ...result.data, cardBorder: normalizeBorder(isPlainObject(data) ? data.cardBorder : null) },
+  };
+}
+
+/** Тело normalizeContentData: проверка и нормализация data по типу фрагмента. */
+function normalizeContentDataBody(type, data) {
   if (data === undefined || data === null) {
     return { ok: true, data: defaultContentData(type) };
   }

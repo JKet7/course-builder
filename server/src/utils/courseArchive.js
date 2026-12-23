@@ -27,6 +27,7 @@ import {
 } from './content.js';
 import { normalizeQuestion } from './questions.js';
 import { normalizeContentBody } from './contentBody.js';
+import { normalizeBorder } from './border.js';
 import { normalizeFill } from './fill.js';
 import { docToText, normalizeDoc } from './tiptap.js';
 import {
@@ -101,6 +102,14 @@ const optionalText = (value, max) => {
  * по умолчанию, как и у фрагментов.
  */
 const titleFillOf = (value) => (value === undefined || value === null ? null : normalizeFill(value));
+
+/**
+ * Рамка заголовка или карточки из архива (ТЗ «Рамка», подзадача 9): формат
+ * тот же, что у data.border фрагмента. Старый архив поля не знает — рамка по
+ * умолчанию (null), а мусор в цвете, толщине, скруглении и типе линии
+ * заменяется значениями по умолчанию, как у фрагментов.
+ */
+const borderOf = (value) => (value === undefined || value === null ? null : normalizeBorder(value));
 
 /** Увеличивает счётчик сущностей и проверяет лимит. Возвращает текст ошибки или null. */
 function bump(counters, name, limit, label) {
@@ -287,7 +296,12 @@ function normalizeSlide(slide, label, knownFiles, counters) {
 
   return {
     ok: true,
-    slide: { title: optionalText(slide.title, TITLE_MAX), titleFill: titleFillOf(slide.titleFill), contents },
+    slide: {
+      title: optionalText(slide.title, TITLE_MAX),
+      titleFill: titleFillOf(slide.titleFill),
+      titleBorder: borderOf(slide.titleBorder),
+      contents,
+    },
   };
 }
 
@@ -543,6 +557,8 @@ function normalizeMemoCards(rawCells, label, counters, knownFiles) {
       title,
       titleDoc,
       titleFill: titleFillOf(cell?.titleFill),
+      titleBorder: borderOf(cell?.titleBorder),
+      border: borderOf(cell?.border),
       body: body.body,
     });
   }
@@ -576,6 +592,7 @@ function normalizeMemoSlides(rawSlides, rawCells, label, counters, knownFiles) {
     slides.push({
       title: textField(slide.title, BLOCK_LIMITS.memoTitle) || 'Новый слайд',
       titleFill: titleFillOf(slide.titleFill),
+      titleBorder: borderOf(slide.titleBorder),
       cells: cards.cells,
     });
   }
@@ -625,6 +642,8 @@ function normalizeGlossaryTerms(rawTerms, label, counters, knownFiles) {
       term,
       titleDoc,
       titleFill: titleFillOf(item.titleFill),
+      titleBorder: borderOf(item.titleBorder),
+      border: borderOf(item.border),
       definition: definition.body,
       relatedIndexes: rawRelated.filter((value) => Number.isInteger(value) && value >= 0),
     });

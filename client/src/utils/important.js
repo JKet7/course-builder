@@ -32,8 +32,7 @@ export const IMPORTANT_BORDER_SHADE = 0.18;
 export const IMPORTANT_DEFAULT = { background: '', borderColor: '', borderWidth: 1, radius: 10 };
 
 /**
- * Цвета темы «Классическая» — для color-picker, пока автор не выбрал свой
- * (как DIALOG_COLOR_FALLBACK у диалога).
+ * Цвета темы «Классическая» — для color-picker, пока автор не выбрал свой.
  */
 export const IMPORTANT_THEME_COLORS = { background: '#FDE8F3', border: '#CFBEC7' };
 

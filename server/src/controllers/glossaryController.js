@@ -1,4 +1,5 @@
 import prisma from '../config/prisma.js';
+import { normalizeBorder } from '../utils/border.js';
 import { BLOCK_LIMITS, loadBlockOfType, textField } from '../utils/blocks.js';
 import { normalizeContentBody } from '../utils/contentBody.js';
 import { ARCHIVE_LIMITS } from '../utils/courseArchive.js';
@@ -14,6 +15,8 @@ const TERM_SELECT = {
   term: true,
   titleDoc: true,
   titleFill: true,
+  titleBorder: true,
+  border: true,
   definition: true,
   related: true,
   order: true,
@@ -179,6 +182,8 @@ export async function createTerm(req, res) {
       term: normalized.term,
       titleDoc: normalized.titleDoc,
       titleFill: req.body.titleFill === undefined ? null : normalizeFill(req.body.titleFill),
+      titleBorder: req.body.titleBorder === undefined ? null : normalizeBorder(req.body.titleBorder),
+      border: req.body.border === undefined ? null : normalizeBorder(req.body.border),
       definition: normalized.definition,
       related,
       order,
@@ -286,6 +291,16 @@ export async function updateTerm(req, res) {
     data.titleFill = normalizeFill(req.body.titleFill);
   }
 
+  // Рамка заголовка и определения термина (ТЗ «Рамка», подзадача 9): та же
+  // нормализация, что у data.border фрагмента.
+  if (req.body.titleBorder !== undefined) {
+    data.titleBorder = normalizeBorder(req.body.titleBorder);
+  }
+
+  if (req.body.border !== undefined) {
+    data.border = normalizeBorder(req.body.border);
+  }
+
   if (req.body.definition !== undefined) {
     const definition = normalizeContentBody(req.body.definition);
     if (!definition.ok) {
@@ -340,8 +355,9 @@ export async function updateTerm(req, res) {
 
 /**
  * POST /api/terms/:id/duplicate — копия термина сразу после оригинала в том же
- * разделе: term, titleDoc, definition, related и sectionId. Файлы в определении
- * не дублируются. Лимит тот же, что у импорта архива (5000 терминов в блоке).
+ * разделе: term, titleDoc, заливка и рамка (titleFill, titleBorder, border),
+ * definition, related и sectionId. Файлы в определении не дублируются. Лимит
+ * тот же, что у импорта архива (5000 терминов в блоке).
  */
 export async function duplicateTerm(req, res) {
   const existing = await prisma.glossaryTerm.findUnique({
@@ -353,6 +369,8 @@ export async function duplicateTerm(req, res) {
       term: true,
       titleDoc: true,
       titleFill: true,
+      titleBorder: true,
+      border: true,
       definition: true,
       related: true,
       order: true,
@@ -381,6 +399,8 @@ export async function duplicateTerm(req, res) {
         term: existing.term,
         titleDoc: existing.titleDoc ?? null,
         titleFill: existing.titleFill ?? null,
+        titleBorder: existing.titleBorder ?? null,
+        border: existing.border ?? null,
         definition: existing.definition,
         related: Array.isArray(existing.related) ? existing.related : [],
         order: existing.order + 1,

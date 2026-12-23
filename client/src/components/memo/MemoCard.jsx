@@ -4,8 +4,11 @@ import ContentGrid from '../content/ContentGrid.jsx';
 import MemoTitle, { memoTitleDoc } from './MemoTitle.jsx';
 import TiptapEditor from '../editor/TiptapEditor.jsx';
 import useAutoSave, { SAVE_STATUS_LABELS } from '../content/useAutoSave.js';
+import { useBorderDark } from '../../store/borderStore.js';
 import { useFillDark } from '../../store/fillStore.js';
+import { borderStyle } from '../../utils/border.js';
 import { fillStyle } from '../../utils/fill.js';
+import { mergeTargetBinds, useBoxBorderTarget } from '../editor/useBoxBorderTarget.js';
 import { useTitleFillTarget } from '../editor/useTitleFillTarget.js';
 import { docToText } from '../../utils/helpers.js';
 import { collectNotes } from '../../utils/notes.js';
@@ -31,6 +34,10 @@ import {
  * заголовку делает его местом кнопки «Заливка», выделенные слова в заголовке
  * красит метка fill, а без выделения поле возвращает цель заголовку
  * (onFillFallback) — как у фрагмента «Текст».
+ *
+ * Рамка (ТЗ «Рамка», подзадача 9) — тоже общей кнопкой «Рамка»: заголовок
+ * карточки в titleBorder, сама карточка в border. Обе рамки едут в каждом
+ * patch вместе с заголовком и телом: автосохранение хранит только последний.
  */
 export default function MemoCard({
   cell,
@@ -49,10 +56,13 @@ export default function MemoCard({
     title: cell.title ?? '',
     titleDoc: memoTitleDoc(cell.title, cell.titleDoc),
     titleFill: cell.titleFill ?? null,
+    titleBorder: cell.titleBorder ?? null,
+    border: cell.border ?? null,
     body: normalizeContentBody(cell.body, cell.id),
   }));
   const [error, setError] = useState(null);
   const dark = useFillDark();
+  const borderDark = useBorderDark();
 
   // Заголовок и тело сохраняются одним patch: обработчик Tiptap может
   // вызваться с замыканием первого рендера, поэтому свежие данные держим в ref.
@@ -101,19 +111,98 @@ export default function MemoCard({
         title: value,
         titleDoc: current.titleDoc,
         titleFill: next,
+        titleBorder: current.titleBorder,
+        border: current.border,
         body: contentBodyForSave(current.body),
       });
     },
     [commitDraft, queue],
   );
 
-  // Клик или фокус в заголовке — место заливки «заголовок» (п. 1.3, 2 ТЗ).
-  // В просмотре панели инструментов нет: цель нужна только при правке.
+  /**
+   * Рамка заголовка карточки (ТЗ «Рамка», подзадача 9): цвет, толщина,
+   * скругление и тип линии. Patch уходит целиком — как у заливки заголовка.
+   */
+  const applyTitleBorder = useCallback(
+    (next) => {
+      const current = draftRef.current;
+      const value = current.title.trim();
+
+      commitDraft({ ...current, titleBorder: next });
+
+      if (!value) {
+        setError('Заголовок не может быть пустым');
+        return;
+      }
+
+      setError(null);
+      queue({
+        title: value,
+        titleDoc: current.titleDoc,
+        titleFill: current.titleFill,
+        titleBorder: next,
+        border: current.border,
+        body: contentBodyForSave(current.body),
+      });
+    },
+    [commitDraft, queue],
+  );
+
+  /** Рамка самой карточки памятки (ТЗ «Рамка», подзадача 9) — border карточки. */
+  const applyCardBorder = useCallback(
+    (next) => {
+      const current = draftRef.current;
+      const value = current.title.trim();
+
+      commitDraft({ ...current, border: next });
+
+      if (!value) {
+        setError('Заголовок не может быть пустым');
+        return;
+      }
+
+      setError(null);
+      queue({
+        title: value,
+        titleDoc: current.titleDoc,
+        titleFill: current.titleFill,
+        titleBorder: current.titleBorder,
+        border: next,
+        body: contentBodyForSave(current.body),
+      });
+    },
+    [commitDraft, queue],
+  );
+
+  // Клик или фокус в заголовке — место заливки и рамки «заголовок»
+  // (п. 1.3, 2 ТЗ). В просмотре панели инструментов нет: цель нужна только
+  // при правке. Ref общий у обеих кнопок — клик мимо снимает обе цели.
+  const titleRef = useRef(null);
   const titleFill = useTitleFillTarget({
     id: `memo-card-title:${cell.id}`,
     fill: draft.titleFill,
     apply: applyTitleFill,
     enabled: canEdit,
+    rootRef: titleRef,
+  });
+  const titleBorder = useBoxBorderTarget({
+    id: `memo-card-title:${cell.id}`,
+    border: draft.titleBorder,
+    apply: applyTitleBorder,
+    enabled: canEdit,
+    rootRef: titleRef,
+  });
+
+  // Карточка целиком — место рамки карточки: клик по отступам, шапке или
+  // разделителю (фрагменты и заголовок перекрывают её своей целью)
+  const cardRef = useRef(null);
+  const cardBorder = useBoxBorderTarget({
+    id: `memo-card:${cell.id}`,
+    kind: 'memo-card',
+    border: draft.border,
+    apply: applyCardBorder,
+    enabled: canEdit,
+    rootRef: cardRef,
   });
 
   /** Сохраняет тело карточки и ставит его в очередь автосохранения. */
@@ -136,6 +225,8 @@ export default function MemoCard({
         title: value,
         titleDoc: current.titleDoc,
         titleFill: current.titleFill,
+        titleBorder: current.titleBorder,
+        border: current.border,
         body: contentBodyForSave(body),
       });
     },
@@ -157,7 +248,14 @@ export default function MemoCard({
       }
 
       setError(null);
-      queue({ title, titleDoc, titleFill: current.titleFill, body: contentBodyForSave(current.body) });
+      queue({
+        title,
+        titleDoc,
+        titleFill: current.titleFill,
+        titleBorder: current.titleBorder,
+        border: current.border,
+        body: contentBodyForSave(current.body),
+      });
     },
     [commitDraft, queue],
   );
@@ -204,16 +302,29 @@ export default function MemoCard({
     onDuplicate?.();
   };
 
-  /** Плашка заливки заголовка в правке: фон, градиент и контрастный текст. */
+  /** Плашка заливки и рамка заголовка в правке: фон, градиент, контрастный текст и рамка. */
   const titleFillStyle = fillStyle(draft.titleFill, { dark });
+  const titleBorderStyle = borderStyle(draft.titleBorder, { dark: borderDark });
+  const titleStyle = { ...titleFillStyle, ...titleBorderStyle };
+  const titleBordered = Object.keys(titleBorderStyle).length > 0;
+  /** Рамка карточки (ТЗ «Рамка», подзадача 9): border карточки. */
+  const cardEditStyle = borderStyle(draft.border, { dark: borderDark });
+  const cardViewStyle = borderStyle(cell.border, { dark: borderDark });
 
   if (!canEdit) {
     return (
       <article
         className={`memo-card memo-card--view${highlighted ? ' is-link-target' : ''}`}
         data-memo-id={cell.id}
+        style={cardViewStyle}
       >
-        <MemoTitle title={cell.title} titleDoc={cell.titleDoc} fill={cell.titleFill} onLinkClick={onLinkClick} />
+        <MemoTitle
+          title={cell.title}
+          titleDoc={cell.titleDoc}
+          fill={cell.titleFill}
+          border={cell.titleBorder}
+          onLinkClick={onLinkClick}
+        />
         <hr className="memo-card__divider" />
         <ContentGrid
           contents={viewContents}
@@ -229,9 +340,13 @@ export default function MemoCard({
 
   return (
     <article
+      ref={cardRef}
       className={['memo-card', highlighted ? 'is-link-target' : '', dragProps?.className ?? ''].filter(Boolean).join(' ')}
       data-memo-id={cell.id}
       data-reorder-id={dragProps ? cell.id : undefined}
+      style={cardEditStyle}
+      onPointerDownCapture={cardBorder.activate}
+      onFocusCapture={cardBorder.activate}
       draggable={dragProps ? true : undefined}
       onDragStart={dragProps?.onDragStart}
       onDragEnd={dragProps?.onDragEnd}
@@ -241,9 +356,15 @@ export default function MemoCard({
     >
       <header className="memo-card__head">
         <div
-          className={`memo-card__input${titleFillStyle.background ? ' memo-card__input--fill' : ''}`}
-          {...titleFill.bind}
-          style={titleFillStyle}
+          className={[
+            'memo-card__input',
+            titleFillStyle.background ? 'memo-card__input--fill' : '',
+            titleBordered ? 'memo-card__input--border' : '',
+          ]
+            .filter(Boolean)
+            .join(' ')}
+          {...mergeTargetBinds(titleFill.bind, titleBorder.bind)}
+          style={titleStyle}
         >
           <TiptapEditor
             value={draft.titleDoc}
@@ -251,6 +372,7 @@ export default function MemoCard({
             className="memo-card__title-editor"
             onChange={applyTitle}
             onFillFallback={titleFill.activate}
+            onBorderFallback={titleBorder.activate}
           />
         </div>
 
