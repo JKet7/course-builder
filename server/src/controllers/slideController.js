@@ -1,6 +1,6 @@
 import prisma from '../config/prisma.js';
 import { normalizeBorder } from '../utils/border.js';
-import { CURRENT_DATA_VERSION, CONTENT_SELECT } from '../utils/content.js';
+import { CURRENT_DATA_VERSION, CONTENT_SELECT, flattenSlideCards } from '../utils/content.js';
 import { ARCHIVE_LIMITS } from '../utils/courseArchive.js';
 import { normalizeFill } from '../utils/fill.js';
 import { getNextOrder, reorderItems, validateOrder } from '../utils/order.js';
@@ -19,9 +19,18 @@ const SLIDE_SELECT = {
   _count: { select: { contents: true } },
 };
 
+/**
+ * Слайд для клиента: contents, их количество и плоский список карточек слайда
+ * (cards: id, title, parentId, order) для «Содержания» — п. 3.2 ТЗ «Карточка»,
+ * контракт описан в README («Теория: слайды и контент»).
+ */
 const toSlide = (slide) => {
   const { _count, ...rest } = slide;
-  return { ...rest, contentCount: _count?.contents ?? rest.contents?.length ?? 0 };
+  return {
+    ...rest,
+    contentCount: _count?.contents ?? rest.contents?.length ?? 0,
+    cards: flattenSlideCards(rest.contents),
+  };
 };
 
 const notFound = (res, message = 'Слайд не найден') => res.status(404).json({ message });

@@ -207,12 +207,47 @@ id вариантов или пар этого вопроса, ответ 200 с
 Страница блока (`/block/:id`) грузит блок (`blockStore.fetchBlock`) и показывает редактор по типу
 (`TheoryBlock` — через `lazy`, остальные типы — заглушка `BlockPlaceholder`). API слайдов и контента:
 
-- `GET /api/slides?blockId=` — слайды блока вместе с `contents` и `contentCount`;
+- `GET /api/slides?blockId=` — слайды блока вместе с `contents`, `contentCount` и `cards`;
 - `POST /api/slides` (`{ blockId, title? }`), `PUT /api/slides/:id` (`{ title }`), `DELETE /api/slides/:id`;
 - `PUT /api/slides/reorder` — `{ blockId, orderedIds }`;
 - `GET /api/contents?slideId=` — контент слайда по `order`, в ответе всегда `dataVersion`;
 - `POST /api/contents` (`{ slideId, type, data?, width? }`), `PUT /api/contents/:id` (`{ data?, width? }`),
   `DELETE /api/contents/:id`, `PUT /api/contents/reorder` — `{ slideId, orderedIds }`.
+
+### Карточка-контейнер (`type: 'card'`)
+
+Карточка — обычный фрагмент контента (`POST /api/contents` с `type: 'card'`), её содержимое лежит в
+`data.contents`: туда вкладываются фрагменты всех типов, включая подкарточку (`type: 'card'` внутри
+`data.contents`). Внутри подкарточки других карточек быть не может (400). Новых эндпоинтов у карточки нет:
+порядок фрагментов внутри неё сохраняется тем же `PUT /api/contents/:id` с новым `data.contents`, а
+`GET /api/contents?slideId=` отдаёт карточку как обычный фрагмент с вложенным `contents`.
+
+В ответах со слайдами (`GET /api/slides`, `GET /api/slides/:id`, `POST`, `PUT`, дублирование, reorder)
+у каждого слайда есть `cards` — плоский список карточек этого слайда для «Содержания», без обхода дерева
+на клиенте (п. 3.2 ТЗ «Карточка», `flattenSlideCards` в `server/src/utils/content.js`):
+
+```json
+[
+  { "id": "clx1", "title": "Суть за 30 секунд", "parentId": null, "order": 0 },
+  { "id": "c-sub-1", "title": "Пример", "parentId": "clx1", "order": 1 },
+  { "id": "clx2", "title": "", "parentId": null, "order": 2 }
+]
+```
+
+- `id` — id фрагмента: у карточки слайда это id `TheoryContent` (он же `data-content-id` на странице),
+  у подкарточки — id внутри `data.contents`;
+- `title` — простой текст названия (`data.title`, обрезка до 500 символов); у карточки без названия — `''`,
+  подпись «Карточка без названия» рисует клиент;
+- `parentId` — id внешней карточки, у карточки слайда — `null`;
+- `order` — позиция в списке (0, 1, 2…): подкарточки идут сразу за своей внешней карточкой.
+
+Список строится из `contents`, поэтому всегда совпадает с данными слайда: три уровня «Содержания» — это
+слайд → `cards` с `parentId: null` → `cards` с этим `id` в `parentId`.
+
+Лимиты карточки (п. 7 ТЗ): не более 50 фрагментов в карточке, не более 20 карточек на слайд (считая
+вложенные), 2 уровня вложенности. Превышение — 400: при сохранении `errors.cards` («Слайд: не более 20
+карточек, считая вложенные»), при импорте архива или файла блока — ошибка с путём до слайда
+(`block.slides[0].contents: не более 20 карточек на слайде (считая вложенные)`).
 
 Слайды и контент доступны только в блоке «Теория»: для остальных типов сервер отвечает 400.
 `dataVersion` — константа сервера (`CURRENT_DATA_VERSION = 1` в `server/src/utils/content.js`), клиент её

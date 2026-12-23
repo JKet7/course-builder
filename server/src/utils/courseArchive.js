@@ -20,9 +20,11 @@ import path from 'node:path';
 import AdmZip from 'adm-zip';
 import { BLOCK_LIMITS, BLOCK_TYPES, textField } from './blocks.js';
 import {
+  CARD_LIMITS,
   CONTENT_TYPES,
   CONTENT_WIDTHS,
   CURRENT_DATA_VERSION,
+  countSlideCards,
   normalizeContentData,
 } from './content.js';
 import { normalizeQuestion } from './questions.js';
@@ -292,6 +294,12 @@ function normalizeSlide(slide, label, knownFiles, counters) {
     const result = normalizeContentItem(item, `${label}.contents[${index}]`, knownFiles, counters);
     if (!result.ok) return result;
     contents.push(result.content);
+  }
+
+  // Карточек на слайд — не больше 20, считая вложенные подкарточки (п. 2, 7 ТЗ):
+  // тот же лимит, что при сохранении фрагмента (contentController).
+  if (countSlideCards(contents) > CARD_LIMITS.perSlide) {
+    return fail(`${label}.contents: не более ${CARD_LIMITS.perSlide} карточек на слайде (считая вложенные)`);
   }
 
   return {

@@ -1,9 +1,11 @@
 import prisma from '../config/prisma.js';
 import {
+  CARD_LIMITS,
   CONTENT_SELECT,
   CONTENT_TYPES,
   CONTENT_WIDTHS,
   CURRENT_DATA_VERSION,
+  countSlideCards,
   normalizeContentData,
 } from '../utils/content.js';
 import { getNextOrder, reorderItems, validateOrder } from '../utils/order.js';
@@ -11,6 +13,24 @@ import { getNextOrder, reorderItems, validateOrder } from '../utils/order.js';
 const THEORY_ONLY = 'Контент доступен только в блоке «Теория»';
 
 const notFound = (res, message = 'Фрагмент контента не найден') => res.status(404).json({ message });
+
+/**
+ * Лимит карточек на слайд (п. 2, 7 ТЗ «Карточка»): 20, считая вложенные.
+ * contents — как будет выглядеть слайд после сохранения. Возвращает тело 400
+ * с полем errors или null, если лимит не превышен.
+ */
+function cardsLimitError(contents) {
+  if (countSlideCards(contents) <= CARD_LIMITS.perSlide) return null;
+
+  return {
+    message: 'Ошибка валидации',
+    errors: { cards: `Слайд: не более ${CARD_LIMITS.perSlide} карточек, считая вложенные` },
+  };
+}
+
+/** Фрагменты слайда без лишних полей — для подсчёта карточек. */
+const slideContents = (slideId, select = { type: true, data: true }) =>
+  prisma.theoryContent.findMany({ where: { slideId }, select });
 
 /** Слайд + проверка, что его блок — «Теория». */
 async function loadSlide(res, slideId) {
@@ -97,6 +117,13 @@ export async function createContent(req, res) {
     return res.status(400).json({ message: 'Ошибка валидации', errors: { data: normalized.message } });
   }
 
+  // Новая карточка добавляет на слайд себя и свои подкарточки (п. 2, 7 ТЗ)
+  if (type === 'card') {
+    const rows = await slideContents(slideId);
+    const limitError = cardsLimitError([...rows, { type, data: normalized.data }]);
+    if (limitError) return res.status(400).json(limitError);
+  }
+
   const order = await getNextOrder(prisma.theoryContent, { slideId });
 
   const content = await prisma.theoryContent.create({
@@ -119,7 +146,13 @@ export async function createContent(req, res) {
 export async function updateContent(req, res) {
   const existing = await prisma.theoryContent.findUnique({
     where: { id: req.params.id },
-    select: { id: true, type: true, data: true, slide: { select: { block: { select: { type: true } } } } },
+    select: {
+      id: true,
+      slideId: true,
+      type: true,
+      data: true,
+      slide: { select: { block: { select: { type: true } } } },
+    },
   });
 
   if (!existing) return notFound(res);
@@ -145,6 +178,15 @@ export async function updateContent(req, res) {
     }
 
     patch.data = normalized.data;
+  }
+
+  // Правка карточки может добавить подкарточки: считаем слайд целиком с новыми
+  // data (п. 2, 7 ТЗ «Карточка») — не больше 20 карточек, включая вложенные
+  if (existing.type === 'card' && patch.data !== undefined) {
+    const rows = await slideContents(existing.slideId, { id: true, type: true, data: true });
+    const next = rows.map((row) => (row.id === existing.id ? { type: row.type, data: patch.data } : row));
+    const limitError = cardsLimitError(next);
+    if (limitError) return res.status(400).json(limitError);
   }
 
   if (req.body.width !== undefined) {

@@ -5,7 +5,7 @@
  * но получает в каждом ответе с TheoryContent (см. «Архитектура» п. 2.2).
  */
 
-import { docFromText, emptyDoc, isTiptapDoc } from './tiptap.js';
+import { docFromInput, docFromText, docToText, emptyDoc, isTiptapDoc } from './tiptap.js';
 import { AUDIO_MIME_ALIASES, AUDIO_MIME_EXT } from './uploads.js';
 import { FILL_DEFAULT, normalizeFill } from './fill.js';
 import { normalizeBorder } from './border.js';
@@ -15,6 +15,8 @@ export const CURRENT_DATA_VERSION = 1;
 
 /** Типы фрагментов контента слайда. */
 export const CONTENT_TYPES = [
+  // Карточка-контейнер (ТЗ «Карточка»): только в «Теории», в меню — первым пунктом
+  'card',
   'text',
   'table',
   'image',
@@ -55,6 +57,32 @@ export const CODE_LANGUAGES = [
 /** Ограничения размеров для таблиц и чек-листов. */
 export const CONTENT_LIMITS = { tableColumns: 6, tableRows: 30, checklistItems: 100 };
 
+/* ------------------------------------------------------------- карточка (ТЗ «Карточка») */
+
+/**
+ * Лимиты карточки-контейнера (п. 2, 7 ТЗ «Карточка»): фрагментов внутри одной
+ * карточки, карточек на слайд (считая вложенные) и уровней вложенности.
+ * Два уровня — карточка и подкарточка; внутри подкарточки других карточек нет.
+ */
+export const CARD_LIMITS = { contents: 50, perSlide: 20, levels: 2 };
+
+/** Иконки шапки карточки (белый список, п. 2 ТЗ). */
+export const CARD_ICONS = ['none', 'book', 'scale', 'doc', 'graduation', 'chart', 'archive'];
+
+/** Название карточки для поиска и «Содержания» — не длиннее 500 символов. */
+export const CARD_TITLE_LIMIT = 500;
+
+/** Внутренние отступы тела карточки, px (п. 2 ТЗ: 8–32). */
+export const CARD_PADDING = { min: 8, max: 32, default: 16 };
+
+/** Идентификатор вложенного фрагмента: клиентский или сгенерированный сервером. */
+const CARD_FRAGMENT_ID = /^[A-Za-z0-9_-]{1,64}$/;
+
+const cardFragmentId = (value, index) => {
+  const id = typeof value === 'string' ? value.trim() : '';
+  return CARD_FRAGMENT_ID.test(id) ? id : `card-fragment-${index + 1}`;
+};
+
 /** Поля TheoryContent, которые отдаём клиенту (dataVersion обязателен). */
 export const CONTENT_SELECT = {
   id: true,
@@ -74,6 +102,20 @@ export { emptyDoc };
 /** Данные по умолчанию для нового фрагмента контента. */
 export function defaultContentData(type) {
   switch (type) {
+    case 'card':
+      // Карточка-контейнер: название (Tiptap), шапка, отступы и вложения.
+      // Своей панели оформления (data.style) у карточки нет (решение заказчика):
+      // заливка и рамка — общие механизмы «Заливка» (data.fill) и «Рамка»
+      // (data.border, data.cardBorder) фрагмента.
+      return {
+        titleDoc: emptyDoc(),
+        title: '',
+        collapsed: false,
+        header: { icon: 'none', showToggle: true },
+        padding: CARD_PADDING.default,
+        contents: [],
+        fill: { ...FILL_DEFAULT },
+      };
     case 'text':
     case 'important':
       return emptyDoc();
@@ -907,17 +949,199 @@ export function normalizeImportantStyle(value) {
   };
 }
 
+/* ------------------------------------------------------------- карточка (нормализация) */
+
+/** Шапка карточки: иконка из белого списка и стрелка сворачивания (п. 2 ТЗ). */
+function normalizeCardHeader(value) {
+  const source = isPlainObject(value) ? value : {};
+
+  return {
+    icon: oneOf(source.icon, CARD_ICONS, 'none'),
+    showToggle: source.showToggle !== false,
+  };
+}
+
+/** Пустой Tiptap-документ (одни пустые абзацы) — названия ещё нет. */
+function isBlankDoc(doc) {
+  const nodes = Array.isArray(doc?.content) ? doc.content : [];
+  return nodes.every((node) => node?.type === 'paragraph' && (node.content?.length ?? 0) === 0);
+}
+
+/**
+ * Название карточки — Tiptap-документ (titleDoc) и простой текст из него.
+ * Пустое название допустимо (п. 9 ТЗ): тогда title — пустая строка.
+ * Если документа нет (или он пустой), а title пришёл строкой — документ собирается
+ * из строки, как у памятки: так работают ручной ввод и старые архивы.
+ */
+function normalizeCardTitleDoc(data) {
+  const given =
+    data.titleDoc !== undefined &&
+    data.titleDoc !== null &&
+    data.titleDoc !== '' &&
+    !(isTiptapDoc(data.titleDoc) && isBlankDoc(data.titleDoc));
+
+  return docFromInput(given ? data.titleDoc : data.title);
+}
+
+/**
+ * Карточка-контейнер (ТЗ «Карточка», п. 2): название, шапка, отступы и вложенные
+ * фрагменты. Уровней два: во вложенной карточке (depth = 2) других карточек быть
+ * не может — 400 «Вложенная карточка не допускается». Вложенная карточка всегда
+ * во всю ширину внешней (width = 100), её содержимое нормализуется теми же
+ * правилами, что и у обычного фрагмента слайда.
+ *
+ * Оформление самой карточки — общие поля фрагмента: data.fill (заливка карточки
+ * целиком: шапка и тело), data.border (её рамка) и data.cardBorder (рамка
+ * карточки фрагмента). Вложенные фрагменты сохраняют своё оформление: заливку,
+ * рамку и у «Важного» — data.important (п. 4.2 ТЗ) — карточка его не переписывает.
+ */
+function normalizeCard(data, depth = 1) {
+  const title = normalizeCardTitleDoc(data);
+  if (!title.ok) return { ok: false, message: `Карточка: название — ${title.message}` };
+
+  const items = Array.isArray(data.contents) ? data.contents : [];
+
+  if (items.length > CARD_LIMITS.contents) {
+    return { ok: false, message: `Карточка: не более ${CARD_LIMITS.contents} фрагментов` };
+  }
+
+  const contents = [];
+
+  for (const [index, item] of items.entries()) {
+    const label = `Карточка: фрагмент ${index + 1}`;
+
+    if (!isPlainObject(item)) return { ok: false, message: `${label} — ожидается объект` };
+
+    if (!CONTENT_TYPES.includes(item.type)) {
+      return {
+        ok: false,
+        message: `${label} — тип: допустимые значения ${CONTENT_TYPES.join(', ')}`,
+      };
+    }
+
+    if (item.type === 'card' && depth >= CARD_LIMITS.levels) {
+      return { ok: false, message: 'Вложенная карточка не допускается' };
+    }
+
+    if (item.type !== 'card' && item.width !== undefined && !CONTENT_WIDTHS.includes(item.width)) {
+      return {
+        ok: false,
+        message: `${label} — ширина: допустимые значения ${CONTENT_WIDTHS.join(', ')}`,
+      };
+    }
+
+    const nested = normalizeContentData(
+      item.type,
+      item.data,
+      item.type === 'card' ? depth + 1 : depth,
+    );
+    if (!nested.ok) return { ok: false, message: `${label} — ${nested.message}` };
+
+    contents.push({
+      id: cardFragmentId(item.id, index),
+      type: item.type,
+      // Вложенная карточка всегда во всю ширину внешней (п. 2 ТЗ)
+      width: item.type === 'card' ? 100 : item.width ?? 100,
+      data: nested.data,
+    });
+  }
+
+  return {
+    ok: true,
+    data: {
+      titleDoc: title.doc,
+      title: docToText(title.doc).slice(0, CARD_TITLE_LIMIT),
+      // Свёрнутость — только вид (п. 2 ТЗ): на печать и поиск не влияет
+      collapsed: data.collapsed === true,
+      header: normalizeCardHeader(data.header),
+      padding: asInt(data.padding, CARD_PADDING.min, CARD_PADDING.max, CARD_PADDING.default),
+      contents,
+      // «Заливка» и «Рамка» — общие механизмы фрагментов (решение заказчика:
+      // своей панели style у карточки нет): fill красит карточку целиком
+      // (шапку и тело), border — её рамка, cardBorder — рамка карточки фрагмента
+      fill: normalizeFill(data.fill),
+      border: normalizeBorder(data.border),
+    },
+  };
+}
+
+/**
+ * Карточки на слайде (п. 2, 7 ТЗ «Карточка»): каждая карточка верхнего уровня
+ * плюс вложенные в неё подкарточки. Остальные фрагменты не считаются.
+ *
+ * contents — фрагменты слайда (или тела памятки) в виде { type, data }; лимит
+ * 20 карточек проверяют слайд и импорт (contentController, courseArchive).
+ */
+export function countSlideCards(contents) {
+  const list = Array.isArray(contents) ? contents : [];
+
+  return list.reduce((total, item) => {
+    if (!isPlainObject(item) || item.type !== 'card') return total;
+
+    const nested = Array.isArray(item.data?.contents) ? item.data.contents : [];
+    return total + 1 + nested.filter((child) => isPlainObject(child) && child.type === 'card').length;
+  }, 0);
+}
+
+/**
+ * Плоский список карточек слайда для «Содержания» (п. 3.2 ТЗ «Карточка»):
+ * { id, title, parentId, order }.
+ *
+ * - id — id фрагмента: у карточки слайда это id TheoryContent (он же
+ *   data-content-id на странице), у подкарточки — id внутри data.contents;
+ * - title — простой текст названия, '' у карточки без названия (подпись
+ *   «Карточка без названия» рисует клиент);
+ * - parentId — id внешней карточки или null;
+ * - order — позиция в списке (0, 1, 2…): подкарточки идут сразу за своей
+ *   внешней карточкой, поэтому клиенту не нужен обход дерева.
+ *
+ * contents — фрагменты слайда в виде { id, type, data }, как их отдаёт
+ * GET /api/slides.
+ */
+export function flattenSlideCards(contents) {
+  const list = Array.isArray(contents) ? contents : [];
+  const cards = [];
+
+  const titleOf = (data) => (typeof data?.title === 'string' ? data.title : '');
+
+  for (const item of list) {
+    if (!isPlainObject(item) || item.type !== 'card') continue;
+
+    const id = typeof item.id === 'string' ? item.id : '';
+    cards.push({ id, title: titleOf(item.data), parentId: null, order: cards.length });
+
+    const nested = Array.isArray(item.data?.contents) ? item.data.contents : [];
+
+    for (const child of nested) {
+      if (!isPlainObject(child) || child.type !== 'card') continue;
+
+      cards.push({
+        id: typeof child.id === 'string' ? child.id : '',
+        title: titleOf(child.data),
+        parentId: id,
+        order: cards.length,
+      });
+    }
+  }
+
+  return cards;
+}
+
 /**
  * Проверка и нормализация data для указанного типа.
  * Возвращает { ok: true, data } либо { ok: false, message }.
+ *
+ * depth — уровень вложенности для карточки: 1 — на слайде, 2 — внутри карточки
+ * (третий уровень запрещён, п. 2 ТЗ «Карточка»). Наружу параметр не выходит:
+ * контроллеры и архивы зовут normalizeContentData(type, data).
  *
  * Рамка карточки фрагмента (ТЗ «Рамка», п. 3.1, подзадача 10) — своя у любого
  * фрагмента: data.cardBorder, независимо от рамки его тела (data.border).
  * Карточка обводится целиком, поэтому поле есть у всех типов, старые записи
  * без него получают пустую рамку («Без рамки»).
  */
-export function normalizeContentData(type, data) {
-  const result = normalizeContentDataBody(type, data);
+export function normalizeContentData(type, data, depth = 1) {
+  const result = normalizeContentDataBody(type, data, depth);
   if (!result.ok) return result;
 
   return {
@@ -927,7 +1151,7 @@ export function normalizeContentData(type, data) {
 }
 
 /** Тело normalizeContentData: проверка и нормализация data по типу фрагмента. */
-function normalizeContentDataBody(type, data) {
+function normalizeContentDataBody(type, data, depth = 1) {
   if (data === undefined || data === null) {
     return { ok: true, data: defaultContentData(type) };
   }
@@ -960,6 +1184,10 @@ function normalizeContentDataBody(type, data) {
   // Аудио — единственный тип, который проверяет ссылку и выравнивание строго
   // (400 вместо подстановки значения по умолчанию).
   if (type === 'audio') return normalizeAudio(merged);
+
+  // Карточка сама проверяет вложения (лимиты, уровни, ширину) и передаёт уровень
+  // вложенности внутрь, поэтому depth идёт параметром, а не через merged.
+  if (type === 'card') return normalizeCard(merged, depth);
 
   return { ok: true, data: normalize ? normalize(merged) : merged };
 }

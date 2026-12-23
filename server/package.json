@@ -14,7 +14,8 @@
     "check:image": "node scripts/check-image.mjs",
     "check:audio": "node scripts/check-audio.mjs",
     "check:fill": "node scripts/check-fill.mjs",
-    "check:border": "node scripts/check-border.mjs"
+    "check:border": "node scripts/check-border.mjs",
+    "check:card": "node scripts/check-card.mjs"
   },
   "prisma": {
     "seed": "node prisma/seed.js"

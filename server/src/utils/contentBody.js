@@ -72,6 +72,12 @@ export function normalizeContentBody(value) {
         return { ok: false, message: `${label}: тип — допустимые значения ${CONTENT_TYPES.join(', ')}` };
       }
 
+      // Карточка-контейнер — только у «Теории» (п. 3.1 ТЗ «Карточка»):
+      // в памятке и глоссарии 400, как у прочих неподходящих типов.
+      if (item.type === 'card') {
+        return { ok: false, message: `${label}: карточка доступна только в блоке «Теория»` };
+      }
+
       if (item.width !== undefined && !CONTENT_WIDTHS.includes(item.width)) {
         return { ok: false, message: `${label}: ширина — допустимые значения ${CONTENT_WIDTHS.join(', ')}` };
       }
