@@ -143,7 +143,7 @@ cd client && npm run build
 ## Структура
 
 - `server/src` — Express: `app.js` (сборка приложения), `index.js` (запуск), `controllers/`, `routes/`, `middleware/`, `utils/`.
-- `client/src` — React: `api/axios.js`, `api/files.js` (загрузка картинок, видео и аудио), `store/` (auth, ui, editor, note, link, help, course, block, content, test, memo, glossary, theme, print, fill), `pages/`, `utils/` (helpers, csv, table, image, audio, audioPlayer, testDraft, themes, search, listNumbering, notes, links, plainText, code, dialog, router, fill, palette), `components/ui/` (Button, Input, Icon, Menu, Modal, ConfirmModal), `components/course/` (CourseCard, CourseGrid, CourseModal, AddCourseCard), `components/block/` (BlockCard, BlockList, BlockPreview, BlockSettingsModal, BlockPlaceholder, HelpModal), `components/editor/` (TheoryBlock, DocumentSearch, TestBlock, MemoBlock, GlossaryBlock, SlideGrid, Navigation, TiptapEditor, `extensions/` — многоуровневые списки, примечания и ссылки, `toolbar/` — в том числе `LinksGroup.jsx` и `LinkDialog.jsx`), `components/layout/` (Header, ModeToggle, BackLink), `components/test/`, `components/memo/`, `components/glossary/`, `components/theme/` (ThemeCard, ThemeEditor, ColorField, ThemePreview), `components/content/` (ContentRenderer, ContentEditor, AudioBubble, DialogView, CodeSurface, RichText, NoteTip, useAutoSave, useInternalLink, `editors/` — Image, Video, Audio, Table, CellEditor, Checklist, Code, Dialog, RichInput), `styles/`.
+- `client/src` — React: `api/axios.js`, `api/files.js` (загрузка картинок, видео и аудио), `store/` (auth, ui, editor, note, link, help, course, block, content, test, memo, glossary, theme, print, fill), `pages/`, `utils/` (helpers, csv, table, image, audio, audioPlayer, testDraft, themes, search, listNumbering, notes, links, plainText, code, dialog, router, fill, palette, contentLabel), `components/ui/` (Button, Input, Icon, Menu, Modal, ConfirmModal), `components/course/` (CourseCard, CourseGrid, CourseModal, AddCourseCard), `components/block/` (BlockCard, BlockList, BlockPreview, BlockSettingsModal, BlockPlaceholder, HelpModal), `components/editor/` (TheoryBlock, DocumentSearch, SlideOutline, useActiveContent, TestBlock, MemoBlock, GlossaryBlock, SlideGrid, Navigation, TiptapEditor, `extensions/` — многоуровневые списки, примечания и ссылки, `toolbar/` — в том числе `LinksGroup.jsx` и `LinkDialog.jsx`), `components/layout/` (Header, ModeToggle, BackLink), `components/test/`, `components/memo/`, `components/glossary/`, `components/theme/` (ThemeCard, ThemeEditor, ColorField, ThemePreview), `components/content/` (ContentRenderer, ContentEditor, AudioBubble, DialogView, CodeSurface, RichText, NoteTip, useAutoSave, useInternalLink, `editors/` — Image, Video, Audio, Table, CellEditor, Checklist, Code, Dialog, RichInput), `styles/`.
 
 ## Модалки
 
@@ -1713,5 +1713,109 @@ apply })`); клик мимо снимает цель (`clearTarget`). Виды 
   `check-image` — 36/36, `check-help` — 37/37; `check:render` — 636/636,
   `check:editor` — 227/227, `check:fill` — 178/178, `check:border` — 82/82,
   `check:theme` — 26/26, `check:search` — 58/58, `npm run build` — успешно.
+
+
+## Содержание слайда
+
+В правой панели теории (`.theory__side`) под списком слайдов появился второй
+блок — «Содержание слайда» (`components/editor/SlideOutline.jsx`): пункты
+активного слайда в порядке `contents` (он же порядок рядов после
+`buildContentRows`). Клик по пункту плавно прокручивает к карточке
+`[data-content-id]` и подсвечивает её `content-card--found` на 2,4 с — тем же
+механизмом, что поиск по документу (Шаг 17). Сервер, API и модель данных не
+менялись: `contents` уже лежат в `contentStore`.
+
+### Подписи фрагментов
+
+`client/src/utils/contentLabel.js` — `contentLabel(content)` и
+`truncateContentLabel(value, max)` (`CONTENT_LABEL_LENGTH = 42`, пробелы
+схлопываются, длинный текст обрезается с `…`): единое имя фрагмента для
+навигации, поиска и справки, чтобы одна и та же строка не собиралась в трёх
+местах по-разному. Правила:
+
+- `text` / `important` — первый текст документа (`docToText`), иначе «Текст» /
+  «Важное»;
+- `image` — `alt`, иначе «Картинка»; `video` — подпись, иначе «Видео»;
+- `table` — первая ячейка строки заголовка (если `headerRow`), иначе «Таблица»;
+- `checklist` — заголовок чек-листа, иначе «Чек-лист»;
+- `code` — имя файла, иначе «Код»;
+- `replica` — имя первого персонажа (`normalizeDialogData`, старый формат —
+  одна реплика), иначе «Диалог»;
+- `audio` — `title`, иначе имя файла из ссылки (`audioFileName`; адрес целиком
+  не годится — `/uploads/` у всех одинаков), иначе «Аудио».
+
+`utils/search.js` и `DocumentSearch` берут подпись оттуда же: набор полей
+поиска и сниппеты не изменились (регресс исключён `check:search`).
+
+### Список и активный пункт
+
+`SlideOutline.jsx` (пропсы `contents`, `activeId`, `onSelect`) —
+`<section class="slide-outline">` с заголовком «Содержание слайда», счётчиком
+фрагментов и `<ol id="slide-outline-list">`. Пункт — `<button type="button">`
+с точкой-маркером типа (`data-content-type`, цвет из `--color-content-*` в
+`styles/themes.css`), подписью и `aria-current="true"` у активного; подсказка —
+название типа (`getContentTypeLabel`). Пустое состояние — «На слайде пока нет
+фрагментов» и счётчик `0`, кнопки и списка при этом нет.
+
+`useActiveContent.js` ведёт активный пункт: `IntersectionObserver` с
+`rootMargin: -<offset>px 0px -55% 0px`, где `offset` — та же формула, что у
+`scroll-margin-top` (`--app-header-h + --toolbar-h + 16px`; в чтении
+`--toolbar-h` равен нулю, поэтому отступ сам меньше). В `rootMargin` работает
+только px, поэтому переменные читает `contentTopOffset()`. Клик по пункту
+выставляет активный сразу (`select`) — список работает и без обозревателя
+(jsdom, старый браузер). Смена слайда или состава перестраивает список и
+сбрасывает активный на первый фрагмент; автосохранение, которое пересобирает
+слайд, выбор не сбрасывает (`idsKey`).
+
+Прокрутку и подсветку делает `TheoryBlock`: `handleOutlineSelect` вызывает
+`selectContent`, ставит `foundContentId` (тот же таймер 2,4 с, что у поиска) и
+`scrollIntoView({ behavior: 'smooth', block: 'start' })` — цель не прячется под
+шапкой и тулбаром за счёт `scroll-margin-top`. Переключение слайда во время
+подсветки снимает её вместе с таймером (исключение — переход по результату
+поиска на другой слайд, `foundSlide`). Клик по пункту идёт мимо
+`useListReorder`, поэтому drag карточки и строки слайда не начинается.
+
+### Узкие экраны, чтение и печать
+
+- На ≤900px `.theory__side` по-прежнему уходит под слайд, а список
+  сворачивается: видна кнопка «Показать содержание слайда» (`.outline-toggle`,
+  `aria-expanded`, `aria-controls="slide-outline-list"`), класс
+  `.slide-outline__list.is-open` раскрывает список — как «Список терминов» в
+  глоссарии. На десктопе кнопки нет (`.outline-toggle { display: none }`).
+- Длинная подпись остаётся в одну строку с многоточием (`text-overflow:
+  ellipsis`, `min-width: 0` у кнопки и подписи), поэтому на 375 px панель не
+  распирает; точка-маркер — 8 px, круглая.
+- В чтении (`uiMode = view`, роль `reader`) список есть, тулбара нет — отступ
+  считается от `--toolbar-h: 0px`, а `content-card--view` сохраняет
+  `data-content-id` и `scroll-margin-top`.
+- Печать (`styles/print.css`): `.slide-outline` скрыт, подсветка
+  `.content-card--found` не печатается, `@page A4` не менялся.
+
+### Проверки содержания слайда
+
+- `client/scripts/render-check.mjs` (`npm run check:render`) — 654 проверки:
+  блок стоит под `slide-list`, заголовок и счётчик, пункты и `aria-current`,
+  разметка кнопки и списка, подписи всех девяти типов через `SlideOutline`
+  (`text`, `important`, `image`, `video`, `table`, `checklist`, `code`,
+  `replica`, `audio`), один фрагмент, пустой слайд, `content-card--found`
+  только у цели, чтение; в jsdom — клик прокручивает к `content-2`
+  (`behavior: 'smooth'`) и подсвечивает его, кнопка открывает и закрывает
+  список, `rootMargin` наблюдателя считается по `--app-header-h` и
+  `--toolbar-h` и пересчитывается, когда высота тулбара меняется.
+- `client/scripts/responsive-check.mjs` (`npm run check:responsive`) — 86
+  проверок (раздел 10): кнопка только на ≤900px, `.is-open`, `scroll-margin-top`
+  и `rootMargin` по одной формуле, пересчёт линии по `resize` и стилю `:root`,
+  точка 8 px и обрезка подписи на 375 px, девять цветов точек из переменных
+  темы в обеих темах, правила печати.
+- `client/scripts/search-check.mjs` (`npm run check:search`) — 58 проверок:
+  `contentLabel` даёт те же подписи, что ждёт поиск.
+- `client/scripts/editor-check.mjs` (`npm run check:editor`) — 236 проверок: в
+  живом `TheoryBlock` список под `slide-list`, клик по пункту прокручивает и
+  подсвечивает, но не начинает drag карточки и строки, кнопка сворачивает и
+  разворачивает список, переключение слайда перестраивает список и сбрасывает
+  активный пункт.
+- Прогон после подзадач 1–5: `check:render` — 654/654, `check:responsive` —
+  86/86, `check:search` — 58/58, `check:editor` — 236/236, `npm run build` —
+  успешно.
 
 

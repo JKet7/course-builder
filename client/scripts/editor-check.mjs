@@ -1035,6 +1035,88 @@ try {
     menuReopened && closedByOutsideClick && closedByEscape,
   );
 
+  // «Содержание слайда» (ТЗ, п. 3.1, 3.4, 9): список фрагментов активного
+  // слайда в правой панели. Клик по пункту прокручивает к карточке
+  // [data-content-id], подсвечивает её и не запускает drag карточки.
+  const scrollCalls = [];
+  dom.window.HTMLElement.prototype.scrollIntoView = function scrollIntoView(options) {
+    scrollCalls.push({ id: this.getAttribute('data-content-id'), options });
+  };
+
+  const outline = host.querySelector('.theory__side .slide-outline');
+  const outlineButtons = () => [...host.querySelectorAll('.slide-outline__btn')];
+  const outlineLabels = () =>
+    outlineButtons()
+      .map((button) => button.querySelector('.slide-outline__label')?.textContent)
+      .join('|');
+
+  check(
+    'содержание слайда: список под списком слайдов, по пункту на фрагмент',
+    Boolean(outline) &&
+      Boolean(host.querySelector('.slide-list')?.compareDocumentPosition(outline) & Node.DOCUMENT_POSITION_FOLLOWING) &&
+      outline.querySelector('.slide-outline__count')?.textContent === '3' &&
+      outlineButtons().length === 3,
+    `пунктов: ${outlineButtons().length}, счётчик: ${outline.querySelector('.slide-outline__count')?.textContent}`,
+  );
+  check(
+    'содержание слайда: подписи и типы пунктов',
+    outlineLabels() === 'Текст|Чек-лист|Важное правило' &&
+      outlineButtons()
+        .map((button) => button.getAttribute('data-content-type'))
+        .join('|') === 'text|checklist|important',
+    outlineLabels(),
+  );
+  check(
+    'содержание слайда: первый пункт активен сразу',
+    outlineButtons()[0]?.getAttribute('aria-current') === 'true' &&
+      outlineButtons()[0]?.classList.contains('is-active'),
+  );
+
+  // Клик по третьему пункту: прокрутка к карточке, подсветка, активный пункт
+  const outlineTarget = outlineButtons()[2];
+  outlineTarget?.dispatchEvent(new dom.window.MouseEvent('pointerdown', { bubbles: true }));
+  outlineTarget?.dispatchEvent(new dom.window.MouseEvent('pointermove', { bubbles: true }));
+  outlineTarget?.dispatchEvent(new dom.window.MouseEvent('pointerup', { bubbles: true }));
+  outlineTarget?.click();
+  await tick();
+
+  check(
+    'содержание слайда: клик прокручивает к карточке [data-content-id]',
+    scrollCalls.length === 1 &&
+      scrollCalls[0].id === 'content-3' &&
+      scrollCalls[0].options?.behavior === 'smooth',
+    JSON.stringify(scrollCalls.map((call) => ({ id: call.id, options: call.options }))),
+  );
+  check(
+    'содержание слайда: клик ставит content-card--found и активный пункт',
+    Boolean(host.querySelector('[data-content-id="content-3"]')?.classList.contains('content-card--found')) &&
+      outlineButtons()[2]?.getAttribute('aria-current') === 'true' &&
+      host.querySelectorAll('.slide-outline__btn.is-active').length === 1,
+  );
+  check(
+    'содержание слайда: клик по пункту не начинает drag карточки',
+    !host.querySelector('.content-card.is-dragging') &&
+      !host.querySelector('.slide-list__item.is-dragging') &&
+      !host.querySelector('.row-drag-ghost') &&
+      !document.body.classList.contains('row-dragging'),
+  );
+
+  // Кнопка «Показать содержание слайда» (≤900px): aria-expanded и класс is-open
+  const outlineToggle = host.querySelector('.outline-toggle');
+  const outlineList = host.querySelector('.slide-outline__list');
+  outlineToggle?.click();
+  await tick();
+  const outlineOpened = outlineToggle?.getAttribute('aria-expanded') === 'true' && outlineList?.classList.contains('is-open');
+  outlineToggle?.click();
+  await tick();
+  check(
+    'содержание слайда: кнопка «Показать содержание слайда» открывает и закрывает список',
+    outlineOpened &&
+      outlineToggle?.getAttribute('aria-expanded') === 'false' &&
+      !outlineList?.classList.contains('is-open'),
+    JSON.stringify({ expanded: outlineToggle?.getAttribute('aria-expanded'), className: outlineList?.className }),
+  );
+
   // «Важное»: фон блока переехал в общую кнопку «Заливка» (ТЗ «Заливка»,
   // п. 2, 4.7), а рамка — в общую кнопку «Рамка» (ТЗ «Рамка», п. 3.5, 5.5):
   // своей панели рамки у блока больше нет. Старый фон
@@ -2014,6 +2096,76 @@ try {
       audioHost.querySelector('select.audio-bubble__speed')?.value === '1.5',
     `rate=${retriedAudio?.playbackRate} | select=${audioHost.querySelector('select.audio-bubble__speed')?.value}`,
   );
+
+  // Переключение слайда перестраивает «Содержание слайда» (ТЗ, п. 3.4): пункты
+  // нового активного слайда, активный — первый фрагмент, старая подсветка снята.
+  const savedSlides = useContentStore.getState().slides;
+  const savedActiveSlideId = useContentStore.getState().activeSlideId;
+  const secondSlide = {
+    id: 'slide-2',
+    blockId: 'block-1',
+    title: 'Основы',
+    order: 1,
+    contentCount: 2,
+    contents: [
+      {
+        id: 'content-4',
+        slideId: 'slide-2',
+        type: 'text',
+        data: {
+          type: 'doc',
+          content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Правила на рабочем месте' }] }],
+        },
+        dataVersion: 1,
+        width: 50,
+        order: 0,
+      },
+      {
+        id: 'content-5',
+        slideId: 'slide-2',
+        type: 'checklist',
+        data: {
+          title: 'Чек-лист по ёмкостям',
+          columns: 1,
+          items: [{ id: '1', text: 'Слить жидкость', checked: false }],
+        },
+        dataVersion: 1,
+        width: 50,
+        order: 1,
+      },
+    ],
+  };
+
+  useContentStore.setState({ slides: [...savedSlides, secondSlide] });
+  await tick();
+  const nextSlideButton = [...host.querySelectorAll('.slide-nav button')].find((button) =>
+    button.textContent.includes('Вперёд'),
+  );
+  nextSlideButton?.click();
+  await waitFor(() => outlineButtons().length === 2 && outlineLabels().startsWith('Правила на рабочем месте'));
+
+  check(
+    'содержание слайда: переключение слайда перестраивает список',
+    outlineLabels() === 'Правила на рабочем месте|Чек-лист по ёмкостям' &&
+      outline.querySelector('.slide-outline__count')?.textContent === '2' &&
+      outlineButtons().every((button) => button.getAttribute('data-content-type') !== 'important'),
+    outlineLabels(),
+  );
+  check(
+    'содержание слайда: активный пункт сброшен на первый фрагмент нового слайда',
+    outlineButtons()[0]?.getAttribute('aria-current') === 'true' &&
+      outlineButtons().filter((button) => button.getAttribute('aria-current') === 'true').length === 1 &&
+      !host.querySelector('.content-card--found'),
+    `активный: ${outlineButtons().findIndex((button) => button.getAttribute('aria-current') === 'true')}`,
+  );
+
+  const prevSlideButton = [...host.querySelectorAll('.slide-nav button')].find((button) =>
+    button.textContent.includes('Назад'),
+  );
+  prevSlideButton?.click();
+  await waitFor(() => outlineButtons().length === 3);
+  useContentStore.setState({ slides: savedSlides, activeSlideId: savedActiveSlideId });
+  await tick();
 
   audioRoot.unmount();
   root.unmount();

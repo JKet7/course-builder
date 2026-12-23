@@ -726,6 +726,17 @@
     display: none !important;
   }
 
+  /* «Содержание слайда» — экранная навигация по фрагментам: на бумаге её нет,
+     как и подсветки найденного фрагмента (ТЗ, п. 8, 10.5) */
+  .slide-outline {
+    display: none !important;
+  }
+
+  .content-card--found {
+    border-color: var(--color-border) !important;
+    box-shadow: none !important;
+  }
+
   .app-main {
     max-width: none;
     padding: 0;

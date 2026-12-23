@@ -702,6 +702,159 @@ try {
   check('theory: подписи типов в правке', (theoryHtml.match(/content-card__type/g) ?? []).length === 3);
   check('theory: «плюсики» добавления', theoryHtml.includes('content-plus'));
 
+  // 9a. «Содержание слайда» (ТЗ, п. 3.1): второй список правой панели — под
+  // списком слайдов, по одному пункту на фрагмент активного слайда.
+  const outlineAt = theoryHtml.indexOf('class="slide-outline"');
+  const slideListAt = theoryHtml.indexOf('class="slide-list"');
+  const sideEndAt = theoryHtml.indexOf('</aside>', slideListAt);
+
+  check(
+    'содержание слайда: блок под списком слайдов в панели теории',
+    slideListAt > -1 && outlineAt > slideListAt && outlineAt < sideEndAt,
+    `slide-list@${slideListAt}, slide-outline@${outlineAt}, /aside@${sideEndAt}`,
+  );
+  check(
+    'содержание слайда: заголовок, счётчик и три пункта активного слайда',
+    theoryHtml.includes('Содержание слайда') &&
+      theoryHtml.includes('slide-outline__count">3<') &&
+      (theoryHtml.match(/class="slide-outline__btn/g) ?? []).length === 3,
+  );
+  check(
+    'содержание слайда: первый пункт активен и помечен aria-current',
+    theoryHtml.includes('slide-outline__btn is-active') &&
+      (theoryHtml.match(/aria-current="true"/g) ?? []).length === 1,
+  );
+  check(
+    'содержание слайда: у пунктов тип, точка-маркер и подпись',
+    ['text', 'important', 'checklist'].every((type) => theoryHtml.includes(`data-content-type="${type}"`)) &&
+      (theoryHtml.match(/class="slide-outline__dot"/g) ?? []).length === 3 &&
+      theoryHtml.includes('slide-outline__label">Текст теории<') &&
+      theoryHtml.includes('slide-outline__label">Важное правило<') &&
+      theoryHtml.includes('slide-outline__label">Чек-лист<'),
+  );
+
+  // Кнопка-переключатель списка (ТЗ, п. 3.3): в разметке есть всегда, на
+  // десктопе скрыта стилями (см. responsive-check), на ≤900px открывает список.
+  const outlineToggleHtml = theoryHtml.match(/<button[^>]*class="[^"]*outline-toggle[^"]*"[^>]*>/)?.[0] ?? '';
+  check(
+    'содержание слайда: кнопка «Показать содержание слайда» с aria-expanded и aria-controls',
+    outlineToggleHtml.includes('aria-expanded="false"') &&
+      outlineToggleHtml.includes('aria-controls="slide-outline-list"') &&
+      theoryHtml.includes('Показать содержание слайда') &&
+      theoryHtml.includes('id="slide-outline-list"') &&
+      theoryHtml.includes('aria-label="Фрагменты слайда"'),
+    outlineToggleHtml,
+  );
+
+  // Подписи всех девяти типов фрагментов (ТЗ, п. 3.2): та же таблица, что у
+  // поиска и справки, — общий хелпер contentLabel.
+  const { default: SlideOutline } = await vite.ssrLoadModule('/src/components/editor/SlideOutline.jsx');
+  const outlineContents = [
+    { id: 'outline-text', type: 'text', data: docWith('Правила охраны труда') },
+    { id: 'outline-important', type: 'important', data: docWith('Важное правило') },
+    { id: 'outline-image', type: 'image', data: { alt: 'Схема эвакуации', url: '/uploads/a.png' } },
+    { id: 'outline-video', type: 'video', data: { url: 'https://youtu.be/abc', caption: 'Инструктаж по ёмкостям' } },
+    {
+      id: 'outline-table',
+      type: 'table',
+      data: {
+        columns: 2,
+        rows: 2,
+        cells: [
+          ['Срок', 'Значение'],
+          ['Проверка', 'Раз в год'],
+        ],
+        headerRow: true,
+      },
+    },
+    {
+      id: 'outline-checklist',
+      type: 'checklist',
+      data: { title: 'Чек-лист по ёмкостям', columns: 1, items: [{ id: '1', text: 'Слить', checked: false }] },
+    },
+    { id: 'outline-code', type: 'code', data: { language: 'javascript', filename: 'rules.js', code: 'const a = 1;' } },
+    { id: 'outline-replica', type: 'replica', data: { character: 'Инспектор', side: 'left', text: 'Проверьте срок' } },
+    {
+      id: 'outline-audio',
+      type: 'audio',
+      data: { url: '/uploads/voice%20note.mp3', title: 'Озвучка инструктажа', duration: 65 },
+    },
+  ];
+  const outlineLabels = [
+    'Правила охраны труда',
+    'Важное правило',
+    'Схема эвакуации',
+    'Инструктаж по ёмкостям',
+    'Срок',
+    'Чек-лист по ёмкостям',
+    'rules.js',
+    'Инспектор',
+    'Озвучка инструктажа',
+  ];
+  const outlineAll = render(SlideOutline, '/', { contents: outlineContents, activeId: 'outline-image' });
+  const missingLabels = outlineLabels.filter((label) => !outlineAll.includes(`slide-outline__label">${label}<`));
+
+  check(
+    'содержание слайда: подписи всех девяти типов фрагментов',
+    missingLabels.length === 0 &&
+      outlineContents.every((content) => outlineAll.includes(`data-content-type="${content.type}"`)) &&
+      (outlineAll.match(/class="slide-outline__btn/g) ?? []).length === 9,
+    missingLabels.join(', ') || 'все на месте',
+  );
+  check('содержание слайда: счётчик совпадает с числом фрагментов', outlineAll.includes('slide-outline__count">9<'));
+  check(
+    'содержание слайда: активный пункт — по activeId, у пункта подсказка типа',
+    (outlineAll.match(/aria-current="true"/g) ?? []).length === 1 &&
+      /class="slide-outline__btn is-active"[^>]*data-content-type="image"/.test(outlineAll) &&
+      outlineAll.includes('title="Картинка"'),
+  );
+
+  const outlineSingle = render(SlideOutline, '/', {
+    contents: [outlineContents[3]],
+    activeId: 'outline-video',
+  });
+  check(
+    'содержание слайда: один фрагмент — один пункт, активен сразу',
+    (outlineSingle.match(/class="slide-outline__btn/g) ?? []).length === 1 &&
+      outlineSingle.includes('slide-outline__count">1<') &&
+      outlineSingle.includes('aria-current="true"'),
+  );
+
+  const outlineEmpty = render(SlideOutline, '/', { contents: [], activeId: null });
+  check(
+    'содержание слайда: пустое состояние и счётчик 0',
+    outlineEmpty.includes('На слайде пока нет фрагментов') &&
+      outlineEmpty.includes('slide-outline__count">0<') &&
+      !outlineEmpty.includes('slide-outline__btn') &&
+      !outlineEmpty.includes('outline-toggle'),
+  );
+
+  // Слайд без фрагментов в самом блоке: пустое состояние вместо списка.
+  seed(useContentStore, { activeSlideId: 'slide-2' });
+  const emptySlideTheory = render(TheoryBlock, '/block/block-1', { block: theoryBlock });
+  check(
+    'содержание слайда: слайд без фрагментов — пустое состояние',
+    emptySlideTheory.includes('На слайде пока нет фрагментов') &&
+      emptySlideTheory.includes('slide-outline__count">0<'),
+  );
+  seed(useContentStore, { activeSlideId: 'slide-1' });
+
+  // Подсветка найденного фрагмента (общий механизм с DocumentSearch):
+  // content-card--found получает только целевая карточка, data-content-id
+  // остаётся на месте — по нему и прокручивает «Содержание слайда».
+  const { default: ContentGrid } = await vite.ssrLoadModule('/src/components/content/ContentGrid.jsx');
+  const foundGrid = render(ContentGrid, '/', {
+    contents: sampleContents,
+    canEdit: true,
+    highlightContentId: 'content-2',
+  });
+  check(
+    'содержание слайда: content-card--found только у целевой карточки',
+    (foundGrid.match(/content-card--found/g) ?? []).length === 1 &&
+      /class="content-card[^"]*content-card--found"[^>]*data-content-id="content-2"/.test(foundGrid),
+    foundGrid.match(/<article[^>]*content-card--found[^>]*>/)?.[0] ?? 'карточка не найдена',
+  );
+
   // «Плюсик» последнего ряда вставлял фрагмент туда же, куда нижний (в конец),
   // и в памятке/глоссарии они стояли друг под другом. Теперь «плюсик» есть
   // только у ряда, за которым идёт продолжение: 100 + (50 + 50) — один рядный.
@@ -775,6 +928,13 @@ try {
   check('theory (view): тулбар скрыт', !readerTheory.includes('Добавить контент'));
   check('theory (view): текст и «важное»', readerTheory.includes('Текст теории') && readerTheory.includes('Важное правило'));
   check('theory (view): чек-лист отрисован', readerTheory.includes('content-checklist') && readerTheory.includes('Пункт'));
+  check(
+    'theory (view): «Содержание слайда» на месте, тулбара нет',
+    readerTheory.includes('slide-outline') &&
+      readerTheory.includes('Содержание слайда') &&
+      readerTheory.includes('slide-outline__btn') &&
+      !readerTheory.includes('Добавить контент'),
+  );
   check('theory (view): нет удаления контента', !readerTheory.includes('Удалить фрагмент'));
   check(
     'theory (view): карточки без шапок и типов',
@@ -6331,6 +6491,182 @@ try {
   console.error = originalError;
   console.warn = originalWarn;
   check('route /unknown: редирект без падения', unknownHtml === '');
+
+  // 13. «Содержание слайда» в живом DOM (jsdom): клик по пункту прокручивает
+  // к карточке [data-content-id] и ставит content-card--found (ТЗ, п. 3.1, 9).
+  const { JSDOM } = await import('jsdom');
+  const outlineDom = new JSDOM('<!doctype html><html><body></body></html>', {
+    url: 'http://localhost/',
+    pretendToBeVisual: true,
+  });
+  globalThis.window = outlineDom.window;
+  globalThis.document = outlineDom.window.document;
+  Object.defineProperty(globalThis, 'navigator', { value: outlineDom.window.navigator, configurable: true });
+  globalThis.HTMLElement = outlineDom.window.HTMLElement;
+  globalThis.Node = outlineDom.window.Node;
+  const domGetComputedStyle = outlineDom.window.getComputedStyle.bind(outlineDom.window);
+  // jsdom не отдаёт CSS-переменные из getComputedStyle: высоты шапки и тулбара
+  // (их пишут Header и Toolbar) подставляем сами — тогда проверяется пересчёт
+  // линии активного пункта, когда высоты меняются.
+  const rootHeights = { '--app-header-h': '64px', '--toolbar-h': '0px' };
+  globalThis.getComputedStyle = (element) =>
+    element === outlineDom.window.document.documentElement
+      ? { getPropertyValue: (name) => rootHeights[name] ?? '' }
+      : domGetComputedStyle(element);
+  globalThis.requestAnimationFrame = outlineDom.window.requestAnimationFrame.bind(outlineDom.window);
+  globalThis.cancelAnimationFrame = outlineDom.window.cancelAnimationFrame.bind(outlineDom.window);
+
+  // jsdom не умеет прокручивать — записываем вызовы scrollIntoView.
+  const scrollCalls = [];
+  outlineDom.window.HTMLElement.prototype.scrollIntoView = function scrollIntoView(options) {
+    scrollCalls.push({ id: this.getAttribute('data-content-id'), options });
+  };
+
+  const { createElement } = await import('react');
+  const { createRoot } = await import('react-dom/client');
+
+  useAuthStore.setState({ isEditor: true, isAuthenticated: true });
+  useUiStore.setState({ uiMode: 'edit', modal: null });
+  useContentStore.setState({
+    // Эффект загрузки не должен ходить в сеть во время проверки
+    fetchSlides: async () => [],
+    blockId: 'block-1',
+    activeSlideId: 'slide-1',
+    loading: false,
+    loaded: true,
+    error: null,
+    slides: [
+      {
+        id: 'slide-1',
+        blockId: 'block-1',
+        title: 'Введение',
+        order: 0,
+        contentCount: 2,
+        contents: [
+          {
+            id: 'content-1',
+            slideId: 'slide-1',
+            type: 'text',
+            data: docWith('Текст теории'),
+            dataVersion: 1,
+            width: 100,
+            order: 0,
+          },
+          {
+            id: 'content-2',
+            slideId: 'slide-1',
+            type: 'important',
+            data: {
+              ...docWith('Важное правило'),
+              important: { background: '#FEF3C7', borderColor: '', borderWidth: 2, radius: 8 },
+            },
+            dataVersion: 1,
+            width: 100,
+            order: 1,
+          },
+        ],
+      },
+    ],
+  });
+
+  const outlineHost = outlineDom.window.document.createElement('div');
+  outlineDom.window.document.body.appendChild(outlineHost);
+
+  // Наблюдатель активного пункта: jsdom его не имеет — записываем параметры,
+  // с которыми хук его создаёт (rootMargin считается по шапке и тулбару).
+  const outlineObservers = [];
+  globalThis.IntersectionObserver = class OutlineIntersectionObserver {
+    constructor(callback, options) {
+      this.options = options;
+      outlineObservers.push(options);
+    }
+
+    observe() {}
+
+    disconnect() {}
+  };
+
+  const outlineRoot = createRoot(outlineHost);
+  outlineRoot.render(createElement(TheoryBlock, { block: theoryBlock }));
+
+  const waitForOutline = async (predicate, timeout = 3000) => {
+    const started = Date.now();
+    while (Date.now() - started < timeout) {
+      if (predicate()) return true;
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    return predicate();
+  };
+
+  await waitForOutline(() => Boolean(outlineHost.querySelector('.slide-outline__btn')));
+
+  const outlineButtons = [...outlineHost.querySelectorAll('.slide-outline__btn')];
+  const outlineNode = outlineHost.querySelector('.slide-outline');
+  const slideListNode = outlineHost.querySelector('.slide-list');
+  check(
+    'содержание слайда (dom): список отрисован под списком слайдов',
+    outlineButtons.length === 2 &&
+      Boolean(outlineHost.querySelector('.theory__side .slide-outline')) &&
+      Boolean(
+        slideListNode?.compareDocumentPosition(outlineNode) & outlineDom.window.Node.DOCUMENT_POSITION_FOLLOWING,
+      ),
+    `пунктов: ${outlineButtons.length}`,
+  );
+
+  outlineButtons[1]?.click();
+  await waitForOutline(() => Boolean(outlineHost.querySelector('[data-content-id="content-2"].content-card--found')));
+
+  const foundCard = outlineHost.querySelector('[data-content-id="content-2"]');
+  const activeAfterClick = [...outlineHost.querySelectorAll('.slide-outline__btn')].find(
+    (button) => button.getAttribute('aria-current') === 'true',
+  );
+
+  check(
+    'содержание слайда (dom): клик прокручивает к карточке [data-content-id]',
+    scrollCalls.length === 1 && scrollCalls[0].id === 'content-2' && scrollCalls[0].options?.behavior === 'smooth',
+    JSON.stringify(scrollCalls.map((call) => ({ id: call.id, options: call.options }))),
+  );
+  check(
+    'содержание слайда (dom): клик ставит content-card--found и активный пункт',
+    Boolean(foundCard?.classList.contains('content-card--found')) &&
+      activeAfterClick?.getAttribute('data-content-type') === 'important' &&
+      activeAfterClick?.classList.contains('is-active'),
+    foundCard?.className ?? 'карточка не найдена',
+  );
+
+  // Переключатель списка для ≤900px: aria-expanded и класс is-open
+  const outlineToggle = outlineHost.querySelector('.outline-toggle');
+  const outlineList = outlineHost.querySelector('.slide-outline__list');
+  outlineToggle?.click();
+  await waitForOutline(() => outlineList?.classList.contains('is-open'));
+  const openedByToggle = outlineToggle?.getAttribute('aria-expanded') === 'true' && outlineList?.classList.contains('is-open');
+  outlineToggle?.click();
+  await waitForOutline(() => !outlineList?.classList.contains('is-open'));
+  check(
+    'содержание слайда (dom): кнопка «Показать содержание слайда» открывает и закрывает список',
+    openedByToggle &&
+      outlineToggle?.getAttribute('aria-expanded') === 'false' &&
+      !outlineList?.classList.contains('is-open'),
+    JSON.stringify({ expanded: outlineToggle?.getAttribute('aria-expanded'), className: outlineList?.className }),
+  );
+
+  // Высоты шапки и тулбара меняются на ходу (тулбар снимается в чтении, шапка
+  // переносится на вторую строку): линия активного пункта следует за ними —
+  // наблюдатель пересоздаётся с новым rootMargin (ТЗ, п. 4, 8).
+  const firstOutlineMargin = outlineObservers[0]?.rootMargin;
+  rootHeights['--toolbar-h'] = '48px';
+  outlineDom.window.document.documentElement.style.setProperty('--toolbar-h', '48px');
+  await waitForOutline(() => outlineObservers.length > 1 && outlineObservers.at(-1)?.rootMargin !== firstOutlineMargin);
+
+  check(
+    'содержание слайда (dom): линия активного пункта следует за высотами шапки и тулбара',
+    firstOutlineMargin === '-80px 0px -55% 0px' &&
+      outlineObservers.at(-1)?.rootMargin === '-128px 0px -55% 0px',
+    JSON.stringify(outlineObservers.map((options) => options.rootMargin)),
+  );
+
+  outlineRoot.unmount();
+  outlineDom.window.close();
 } finally {
   await vite.close();
 }

@@ -1,6 +1,9 @@
 import { docToText, getContentTypeLabel, normalizeContentData } from './helpers.js';
 import { normalizeDialogData } from './dialog.js';
 import { audioFileName } from './audio.js';
+// Подпись фрагмента (ТЗ «Содержание слайда»): та же строка, что в навигации
+// по слайду, — поиск только берёт её из общего хелпера.
+import { contentLabel as getContentLabel } from './contentLabel.js';
 
 /**
  * Шаг 17: поиск по документу (блок «Теория»).
@@ -175,7 +178,7 @@ export function searchSlides(slides, query, { limit = SEARCH_LIMIT } = {}) {
         push({
           contentId: content.id,
           contentType: content.type,
-          contentLabel: getContentTypeLabel(content.type),
+          contentLabel: getContentLabel(content),
           snippet: makeSnippet(hit.text, needle),
         });
       }

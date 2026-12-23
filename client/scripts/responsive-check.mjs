@@ -605,6 +605,119 @@ check(
     /\) : \([\s\S]{0,160}block-preview__count/.test(blockPreviewSource),
 );
 
+// 10. «Содержание слайда» (ТЗ, п. 3.3, 8, 9): список фрагментов активного
+// слайда под «Содержанием» слайдов. На десктопе он виден всегда, на ≤900px
+// сворачивается под кнопку «Показать содержание слайда» — как «Список
+// терминов» в глоссарии. Точка-маркер красится по типу фрагмента, длинная
+// подпись обрезается многоточием и на 375px не растягивает панель.
+const outlineSource = read('src/components/editor/SlideOutline.jsx');
+const activeContentSource = read('src/components/editor/useActiveContent.js');
+const theorySource = read('src/components/editor/TheoryBlock.jsx');
+
+check(
+  'содержание слайда: на десктопе кнопки нет — список виден всегда',
+  has(rule(globals, '.outline-toggle'), 'display', 'none') &&
+    has(rule(globals, '.slide-outline__list'), 'display', 'flex'),
+  `${rule(globals, '.outline-toggle')} | ${rule(globals, '.slide-outline__list')}`,
+);
+
+check(
+  'содержание слайда: на ≤900px панель под слайдом, список свёрнут, кнопка видна',
+  has(rule(tablet, '.theory__side'), 'position', 'static') &&
+    has(rule(tablet, '.theory__side'), 'order', '2') &&
+    has(rule(tablet, '.outline-toggle'), 'display', 'inline-flex') &&
+    has(rule(tablet, '.slide-outline__list'), 'display', 'none') &&
+    has(rule(tablet, '.slide-outline__list.is-open'), 'display', 'flex'),
+  `${rule(tablet, '.outline-toggle')} | ${rule(tablet, '.slide-outline__list')} | ${rule(tablet, '.slide-outline__list.is-open')}`,
+);
+
+check(
+  'содержание слайда: переход к фрагменту не прячется под шапкой и тулбаром',
+  globals.includes('[data-content-id],') &&
+    globals.includes('scroll-margin-top: calc(var(--app-header-h) + var(--toolbar-h) + 16px)') &&
+    theorySource.includes('scrollIntoView'),
+);
+
+check(
+  'содержание слайда: активный пункт считается по той же линии, что scroll-margin-top',
+  activeContentSource.includes("read('--app-header-h', FALLBACK_HEADER)") &&
+    activeContentSource.includes("read('--toolbar-h', 0)") &&
+    activeContentSource.includes('rootMargin') &&
+    activeContentSource.includes('IntersectionObserver'),
+);
+
+check(
+  'содержание слайда: линия активного пункта пересчитывается при смене высот шапки и тулбара',
+  activeContentSource.includes("addEventListener('resize'") &&
+    activeContentSource.includes('MutationObserver') &&
+    activeContentSource.includes("attributeFilter: ['style']") &&
+    activeContentSource.includes('[idsKey, enabled, offset]'),
+  'подписка на resize и стиль :root, offset в зависимостях наблюдателя',
+);
+
+const outlineDotRule = rule(globals, '.slide-outline__dot');
+const outlineLabelRule = rule(globals, '.slide-outline__label');
+
+check(
+  'содержание слайда: точка-маркер не сжимается, подпись обрезается многоточием',
+  has(outlineDotRule, 'flex', '0 0 8px') &&
+    has(outlineDotRule, 'border-radius', '50%') &&
+    has(outlineLabelRule, 'min-width', '0') &&
+    has(outlineLabelRule, 'overflow', 'hidden') &&
+    has(outlineLabelRule, 'white-space', 'nowrap') &&
+    has(outlineLabelRule, 'text-overflow', 'ellipsis'),
+  `${outlineDotRule} | ${outlineLabelRule}`,
+);
+
+check(
+  'содержание слайда: на 375px точка и обрезка подписи сохраняются',
+  !phone.includes('.slide-outline') && !narrow.includes('.slide-outline'),
+  'правила общие: в блоках 640 и 480 их не переопределяют',
+);
+
+const contentTypes = ['text', 'important', 'image', 'video', 'table', 'checklist', 'code', 'replica', 'audio'];
+
+check(
+  'содержание слайда: цвет точки — по типу фрагмента, из переменных темы',
+  contentTypes.every((type) =>
+    has(
+      rule(globals, `.slide-outline__btn[data-content-type='${type}'] .slide-outline__dot`),
+      'background',
+      `var(--color-content-${type})`,
+    ),
+  ),
+  contentTypes
+    .map((type) => `${type}: ${valueOf(rule(globals, `.slide-outline__btn[data-content-type='${type}'] .slide-outline__dot`), 'background')}`)
+    .join(', '),
+);
+
+check(
+  'содержание слайда: цвета фрагментов объявлены в светлой и тёмной теме',
+  contentTypes.every((type) => (themeVars.match(new RegExp(`--color-content-${type}:`, 'g')) ?? []).length >= 2),
+  contentTypes
+    .map((type) => `${type}: ${(themeVars.match(new RegExp(`--color-content-${type}:`, 'g')) ?? []).length}`)
+    .join(', '),
+);
+
+check(
+  'содержание слайда: разметка списка, кнопки и перехода к фрагменту',
+  outlineSource.includes('slide-outline__list') &&
+    outlineSource.includes('outline-toggle') &&
+    outlineSource.includes('aria-expanded={open}') &&
+    outlineSource.includes('aria-controls="slide-outline-list"') &&
+    outlineSource.includes("aria-current={active ? 'true' : undefined}") &&
+    outlineSource.includes('data-content-type={item.type}') &&
+    theorySource.indexOf('<SlideOutline') > theorySource.indexOf('slide-list') &&
+    theorySource.includes('data-content-id'),
+);
+
+check(
+  'печать: «Содержание слайда» скрыто, подсветка не печатается',
+  has(rule(print, '.slide-outline'), 'display', 'none !important') &&
+    has(rule(print, '.content-card--found'), 'box-shadow', 'none !important'),
+  `${rule(print, '.slide-outline')} | ${rule(print, '.content-card--found')}`,
+);
+
 const failed = results.filter((result) => !result.ok);
 for (const result of results) {
   console.log(`${result.ok ? 'PASS' : 'FAIL'}  ${result.name}${result.detail ? ` — ${result.detail}` : ''}`);

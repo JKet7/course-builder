@@ -9,7 +9,9 @@ import { useInternalLink } from '../content/useInternalLink.js';
 import DocumentSearch from './DocumentSearch.jsx';
 import Navigation from './Navigation.jsx';
 import SlideGrid from './SlideGrid.jsx';
+import SlideOutline from './SlideOutline.jsx';
 import Toolbar from './toolbar/Toolbar.jsx';
+import { useActiveContent } from './useActiveContent.js';
 import { mergeTargetBinds, useBoxBorderTarget } from './useBoxBorderTarget.js';
 import { useTitleFillTarget } from './useTitleFillTarget.js';
 import { useAuthStore } from '../../store/authStore.js';
@@ -23,6 +25,7 @@ import { getBlockContentLabel } from '../../utils/helpers.js';
 import { useOptionalSearchParams } from '../../utils/router.js';
 
 const EMPTY_SLIDES = [];
+const EMPTY_CONTENTS = [];
 
 /**
  * Блок «Теория»: тулбар, слайд с сеткой контента и боковое содержание.
@@ -78,6 +81,14 @@ export default function TheoryBlock({ block }) {
   const [searchOpen, setSearchOpen] = useState(false);
   const [foundContentId, setFoundContentId] = useState(null);
   const pendingScroll = useRef(null);
+  // Слайд, к которому относится подсветка: при переключении слайда её надо
+  // снять, а при переходе из поиска на другой слайд — оставить на новом.
+  const foundSlide = useRef(null);
+
+  // «Содержание слайда»: фрагменты активного слайда в порядке contents и
+  // активный пункт — он меняется при прокрутке (IntersectionObserver) и по клику.
+  const activeContents = activeSlide?.contents ?? EMPTY_CONTENTS;
+  const { activeId: activeContentId, select: selectContent } = useActiveContent(activeContents);
 
   // Внутренняя ссылка (Правка 6): переход по курсу и ?slide=<id> в адресе.
   // Параметр применяем один раз: иначе «Далее» будет возвращать на слайд-цель.
@@ -123,6 +134,18 @@ export default function TheoryBlock({ block }) {
     return () => clearTimeout(timer);
   }, [foundContentId]);
 
+  // Переключение слайда во время подсветки (ТЗ «Содержание слайда», п. 8):
+  // подсветка снимается, её таймер гаснет вместе с ней. Исключение — переход
+  // по результату поиска на другой слайд: подсветка уже поставлена для нового
+  // слайда, и её нужно показать, когда карточки отрисуются.
+  useEffect(() => {
+    if (!foundContentId) return;
+    if (foundSlide.current === activeSlide?.id) return;
+
+    foundSlide.current = null;
+    setFoundContentId(null);
+  }, [activeSlide?.id, foundContentId]);
+
   // После переключения слайда прокручиваем к найденному фрагменту:
   // карточки нового слайда появляются только на следующем кадре.
   useEffect(() => {
@@ -159,7 +182,24 @@ export default function TheoryBlock({ block }) {
       setActiveSlide(result.slideId);
     }
 
+    foundSlide.current = result.slideId;
     setFoundContentId(result.contentId);
+  };
+
+  // Клик по пункту «Содержания слайда»: тот же механизм, что у поиска, —
+  // карточка фрагмента подсвечивается content-card--found на 2,4 с. Прокрутка
+  // идёт к её верхней кромке: отступ под шапкой и тулбаром задан
+  // scroll-margin-top у [data-content-id], поэтому цель не прячется за ними.
+  const handleOutlineSelect = (contentId) => {
+    if (!contentId) return;
+
+    selectContent(contentId);
+    foundSlide.current = activeSlide?.id ?? null;
+    setFoundContentId(contentId);
+
+    document
+      .querySelector(`[data-content-id="${contentId}"]`)
+      ?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
   };
 
   const handleTitleChange = (value) => {
@@ -500,6 +540,14 @@ export default function TheoryBlock({ block }) {
             </ol>
           )}
           <LiveStatus text={slideReorder.notice} />
+
+          {activeSlide && (
+            <SlideOutline
+              contents={activeContents}
+              activeId={activeContentId}
+              onSelect={handleOutlineSelect}
+            />
+          )}
 
           <p className="theory__side-hint">{getBlockContentLabel('theory', slides.length)}</p>
         </aside>

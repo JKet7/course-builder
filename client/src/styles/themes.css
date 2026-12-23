@@ -34,6 +34,18 @@
   --color-block-memo: #ea580c;
   --color-block-glossary: #7c3aed;
 
+  /* Цвета точки-маркера типов фрагментов в «Содержании слайда» теории
+     ([data-content-type] у .slide-outline__btn) — по цвету на каждый из 9 типов */
+  --color-content-text: #2563eb;
+  --color-content-important: #d97706;
+  --color-content-image: #0d9488;
+  --color-content-video: #dc2626;
+  --color-content-table: #0891b2;
+  --color-content-checklist: #16a34a;
+  --color-content-code: #475569;
+  --color-content-replica: #9333ea;
+  --color-content-audio: #db2777;
+
   --shadow-card: 0 1px 3px rgba(15, 23, 42, 0.08);
 }
 
@@ -61,6 +73,17 @@
   --color-block-test: #4ade80;
   --color-block-memo: #fb923c;
   --color-block-glossary: #a78bfa;
+
+  /* Точки-маркеры «Содержания слайда» в тёмной теме — светлее, как и типы блоков */
+  --color-content-text: #60a5fa;
+  --color-content-important: #fbbf24;
+  --color-content-image: #2dd4bf;
+  --color-content-video: #f87171;
+  --color-content-table: #22d3ee;
+  --color-content-checklist: #4ade80;
+  --color-content-code: #94a3b8;
+  --color-content-replica: #c084fc;
+  --color-content-audio: #f472b6;
 
   --shadow-card: 0 1px 3px rgba(0, 0, 0, 0.4);
 }

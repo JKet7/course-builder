@@ -2686,6 +2686,155 @@ input.slide-head__title {
   cursor: grabbing;
 }
 
+/* ===== Содержание слайда (навигация по фрагментам активного слайда) ===== */
+
+/*
+ * Второй список правой панели теории — под «Содержанием» слайдов: пункты
+ * активного слайда в порядке contents. Пункт — кнопка с цветной точкой типа
+ * и подписью (contentLabel), активный подсвечен как выбранный термин
+ * глоссария. Клик уводит к карточке [data-content-id] (прокрутку делает
+ * TheoryBlock), поэтому ссылок и якорей здесь нет.
+ */
+.slide-outline {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 12px;
+  border-top: 1px solid var(--color-border);
+}
+
+.slide-outline__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.slide-outline__title {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--color-text-muted);
+}
+
+.slide-outline__count {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--color-text-muted);
+}
+
+.slide-outline__empty {
+  margin: 0;
+  font-size: 13px;
+  color: var(--color-text-muted);
+}
+
+/* Кнопка «Показать содержание слайда» нужна только на узких экранах (≤900px):
+   на десктопе список виден всегда, кнопки нет (ТЗ, п. 3.3) */
+.outline-toggle {
+  display: none;
+}
+
+.slide-outline__list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.slide-outline__btn {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  /* Длинная подпись не распирает панель: обрезается в .slide-outline__label */
+  min-width: 0;
+  padding: 8px;
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  color: var(--color-text);
+  background: transparent;
+  border: 0;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.slide-outline__btn:hover {
+  background: var(--color-surface-alt);
+}
+
+.slide-outline__btn:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+
+/* Активный фрагмент — как выбранный термин глоссария: фон и черта слева */
+.slide-outline__btn.is-active {
+  font-weight: 600;
+  background: var(--color-surface-alt);
+  box-shadow: inset 2px 0 0 var(--color-primary);
+}
+
+/* Точка-маркер типа фрагмента: цвет — из --color-content-* (themes.css) */
+.slide-outline__dot {
+  flex: 0 0 8px;
+  width: 8px;
+  height: 8px;
+  background: var(--color-text-muted);
+  border-radius: 50%;
+}
+
+.slide-outline__btn[data-content-type='text'] .slide-outline__dot {
+  background: var(--color-content-text);
+}
+
+.slide-outline__btn[data-content-type='important'] .slide-outline__dot {
+  background: var(--color-content-important);
+}
+
+.slide-outline__btn[data-content-type='image'] .slide-outline__dot {
+  background: var(--color-content-image);
+}
+
+.slide-outline__btn[data-content-type='video'] .slide-outline__dot {
+  background: var(--color-content-video);
+}
+
+.slide-outline__btn[data-content-type='table'] .slide-outline__dot {
+  background: var(--color-content-table);
+}
+
+.slide-outline__btn[data-content-type='checklist'] .slide-outline__dot {
+  background: var(--color-content-checklist);
+}
+
+.slide-outline__btn[data-content-type='code'] .slide-outline__dot {
+  background: var(--color-content-code);
+}
+
+.slide-outline__btn[data-content-type='replica'] .slide-outline__dot {
+  background: var(--color-content-replica);
+}
+
+.slide-outline__btn[data-content-type='audio'] .slide-outline__dot {
+  background: var(--color-content-audio);
+}
+
+/* Подпись пункта в одну строку с многоточием: длинный текст документа,
+   alt картинки или имя файла не растягивают панель (ТЗ, п. 8) */
+.slide-outline__label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
 .slide-skeleton {
   display: flex;
   flex-direction: column;
@@ -3320,6 +3469,22 @@ input.slide-head__title {
     position: static;
     max-height: none;
     overflow: visible;
+  }
+
+  /* «Содержание слайда» на узком экране свёрнуто: видна только кнопка
+     «Показать содержание слайда», список открывается ею — как «Список
+     терминов» в глоссарии (ТЗ, п. 3.3) */
+  .outline-toggle {
+    display: inline-flex;
+    align-self: flex-start;
+  }
+
+  .slide-outline__list {
+    display: none;
+  }
+
+  .slide-outline__list.is-open {
+    display: flex;
   }
 
   /* Памятка: слайд и содержание — в одну колонку */
