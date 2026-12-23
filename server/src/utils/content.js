@@ -8,6 +8,7 @@
 import { docFromText, emptyDoc, isTiptapDoc } from './tiptap.js';
 import { AUDIO_MIME_ALIASES, AUDIO_MIME_EXT } from './uploads.js';
 import { FILL_DEFAULT, normalizeFill } from './fill.js';
+import { normalizeBorder } from './border.js';
 
 /** Текущая версия формата TheoryContent.data. */
 export const CURRENT_DATA_VERSION = 1;
@@ -317,6 +318,34 @@ function normalizeDocFill(data) {
   return legacy ? { ...FILL_DEFAULT, color: legacy } : fill;
 }
 
+/* -------------------------------------------------- рамка (ТЗ «Рамка», п. 3.1) */
+
+/**
+ * Рамка фрагмента (ТЗ «Рамка», п. 3.1): data.border у «Текста», «Важного»,
+ * «Чек-листа», «Кода» и таблицы. Формат, пределы и тёмная тема — в
+ * server/src/utils/border.js, те же правила на клиенте (utils/border.js).
+ *
+ * Рамка документа «Текст» и «Важного» (ТЗ «Рамка», п. 3.1, 6.2).
+ *
+ * До общей кнопки «Рамка» рамка «Важного» жила в data.important
+ * (borderColor, borderWidth, radius): пока data.border пустая, текущей рамкой
+ * считается старая — цвет сразу виден в новой кнопке, а старые записи не
+ * меняются. Те же правила — в client/src/utils/border.js (fragmentBorder).
+ */
+function normalizeDocBorder(data) {
+  const border = normalizeBorder(data.border);
+  if (border.color !== '') return border;
+
+  const legacy = normalizeImportantStyle(data.important);
+  if (!legacy.borderColor) return border;
+
+  return normalizeBorder({
+    color: legacy.borderColor,
+    width: legacy.borderWidth,
+    radius: legacy.radius,
+  });
+}
+
 /* --------------------------------------------------------- таблица (Шаг 10) */
 
 /**
@@ -497,6 +526,9 @@ function normalizeTable(data) {
     merges,
     headerRow: Boolean(data.headerRow),
     cellFills: normalizeCellFills(data.cellFills, rows, columns),
+    // Рамка таблицы (ТЗ «Рамка», п. 3.1, 4.2): одна на всю таблицу — к ячейке
+    // или диапазону не применяется, поэтому лежит рядом с ячейками
+    border: normalizeBorder(data.border),
   };
 }
 
@@ -513,6 +545,8 @@ function normalizeChecklist(data) {
     notes: normalizeNotes(data.notes),
     links: normalizeLinks(data.links),
     fill: normalizeFill(data.fill),
+    // Рамка чек-листа (ТЗ «Рамка», п. 3.1) — как у «Текста» и «Важного»
+    border: normalizeBorder(data.border),
   };
 }
 
@@ -762,6 +796,8 @@ const CONTENT_NORMALIZERS = {
     notes: normalizeNotes(data.notes),
     links: normalizeLinks(data.links),
     fill: normalizeFill(data.fill),
+    // Рамка кода (ТЗ «Рамка», п. 3.1) — как у «Текста» и «Важного»
+    border: normalizeBorder(data.border),
   }),
   replica: normalizeDialog,
 };
@@ -874,12 +910,16 @@ export function normalizeContentData(type, data) {
     }
 
     const fill = normalizeDocFill(data);
+    const border = normalizeDocBorder(data);
 
     if (type === 'important') {
-      return { ok: true, data: { ...data, important: normalizeImportantStyle(data.important), fill } };
+      return {
+        ok: true,
+        data: { ...data, important: normalizeImportantStyle(data.important), fill, border },
+      };
     }
 
-    return { ok: true, data: { ...data, fill } };
+    return { ok: true, data: { ...data, fill, border } };
   }
 
   const merged = { ...defaultContentData(type), ...data };

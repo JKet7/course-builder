@@ -59,8 +59,22 @@ const sameCell = (a, b) => Boolean(a && b) && a.row === b.row && a.col === b.col
  * или Shift+стрелки; заливка хранится в data.cellFills (utils/table.js).
  * Внутри открытой ячейки заливка красит выделенные слова (метка fill), а без
  * выделения слов — саму ячейку (см. CellEditor / useTextFillTarget).
+ *
+ * Рамка таблицы (ТЗ «Рамка», п. 3.1, 4.2) — одна на всю таблицу: её рисует
+ * плашка .content-fill вокруг сетки (frameStyle приходит из ContentEditor — те
+ * же правила, что у чтения и печати), поэтому отдельная ячейка или диапазон
+ * ячеек рамкой не обводятся. В открытой ячейке выделенные слова обводит метка
+ * border, а без выделения слов рамка возвращается таблице (onBorderFallback —
+ * так же, как onFillFallback у заливки).
  */
-export default function TableEditor({ content, onChange, noteOffset = 0, onActivate }) {
+export default function TableEditor({
+  content,
+  onChange,
+  noteOffset = 0,
+  onActivate,
+  frameStyle = null,
+  onBorderFallback,
+}) {
   const [data, setData] = useState(() => normalizeTableData(content.data, LIMITS));
   const [selection, setSelection] = useState(() => ({ anchor: { row: 0, col: 0 }, focus: { row: 0, col: 0 } }));
   const [editing, setEditing] = useState(null);
@@ -368,6 +382,91 @@ export default function TableEditor({ content, onChange, noteOffset = 0, onActiv
     copyTable();
   };
 
+  /**
+   * Сетка таблицы. С рамкой её оборачивает плашка .content-fill — тот же класс
+   * и тот же инлайн-стиль (borderStyle), что у чтения и печати (рамка вокруг
+   * всей таблицы, п. 4.2 ТЗ); без рамки обёртки нет и разметка прежняя.
+   */
+  const grid = (
+    <div
+      className="table-editor"
+      ref={gridRef}
+      tabIndex={0}
+      role="group"
+      aria-label={`Таблица ${data.rows}×${data.columns}`}
+      onKeyDown={handleGridKeyDown}
+      onPasteCapture={handlePasteCapture}
+      onCopy={handleCopy}
+      onMouseUp={handleGridMouseUp}
+    >
+      <table className="table-editor__table">
+        <tbody>
+          {data.cells.map((row, rowIndex) => (
+            <tr key={rowIndex}>
+              {row.map((doc, columnIndex) => {
+                if (isCovered(data.merges, rowIndex, columnIndex)) return null;
+
+                const merge = mergeAt(data.merges, rowIndex, columnIndex);
+                const anchor = { row: rowIndex, col: columnIndex };
+                const inEdit = sameCell(editing, anchor);
+                const offset = cellOffsets.get(`${rowIndex}-${columnIndex}`) ?? noteOffset;
+                // Заливка ячейки (data.cellFills): фон и цвет текста считает
+                // utils/fill.js — в редакторе то же, что в чтении и печати
+                const fill = fillStyle(cellFillAt(data, rowIndex, columnIndex), { dark });
+                const filled = Object.keys(fill).length > 0;
+
+                return (
+                  <td
+                    key={columnIndex}
+                    rowSpan={merge && merge.rowSpan > 1 ? merge.rowSpan : undefined}
+                    colSpan={merge && merge.colSpan > 1 ? merge.colSpan : undefined}
+                    className={[
+                      'table-editor__cell',
+                      rowIndex === 0 && data.headerRow ? 'is-header' : '',
+                      isInRect(rect, rowIndex, columnIndex) ? 'is-selected' : '',
+                      inEdit ? 'is-editing' : '',
+                      merge ? 'is-merged' : '',
+                      filled ? 'is-filled' : '',
+                    ]
+                      .filter(Boolean)
+                      .join(' ')}
+                    style={filled ? fill : undefined}
+                    aria-label={`Ячейка ${rowIndex + 1}×${columnIndex + 1}`}
+                    onMouseDown={(event) => handleCellMouseDown(event, rowIndex, columnIndex)}
+                    onMouseEnter={() => handleCellMouseEnter(rowIndex, columnIndex)}
+                  >
+                    {inEdit ? (
+                      <CellEditor
+                        key={`${rowIndex}-${columnIndex}`}
+                        value={doc}
+                        noteOffset={offset}
+                        label={`Ячейка ${rowIndex + 1}×${columnIndex + 1}`}
+                        onChange={(next) => update(setCellDoc(data, rowIndex, columnIndex, next))}
+                        onActivate={onActivate}
+                        onKeyDown={handleCellKeyDown}
+                        onFillFallback={fillTarget.activate}
+                        onBorderFallback={onBorderFallback}
+                      />
+                    ) : (
+                      <div
+                        className="table-editor__cell-view"
+                        onMouseOver={openTip}
+                        onFocus={openTip}
+                        onClick={openTip}
+                      >
+                        <DocContent doc={doc} noteOffset={offset} />
+                      </div>
+                    )}
+                  </td>
+                );
+              })}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+
   // Любой клик или фокус в таблице (ячейки, кнопки формы) делает её местом
   // заливки: кнопка красит выделенные ячейки. Текст открытой ячейки
   // перебивает цель, только когда в ней выделены слова (см. CellEditor)
@@ -427,82 +526,13 @@ export default function TableEditor({ content, onChange, noteOffset = 0, onActiv
         </button>
       </EditorActions>
 
-      <div
-        className="table-editor"
-        ref={gridRef}
-        tabIndex={0}
-        role="group"
-        aria-label={`Таблица ${data.rows}×${data.columns}`}
-        onKeyDown={handleGridKeyDown}
-        onPasteCapture={handlePasteCapture}
-        onCopy={handleCopy}
-        onMouseUp={handleGridMouseUp}
-      >
-        <table className="table-editor__table">
-          <tbody>
-            {data.cells.map((row, rowIndex) => (
-              <tr key={rowIndex}>
-                {row.map((doc, columnIndex) => {
-                  if (isCovered(data.merges, rowIndex, columnIndex)) return null;
-
-                  const merge = mergeAt(data.merges, rowIndex, columnIndex);
-                  const anchor = { row: rowIndex, col: columnIndex };
-                  const inEdit = sameCell(editing, anchor);
-                  const offset = cellOffsets.get(`${rowIndex}-${columnIndex}`) ?? noteOffset;
-                  // Заливка ячейки (data.cellFills): фон и цвет текста считает
-                  // utils/fill.js — в редакторе то же, что в чтении и печати
-                  const fill = fillStyle(cellFillAt(data, rowIndex, columnIndex), { dark });
-                  const filled = Object.keys(fill).length > 0;
-
-                  return (
-                    <td
-                      key={columnIndex}
-                      rowSpan={merge && merge.rowSpan > 1 ? merge.rowSpan : undefined}
-                      colSpan={merge && merge.colSpan > 1 ? merge.colSpan : undefined}
-                      className={[
-                        'table-editor__cell',
-                        rowIndex === 0 && data.headerRow ? 'is-header' : '',
-                        isInRect(rect, rowIndex, columnIndex) ? 'is-selected' : '',
-                        inEdit ? 'is-editing' : '',
-                        merge ? 'is-merged' : '',
-                        filled ? 'is-filled' : '',
-                      ]
-                        .filter(Boolean)
-                        .join(' ')}
-                      style={filled ? fill : undefined}
-                      aria-label={`Ячейка ${rowIndex + 1}×${columnIndex + 1}`}
-                      onMouseDown={(event) => handleCellMouseDown(event, rowIndex, columnIndex)}
-                      onMouseEnter={() => handleCellMouseEnter(rowIndex, columnIndex)}
-                    >
-                      {inEdit ? (
-                        <CellEditor
-                          key={`${rowIndex}-${columnIndex}`}
-                          value={doc}
-                          noteOffset={offset}
-                          label={`Ячейка ${rowIndex + 1}×${columnIndex + 1}`}
-                          onChange={(next) => update(setCellDoc(data, rowIndex, columnIndex, next))}
-                          onActivate={onActivate}
-                          onKeyDown={handleCellKeyDown}
-                          onFillFallback={fillTarget.activate}
-                        />
-                      ) : (
-                        <div
-                          className="table-editor__cell-view"
-                          onMouseOver={openTip}
-                          onFocus={openTip}
-                          onClick={openTip}
-                        >
-                          <DocContent doc={doc} noteOffset={offset} />
-                        </div>
-                      )}
-                    </td>
-                  );
-                })}
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+      {frameStyle && Object.keys(frameStyle).length > 0 ? (
+        <div className="content-fill" style={frameStyle}>
+          {grid}
+        </div>
+      ) : (
+        grid
+      )}
 
       <EditorField hint="Выделите ячейки мышью или Shift+стрелками, затем объедините. «Заливка» на панели красит выделенные ячейки, форматирование текста — там же.">
         <label className="checkbox">

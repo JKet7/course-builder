@@ -12,6 +12,7 @@ import {
   setChecklistItemChecked,
 } from '../../utils/checklistProgress.js';
 import { safeCodeText } from '../../utils/code.js';
+import { BORDER_MARK_TYPE, borderStyle, fragmentBorder } from '../../utils/border.js';
 import { FILL_MARK_TYPE, fillStyle, fragmentFill } from '../../utils/fill.js';
 import { getCodeLanguageLabel, getVideoEmbed, normalizeContentData } from '../../utils/helpers.js';
 import { clampImageWidth, collectImageMarkers, collectImageShapes, cropImageStyle, imageFrameRatio } from '../../utils/image.js';
@@ -21,6 +22,7 @@ import { collectPlainLinks } from '../../utils/links.js';
 import { NOTE_MARK_TYPE, annotateNotes, collectNotes, collectPlainNotes, plainNoteNumbers } from '../../utils/notes.js';
 import { isCovered, cellFillAt, mergeAt } from '../../utils/table.js';
 import { useFillDark } from '../../store/fillStore.js';
+import { useBorderDark } from '../../store/borderStore.js';
 
 /**
  * Просмотр Tiptap JSON без редактора (режим чтения).
@@ -65,6 +67,18 @@ function renderTextNode(node, key, ctx) {
       if (Object.keys(style).length > 0) {
         element = (
           <span className="text-fill" style={style}>
+            {element}
+          </span>
+        );
+      }
+    } else if (mark.type === BORDER_MARK_TYPE) {
+      // Рамка выделенного текста (ТЗ «Рамка»): толщину, скругление, тип линии
+      // и затемнение в тёмной теме считает общая функция utils/border.js —
+      // в чтении и печати то же, что в редакторе
+      const style = borderStyle(mark.attrs ?? {}, { dark: ctx?.borderDark });
+      if (Object.keys(style).length > 0) {
+        element = (
+          <span className="text-border" style={style}>
             {element}
           </span>
         );
@@ -188,11 +202,13 @@ function renderNode(node, key, ctx) {
 export function DocContent({ doc, noteOffset = 0, onLinkClick }) {
   // Тёмная тема затемняет заливку (п. 5.3 ТЗ) — признак нужен меткам fill
   const dark = useFillDark();
+  // Тёмная тема затемняет и рамку выделенного текста (п. 5.4 ТЗ)
+  const borderDark = useBorderDark();
 
   if (!doc || doc.type !== 'doc') return null;
 
   const annotated = annotateNotes(annotateListNumbering(doc), noteOffset);
-  return <>{renderNodes(annotated.content, { onLinkClick, dark })}</>;
+  return <>{renderNodes(annotated.content, { onLinkClick, dark, borderDark })}</>;
 }
 
 /**
@@ -219,14 +235,23 @@ function EmptyHint({ children }) {
 }
 
 /**
- * Плашка заливки фрагмента (ТЗ «Заливка», п. 2): фон тела («Текст»,
- * «Чек-лист», «Код») или подложка под медиа (картинка, видео, аудио).
- * Фон, градиент, прозрачность и цвет текста — те же, что в редакторе
- * (utils/fill.js). Без заливки обёртки нет: разметка остаётся прежней.
+ * Плашка фрагмента: заливка (ТЗ «Заливка», п. 2) и рамка (ТЗ «Рамка»,
+ * п. 5.3). Заливка — фон тела («Текст», «Чек-лист», «Код») или подложка под
+ * медиа (картинка, видео, аудио); рамка — из data.border (utils/border.js) и
+ * рисуется по краю той же плашки, поэтому в чтении и печати блок выглядит так
+ * же, как в редакторе. У таблицы заливка своя у каждой ячейки (cellFills), а
+ * data.border — одна на всю таблицу (п. 4.2 ТЗ), поэтому плашка таблицы несёт
+ * только рамку. Фон, градиент, прозрачность, цвет текста и рамка — те же, что
+ * в редакторе (utils/fill.js, utils/border.js). Без заливки и рамки обёртки
+ * нет: разметка остаётся прежней.
  */
 function FragmentFill({ data, modifier = '', children }) {
   const dark = useFillDark();
-  const style = fillStyle(fragmentFill(data), { dark });
+  const borderDark = useBorderDark();
+  const style = {
+    ...fillStyle(fragmentFill(data), { dark }),
+    ...borderStyle(fragmentBorder(data), { dark: borderDark }),
+  };
   if (Object.keys(style).length === 0) return children;
 
   return (
@@ -443,6 +468,11 @@ function AudioView({ data }) {
  * текста считает utils/fill.js (в тёмной теме заливка затемняется), поэтому
  * чтение, печать и редактор выглядят одинаково. У объединённой ячейки заливка
  * одна на весь диапазон (у верхней левой).
+ *
+ * Рамка таблицы (ТЗ «Рамка», п. 3.1, 4.2): в data.border — одна на всю
+ * таблицу, поэтому вокруг всей таблицы рисуется плашка FragmentFill, а ячейки
+ * и диапазоны ячеек рамкой не обводятся. У таблицы data.fill пустая (заливка
+ * ячеек — в cellFills), так что плашка несёт только рамку.
  */
 function TableView({ data, noteOffset = 0, onLinkClick }) {
   const { tip, openTip, closeTip } = useNoteTip();
@@ -462,8 +492,9 @@ function TableView({ data, noteOffset = 0, onLinkClick }) {
   });
 
   return (
-    <div className="content-table-wrap">
-      <table className="content-table">
+    <FragmentFill data={data}>
+      <div className="content-table-wrap">
+        <table className="content-table">
         <tbody>
           {cells.map((row, rowIndex) => (
             <tr key={rowIndex}>
@@ -505,10 +536,11 @@ function TableView({ data, noteOffset = 0, onLinkClick }) {
             </tr>
           ))}
         </tbody>
-      </table>
+        </table>
 
-      {tip && <NoteTip tip={tip} onClose={closeTip} />}
-    </div>
+        {tip && <NoteTip tip={tip} onClose={closeTip} />}
+      </div>
+    </FragmentFill>
   );
 }
 
@@ -744,7 +776,8 @@ export default function ContentRenderer({
   if (content?.type === 'important') {
     // Цветной блок с рамкой, только текст: без иконки, подписи и крестика.
     // Фон — заливка (data.fill, у старых записей data.important.background),
-    // рамка — в data.important (utils/important.js).
+    // рамка — общая «Рамка» (data.border, у старых записей
+    // data.important.borderColor) — см. utils/important.js.
     return (
       <div className="content-important" style={importantBlockStyle(data, { dark })}>
         <TiptapContent doc={data} noteOffset={noteOffset} onLinkClick={onLinkClick} />

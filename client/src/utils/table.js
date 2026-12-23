@@ -17,8 +17,12 @@
  * (null — «без заливки»). Её формат и правила те же, что на сервере
  * (server/src/utils/content.js): у объединённой ячейки заливка у верхней левой
  * и красит весь диапазон.
+ *
+ * Рамка таблицы (ТЗ «Рамка», п. 3.1, 4.2) — одна на всю таблицу, в data.border
+ * (utils/border.js): к ячейке или диапазону она не применяется.
  */
 
+import { normalizeBorder } from './border.js';
 import { FILL_DEFAULT, normalizeFill } from './fill.js';
 import { placeTextRanges } from './plainText.js';
 
@@ -252,6 +256,8 @@ export function normalizeTableData(data, limits = TABLE_LIMITS) {
     // У новой таблицы первая строка — заголовок (совпадает с data по умолчанию)
     headerRow: source.headerRow === undefined ? true : Boolean(source.headerRow),
     cellFills,
+    // Рамка вокруг всей таблицы (п. 3.1, 4.2 ТЗ) — те же правила, что на сервере
+    border: normalizeBorder(source.border),
     notes: [],
     links: [],
   };

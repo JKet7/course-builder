@@ -2000,6 +2000,108 @@ try {
     '',
   );
 
+  // Рамка фрагментов «Таблица», «Чек-лист» и «Код» (ТЗ «Рамка», п. 3.1, 4.2,
+  // 5.3): data.border рисует плашку .content-fill по краю тела фрагмента — в
+  // чтении и печати так же, как в редакторе. У таблицы заливка своя у каждой
+  // ячейки (cellFills), поэтому плашка таблицы появляется только с рамкой и
+  // обводит всю таблицу целиком: ни ячейка, ни диапазон ячеек рамкой не
+  // обводятся.
+  const borderUtils = await vite.ssrLoadModule('/src/utils/border.js');
+  check(
+    'border: рамка доступна у «Текста», «Важного», «Чек-листа», «Кода» и таблицы',
+    ['text', 'important', 'checklist', 'code', 'table'].every((type) =>
+      borderUtils.BORDER_FRAGMENT_TYPES.includes(type),
+    ) &&
+      !borderUtils.BORDER_FRAGMENT_TYPES.includes('replica') &&
+      !borderUtils.BORDER_FRAGMENT_TYPES.includes('image'),
+    borderUtils.BORDER_FRAGMENT_TYPES.join(', '),
+  );
+
+  const frameBorder = { color: '#E03131', width: 2, radius: 12, style: 'dashed' };
+  const frameStyleCss = 'border:2px dashed #E03131';
+
+  const plainTableHtml = renderToStaticMarkup(
+    React.createElement(ContentRenderer, {
+      content: step10Contents.find((content) => content.id === 'content-table'),
+    }),
+  );
+  const framedTableHtml = renderToStaticMarkup(
+    React.createElement(ContentRenderer, {
+      content: {
+        id: 'content-table-border',
+        type: 'table',
+        data: {
+          columns: 2,
+          rows: 2,
+          headerRow: true,
+          cells: [['Шаг', 'Срок'], ['Первый', '1 день']],
+          border: frameBorder,
+        },
+      },
+    }),
+  );
+  check(
+    'table (view): рамка из data.border обводит всю таблицу',
+    framedTableHtml.includes('class="content-fill"') &&
+      framedTableHtml.includes(frameStyleCss) &&
+      framedTableHtml.includes('border-radius:12px') &&
+      framedTableHtml.indexOf('class="content-fill"') < framedTableHtml.indexOf('content-table-wrap'),
+    framedTableHtml.slice(0, 320),
+  );
+  check(
+    'table (view): без рамки плашки вокруг таблицы нет',
+    plainTableHtml.includes('content-table-wrap') && !plainTableHtml.includes('content-fill'),
+    plainTableHtml.slice(0, 320),
+  );
+
+  const framedChecklistHtml = renderToStaticMarkup(
+    React.createElement(ContentRenderer, {
+      content: {
+        id: 'content-checklist-border',
+        type: 'checklist',
+        data: {
+          title: 'Перед стартом',
+          columns: 1,
+          items: [{ id: '1', text: 'Каска', checked: false }],
+          border: frameBorder,
+        },
+      },
+    }),
+  );
+  check(
+    'checklist (view): рамка из data.border обводит чек-лист',
+    framedChecklistHtml.includes('class="content-fill"') &&
+      framedChecklistHtml.includes(frameStyleCss) &&
+      framedChecklistHtml.includes('border-radius:12px') &&
+      framedChecklistHtml.indexOf('class="content-fill"') < framedChecklistHtml.indexOf('content-checklist'),
+    framedChecklistHtml.slice(0, 320),
+  );
+
+  const framedCodeHtml = renderToStaticMarkup(
+    React.createElement(ContentRenderer, {
+      content: {
+        id: 'content-code-border',
+        type: 'code',
+        data: { language: 'javascript', filename: 'app.js', code: 'const a = 1;', border: frameBorder },
+      },
+    }),
+  );
+  check(
+    'code (view): рамка из data.border обводит плашку кода',
+    framedCodeHtml.includes('class="content-fill content-fill--code"') &&
+      framedCodeHtml.includes(frameStyleCss) &&
+      framedCodeHtml.includes('border-radius:12px') &&
+      framedCodeHtml.indexOf('class="content-fill') < framedCodeHtml.indexOf('content-code-wrap'),
+    framedCodeHtml.slice(0, 320),
+  );
+
+  const { normalizeTableData } = await vite.ssrLoadModule('/src/utils/table.js');
+  check(
+    'table (utils): normalizeTableData сохраняет рамку таблицы',
+    normalizeTableData({ columns: 1, rows: 1, cells: [['']], border: frameBorder }).border.style === 'dashed' &&
+      normalizeTableData({ columns: 1, rows: 1, cells: [['']] }).border.color === '',
+  );
+
   // Правка «Изображение», часть 1: маркеры — примечания с координатами,
   // номер общий со слайдом, подсказка та же, что у примечаний текста.
   const imageContent = {

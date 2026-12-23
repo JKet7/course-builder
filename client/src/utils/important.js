@@ -9,10 +9,16 @@
  *
  * Фон блока — общая «Заливка» (ТЗ «Заливка», п. 2, 6.2): цвет, градиент и
  * прозрачность лежат в data.fill, а старые записи с data.important.background
- * читаются как заливка (utils/fill.js, fragmentFill). В этой панели остаётся
- * только рамка: borderColor ('' — на 18 % темнее фона), borderWidth 1–2 px и
- * radius 8–12 px.
+ * читаются как заливка (utils/fill.js, fragmentFill).
+ *
+ * Рамка блока — общая «Рамка» (ТЗ «Рамка», п. 3.5, 5.5, 6.1): своя панель
+ * рамки у «Важного» убрана, цвет, толщина, скругление и тип линии лежат в
+ * data.border (utils/border.js, fragmentBorder). Старые записи с
+ * data.important.borderColor читаются как рамка, поэтому блоки, настроенные
+ * до общей кнопки, выглядят как раньше; borderWidth 1–2 px и radius 8–12 px
+ * остались в data.important для этих старых записей и для рамки по умолчанию.
  */
+import { borderStyle, fragmentBorder, hasBorder } from './border.js';
 import { darkenFill, fillStyle, fragmentFill, normalizeFill } from './fill.js';
 import { normalizeHex, shadeHex } from './themes.js';
 
@@ -68,7 +74,11 @@ export function importantBorderColor(value, fill) {
  * контрастный текст по яркости фона), поэтому «Важное» выглядит одинаково в
  * редакторе, чтении и печати. Пока заливки нет, фон и рамку рисует CSS из
  * переменных темы: так блок одинаково выглядит в светлой и тёмной теме.
- * Толщина рамки и скругление попадают в стиль всегда — это настройки блока.
+ *
+ * Рамка — из общей «Рамки» (data.border) или старая из data.important
+ * (fragmentBorder). Пока рамки нет совсем, остаётся рамка по умолчанию: цвет
+ * темы или на 18 % темнее фона, толщина и скругление — настройки блока (в
+ * тёмной теме рамка темнеет вместе с фоном).
  */
 export function importantBlockStyle(data, { dark = false } = {}) {
   const style = normalizeImportantStyle(data?.important);
@@ -76,14 +86,16 @@ export function importantBlockStyle(data, { dark = false } = {}) {
   // В тёмной теме фон затемняется — рамка по умолчанию темнеет вместе с ним
   const effective = dark ? darkenFill(fill) : normalizeFill(fill);
   const background = effective.color ? fillStyle(effective) : null;
-  const borderColor = style.borderColor || (effective.color ? shadeHex(effective.color, -IMPORTANT_BORDER_SHADE) : '');
+  const border = fragmentBorder(data);
+  const frame = hasBorder(border)
+    ? borderStyle(border, { dark })
+    : {
+        ...(effective.color ? { borderColor: shadeHex(effective.color, -IMPORTANT_BORDER_SHADE) } : null),
+        borderWidth: `${style.borderWidth}px`,
+        borderRadius: `${style.radius}px`,
+      };
 
-  return {
-    ...background,
-    ...(borderColor ? { borderColor } : null),
-    borderWidth: `${style.borderWidth}px`,
-    borderRadius: `${style.radius}px`,
-  };
+  return { ...background, ...frame };
 }
 
 /**

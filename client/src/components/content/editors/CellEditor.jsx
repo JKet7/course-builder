@@ -1,10 +1,11 @@
 import { useEffect, useRef } from 'react';
 import { EditorContent, useEditor } from '@tiptap/react';
 import { buildExtensions, EMPTY_DOC } from '../../editor/TiptapEditor.jsx';
+import { useTextBorderTarget } from '../../editor/useTextBorderTarget.js';
 import { useTextFillTarget } from '../../editor/useTextFillTarget.js';
 import { useEditorStore } from '../../../store/editorStore.js';
 
-/** Сквозной счётчик ячеек: по нему стор заливки отличает места. */
+/** Сквозной счётчик ячеек: по нему сторы заливки и рамки отличают места. */
 let cellCounter = 0;
 
 /**
@@ -28,6 +29,7 @@ export default function CellEditor({
   onActivate,
   onKeyDown,
   onFillFallback,
+  onBorderFallback,
 }) {
   // Колбэки держим в ref: useEditor запоминает обработчики при создании,
   // иначе каждый ввод уходил бы в устаревшую копию data родителя.
@@ -54,6 +56,14 @@ export default function CellEditor({
   // ставится только выделенным словам, а курсор в ячейке возвращает её фон.
   const fillToken = useRef(`cell-field-${(cellCounter += 1)}`).current;
   useTextFillTarget(editor, fillToken, { needsSelection: true, fallback: onFillFallback });
+
+  // Ячейка — тоже rich-text поле: рамка обводит выделенные слова (п. 4.1 ТЗ),
+  // как в «Тексте». Без выделения слов рамка относится ко всей таблице
+  // (п. 4.2 ТЗ): отдельная ячейка или диапазон ячеек рамкой не обводятся —
+  // метка border на схлопнутом курсоре ничего не обводит, поэтому место
+  // возвращает таблице её цель (onBorderFallback, как onFillFallback у заливки)
+  const borderToken = useRef(`cell-border-field-${(cellCounter += 1)}`).current;
+  useTextBorderTarget(editor, borderToken, { needsSelection: true, fallback: onBorderFallback });
 
   const setActiveEditor = useEditorStore((state) => state.setActiveEditor);
   const releaseEditor = useEditorStore((state) => state.releaseEditor);

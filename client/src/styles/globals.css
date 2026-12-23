@@ -2808,22 +2808,6 @@ input.slide-head__title {
   gap: 12px;
 }
 
-/* Подписи настроек наследуют цвет текста блока: он зависит от фона */
-.content-important--edit .content-field__label {
-  color: inherit;
-  opacity: 0.72;
-}
-
-/* Кнопки «Как в теме» / «Авто» тоже читаются на выбранном фоне */
-.content-important--edit .btn--ghost {
-  color: inherit;
-  border-color: color-mix(in srgb, currentColor 35%, transparent);
-}
-
-.content-important--edit .btn--ghost:hover:not(:disabled) {
-  background: color-mix(in srgb, currentColor 12%, transparent);
-}
-
 /*
  * Заливка фрагмента (ТЗ «Заливка», п. 2): фон тела «Текста», «Чек-листа» и
  * «Кода» — плашка с отступами и скруглением, вокруг которой идёт «Заливка».
@@ -2831,6 +2815,10 @@ input.slide-head__title {
  * поэтому редактор, чтение и печать показывают заливку одинаково.
  * У «Важного» своя плашка с рамкой (.content-important), у кода — тёмное
  * полотно внутри, поэтому отступ у плашки кода меньше.
+ *
+ * Рамка (ТЗ «Рамка», п. 3.1) рисуется по краю той же плашки (borderStyle из
+ * utils/border.js): у таблицы своей заливки тела нет, поэтому плашка появляется
+ * только с рамкой — вокруг всей таблицы (п. 4.2 ТЗ), а без рамки обёртки нет.
  */
 .content-fill {
   padding: 12px 14px;
@@ -2895,30 +2883,6 @@ input.slide-head__title {
 .content-fill .content-checklist__list li.is-checked {
   color: inherit;
   opacity: 0.72;
-}
-
-/* Настройки рамки «Важного»: цвет рамки, толщина, скругление */
-.important-style {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  gap: 8px;
-}
-
-.important-color {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.important-color__input {
-  width: 34px;
-  height: 28px;
-  padding: 0;
-  background: none;
-  border: 1px solid var(--color-border);
-  border-radius: 6px;
-  cursor: pointer;
 }
 
 .content-image {
@@ -7700,6 +7664,20 @@ iframe {
  */
 .text-fill {
   border-radius: 3px;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+
+/* ===== Рамка выделенного текста (ТЗ «Рамка») ===== */
+
+/*
+ * Метка border в rich-text поле: рамка, скругление и тип линии приходят
+ * инлайном из utils/border.js (borderStyle), поэтому редактор, чтение и печать
+ * показывают её одинаково. Небольшой отступ и «клон» — чтобы обведённая фраза
+ * на переносе строки читалась одной рамкой.
+ */
+.text-border {
+  padding: 0 2px;
   -webkit-box-decoration-break: clone;
   box-decoration-break: clone;
 }

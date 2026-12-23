@@ -7,6 +7,7 @@ import Button from '../components/ui/Button.jsx';
 import Icon from '../components/ui/Icon.jsx';
 import { useAuthStore } from '../store/authStore.js';
 import { FillDarkContext, useFillDark } from '../store/fillStore.js';
+import { BorderDarkContext } from '../store/borderStore.js';
 import { usePrintStore } from '../store/printStore.js';
 import { fillStyle } from '../utils/fill.js';
 import {
@@ -525,9 +526,11 @@ export default function PrintCoursePage() {
 
       {current && (
         /* Печать (п. 5.1 ТЗ): лист белый, заливка печатается как выбрана —
-           тёмная тема приложения её не затемняет */
+           тёмная тема приложения её не затемняет; рамка (п. 5.2 ТЗ) тоже */
         <FillDarkContext.Provider value={false}>
-          <PrintDocument course={current} generatedAt={generatedAt} showAnswers={showAnswers} />
+          <BorderDarkContext.Provider value={false}>
+            <PrintDocument course={current} generatedAt={generatedAt} showAnswers={showAnswers} />
+          </BorderDarkContext.Provider>
         </FillDarkContext.Provider>
       )}
     </div>

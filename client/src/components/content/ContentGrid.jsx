@@ -4,6 +4,8 @@ import ContentRenderer from './ContentRenderer.jsx';
 import Icon from '../ui/Icon.jsx';
 import ToolbarButton from '../editor/toolbar/ToolbarButton.jsx';
 import { useFillStore, useFillTarget } from '../../store/fillStore.js';
+import { useBorderStore, useBorderTarget } from '../../store/borderStore.js';
+import { BORDER_FRAGMENT_TYPES, applyFragmentBorder, fragmentBorder } from '../../utils/border.js';
 import { FILL_BODY_TYPES, FILL_MEDIA_TYPES, applyFragmentFill, fragmentFill } from '../../utils/fill.js';
 import {
   buildContentRows,
@@ -272,40 +274,66 @@ function ContentCard({
     apply: (next) => onSaveContent?.(content.id, applyFragmentFill(content.data, next)),
   });
 
+  // Рамка фрагмента (ТЗ «Рамка», п. 3.1, 4.1): то же место, что у заливки —
+  // клик по карточке делает её местом кнопки «Рамка». В Tiptap спорят метка
+  // border и рамка тела фрагмента: без выделенных слов поле возвращает эту
+  // цель (onBorderFallback), поэтому курсор в «Тексте» обводит тело фрагмента.
+  const borderId = `fragment:${content.id}`;
+  // Тело «Текста» и «Важного» — рамка в data.border (utils/border.js).
+  // Остальные фрагменты подключаются следующими подзадачами ТЗ.
+  const borderAllowed = canEdit && BORDER_FRAGMENT_TYPES.includes(content.type);
+  const borderTarget = useBorderTarget({
+    id: borderId,
+    kind: 'fragment',
+    border: fragmentBorder(content.data),
+    apply: (next) => onSaveContent?.(content.id, applyFragmentBorder(content.data, next)),
+  });
+
   // Клик мимо фрагмента (и не по панели инструментов с её палитрой) снимает
   // цель: кнопка снова неактивна, пока не выбран другой фрагмент или поле
   // (п. 1.4 ТЗ)
   useEffect(() => {
-    if (!fillAllowed) return undefined;
+    if (!fillAllowed && !borderAllowed) return undefined;
 
     const handlePointerDown = (event) => {
       const node = event.target;
       if (cardRef.current?.contains(node)) return;
       if (node?.closest?.('.toolbar, .tool-dropdown, .note-popover, .modal-overlay')) return;
 
-      const { target, clearTarget } = useFillStore.getState();
-      if (target?.id === fillId) clearTarget(fillId);
+      if (fillAllowed) {
+        const { target, clearTarget } = useFillStore.getState();
+        if (target?.id === fillId) clearTarget(fillId);
+      }
+
+      if (borderAllowed) {
+        const { target, clearTarget } = useBorderStore.getState();
+        if (target?.id === borderId) clearTarget(borderId);
+      }
     };
 
     document.addEventListener('pointerdown', handlePointerDown);
     return () => document.removeEventListener('pointerdown', handlePointerDown);
-  }, [fillAllowed, fillId]);
+  }, [fillAllowed, borderAllowed, fillId, borderId]);
 
-  /** Клик или фокус на тексте — это заливка выделения, а не фон фрагмента. */
+  /** Клик или фокус на тексте — это заливка/рамка выделения, а не фрагмента. */
   const activateFragment = (event) => {
     if (event.target?.closest?.('.tiptap')) return;
-    fillTarget.activate();
+    if (fillAllowed) fillTarget.activate();
+    if (borderAllowed) borderTarget.activate();
   };
 
   /** Без выделенных слов текст поля возвращает заливку фрагменту. */
   const restoreFragmentFill = fillAllowed ? fillTarget.activate : undefined;
 
+  /** Без выделенных слов текст поля возвращает рамку фрагменту. */
+  const restoreFragmentBorder = borderAllowed ? borderTarget.activate : undefined;
+
   // Ширина автора (33 / 50 / 66 / 100 %) — это число колонок сетки ряда (span).
   return (
     <article
       ref={cardRef}
-      onPointerDownCapture={fillAllowed ? activateFragment : undefined}
-      onFocusCapture={fillAllowed ? activateFragment : undefined}
+      onPointerDownCapture={fillAllowed || borderAllowed ? activateFragment : undefined}
+      onFocusCapture={fillAllowed || borderAllowed ? activateFragment : undefined}
       className={[
         'content-card',
         // Правка 9: в просмотре карточка только раскладывает контент —
@@ -371,6 +399,7 @@ function ContentCard({
             onSave={(data) => onSaveContent?.(content.id, data)}
             onActivate={onActivateEditor}
             onFillFallback={restoreFragmentFill}
+            onBorderFallback={restoreFragmentBorder}
           />
         ) : (
           <ContentRenderer

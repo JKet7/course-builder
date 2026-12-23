@@ -1036,10 +1036,11 @@ try {
   );
 
   // «Важное»: фон блока переехал в общую кнопку «Заливка» (ТЗ «Заливка»,
-  // п. 2, 4.7). В панели фрагмента осталась только рамка — цвет, толщина и
-  // скругление. Старый фон (data.important.background) показывается в кнопке
-  // как текущая заливка (п. 6.2 ТЗ), а выбор цвета в палитре пишет data.fill и
-  // сохраняется вместе с документом.
+  // п. 2, 4.7), а рамка — в общую кнопку «Рамка» (ТЗ «Рамка», п. 3.5, 5.5):
+  // своей панели рамки у блока больше нет. Старый фон
+  // (data.important.background) показывается в кнопке как текущая заливка
+  // (п. 6.2 ТЗ), а выбор цвета в палитре пишет data.fill и сохраняется вместе
+  // с документом.
   const importantBlock = host.querySelector('.content-important--edit');
   const importantCard = importantBlock?.closest('.content-card');
   check(
@@ -1053,15 +1054,17 @@ try {
   );
 
   check(
-    'render: в панели «Важного» осталась только рамка',
-    !host.querySelector('.important-palette') &&
+    'render: у «Важного» своей панели рамки нет — рамка через общую «Рамку»',
+    !host.querySelector('.important-style') &&
+      !host.querySelector('.important-palette') &&
       !host.querySelector('input[aria-label="Свой цвет блока"]') &&
-      Boolean(host.querySelector('input[aria-label="Цвет рамки блока"]')) &&
-      Boolean(host.querySelector('select[aria-label="Толщина рамки блока"]')) &&
-      Boolean(host.querySelector('select[aria-label="Скругление углов блока"]')),
+      !host.querySelector('input[aria-label="Цвет рамки блока"]') &&
+      !host.querySelector('select[aria-label="Толщина рамки блока"]') &&
+      !host.querySelector('select[aria-label="Скругление углов блока"]'),
   );
 
   const { useFillStore } = await vite.ssrLoadModule('/src/store/fillStore.js');
+  const { useBorderStore } = await vite.ssrLoadModule('/src/store/borderStore.js');
   const { useEditorStore } = await vite.ssrLoadModule('/src/store/editorStore.js');
   const { DEFAULT_THEME_COLORS } = await vite.ssrLoadModule('/src/utils/themes.js');
 
@@ -1086,6 +1089,7 @@ try {
   });
 
   const fillButton = host.querySelector('.toolbar-fill');
+  const borderButton = host.querySelector('.toolbar-border');
   importantCard
     ?.querySelector('.content-card__head')
     ?.dispatchEvent(new dom.window.MouseEvent('pointerdown', { bubbles: true }));
@@ -1095,6 +1099,11 @@ try {
     'render: клик по карточке «Важного» — место заливки «фрагмент»',
     useFillStore.getState().target?.kind === 'fragment' && fillButton?.disabled === false,
     JSON.stringify({ kind: useFillStore.getState().target?.kind, disabled: fillButton?.disabled }),
+  );
+  check(
+    'render: клик по карточке «Важного» — место рамки «фрагмент»',
+    useBorderStore.getState().target?.kind === 'fragment' && borderButton?.disabled === false,
+    JSON.stringify({ kind: useBorderStore.getState().target?.kind, disabled: borderButton?.disabled }),
   );
   check(
     'render: старый фон «Важного» виден в кнопке как текущая заливка (п. 6.2 ТЗ)',
@@ -1146,6 +1155,133 @@ try {
       savedImportant?.patch?.data?.important?.background === '' &&
       JSON.stringify(savedImportant?.patch?.data?.content ?? '').includes('"!'),
     JSON.stringify(savedImportant?.patch?.data?.fill ?? null),
+  );
+
+  // Рамка «Важного» — общая кнопка «Рамка» (п. 3.5, 5.5 ТЗ): своей панели у
+  // блока больше нет, рамка пишется в data.border, а старая рамка из панели
+  // (data.important.borderColor) стирается. Курсор в тексте без выделенных
+  // слов возвращает цель фрагменту (onBorderFallback), поэтому кнопка снова
+  // обводит блок.
+  check(
+    'render: курсор в «Важном» без выделения — рамка снова у блока',
+    useBorderStore.getState().target?.kind === 'fragment' && borderButton?.disabled === false,
+    JSON.stringify({ kind: useBorderStore.getState().target?.kind, disabled: borderButton?.disabled }),
+  );
+
+  const borderColor = DEFAULT_THEME_COLORS.themeColors[1] ?? DEFAULT_THEME_COLORS.themeColors[0];
+  borderButton?.click();
+  await tick();
+  const borderSwatches = [...host.querySelectorAll('.tool-border__theme .tool-colors__swatch')];
+  borderSwatches[borderSwatches.length > 1 ? 1 : 0]?.click();
+  await new Promise((resolve) => setTimeout(resolve, 50));
+
+  check(
+    'render: рамка «Важного» из палитры сохраняется в data.border',
+    savedImportant?.contentId === 'content-3' &&
+      savedImportant?.patch?.data?.border?.color === borderColor &&
+      savedImportant?.patch?.data?.border?.width === 1 &&
+      savedImportant?.patch?.data?.border?.radius === 10 &&
+      savedImportant?.patch?.data?.important?.borderColor === '',
+    JSON.stringify(savedImportant?.patch?.data?.border ?? null),
+  );
+  check(
+    'render: «Важное» сразу обводится рамкой из data.border',
+    String(host.querySelector('.content-important--edit')?.getAttribute('style') ?? '').includes('solid') &&
+      String(host.querySelector('.content-important--edit')?.getAttribute('style') ?? '').includes('1px'),
+    host.querySelector('.content-important--edit')?.getAttribute('style') ?? 'блок не найден',
+  );
+  check(
+    'render: кнопка «Рамка» показывает выбранную рамку (п. 1.3 ТЗ)',
+    borderButton?.getAttribute('title') === 'Рамка выбрана',
+    borderButton?.getAttribute('title'),
+  );
+
+  // Правка текста после рамки: Tiptap отдаёт только документ, рамка
+  // приклеивается заново (applyFragmentBorder) и не теряется
+  importantEditor?.view.dispatch(importantEditor.state.tr.insertText('?', 1));
+  await new Promise((resolve) => setTimeout(resolve, 900));
+
+  check(
+    'render: рамка «Важного» не теряется при сохранении текста',
+    savedImportant?.patch?.data?.border?.color === borderColor &&
+      JSON.stringify(savedImportant?.patch?.data?.content ?? '').includes('"?'),
+    JSON.stringify(savedImportant?.patch?.data?.border ?? null),
+  );
+
+  // ===== Чек-лист: рамка через общую «Рамку» (п. 3.1 ТЗ) =====
+  // Чек-лист — форма, а не Tiptap: рамка обводит тело фрагмента (плашку
+  // .content-fill вокруг формы) и пишется в data.border, как у «Текста».
+  const checklistCard = host.querySelector('.checklist-editor')?.closest('.content-card');
+  checklistCard
+    ?.querySelector('.content-card__head')
+    ?.dispatchEvent(new dom.window.MouseEvent('pointerdown', { bubbles: true }));
+  await tick();
+
+  check(
+    'render: клик по карточке «Чек-листа» — место рамки «фрагмент»',
+    useBorderStore.getState().target?.id === 'fragment:content-2' &&
+      useBorderStore.getState().target?.kind === 'fragment',
+    JSON.stringify({
+      id: useBorderStore.getState().target?.id,
+      kind: useBorderStore.getState().target?.kind,
+    }),
+  );
+
+  // Палитра рамки остаётся открытой после выбора цвета (закрывает её только
+  // «Без рамки» и клик мимо), поэтому открываем её, только если она закрыта
+  savedImportant = null;
+  if (!host.querySelector('.tool-border__theme .tool-colors__swatch')) {
+    borderButton?.click();
+    await tick();
+  }
+  // Другой цвет темы, чем у «Важного», — проверка видит, что рамка чек-листа
+  // пишется в его собственные data
+  const checklistBorderColor = DEFAULT_THEME_COLORS.themeColors[0];
+  const checklistSwatches = [...host.querySelectorAll('.tool-border__theme .tool-colors__swatch')];
+  checklistSwatches[0]?.click();
+  await new Promise((resolve) => setTimeout(resolve, 50));
+
+  check(
+    'render: рамка «Чек-листа» из палитры сохраняется в data.border',
+    checklistBorderColor !== borderColor &&
+      savedImportant?.contentId === 'content-2' &&
+      savedImportant?.patch?.data?.border?.color === checklistBorderColor &&
+      savedImportant?.patch?.data?.border?.width === 1 &&
+      savedImportant?.patch?.data?.border?.radius === 10 &&
+      savedImportant?.patch?.data?.border?.style === 'solid',
+    JSON.stringify(savedImportant?.patch?.data?.border ?? null),
+  );
+
+  const checklistFrame = checklistCard?.querySelector('.content-fill');
+  const checklistFrameStyle = String(checklistFrame?.getAttribute('style') ?? '');
+  check(
+    'render: «Чек-лист» в редакторе обведён плашкой с рамкой',
+    checklistFrameStyle.includes('solid') &&
+      checklistFrameStyle.includes('1px') &&
+      checklistFrameStyle.includes('10px') &&
+      Boolean(checklistFrame?.querySelector('.checklist-editor-form')),
+    checklistFrameStyle || 'плашки нет',
+  );
+
+  // Правка формы после рамки: форма отдаёт свои данные целиком, рамка
+  // приклеивается заново (applyFragmentBorder) и не теряется
+  const checklistTitle = checklistCard?.querySelector('.checklist-editor-form .input');
+  if (checklistTitle) {
+    const setter = Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, 'value').set;
+    setter.call(checklistTitle, 'Перед стартом');
+    checklistTitle.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
+  }
+  await new Promise((resolve) => setTimeout(resolve, 900));
+
+  check(
+    'render: рамка «Чек-листа» не теряется при правке формы',
+    savedImportant?.contentId === 'content-2' &&
+      savedImportant?.patch?.data?.border?.color === checklistBorderColor &&
+      savedImportant?.patch?.data?.title === 'Перед стартом',
+    JSON.stringify({
+      border: savedImportant?.patch?.data?.border ?? null,
+      title: savedImportant?.patch?.data?.title ?? null,
+    }),
   );
 
   // ===== Аудио (п. 10.8 ТЗ): черновик без годной ссылки не уходит на сервер =====

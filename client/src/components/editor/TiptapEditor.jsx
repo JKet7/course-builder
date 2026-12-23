@@ -16,6 +16,8 @@ import {
 } from './extensions/multiLevelList.js';
 import { TextFill } from './extensions/textFill.js';
 import { useTextFillTarget } from './useTextFillTarget.js';
+import { TextBorder } from './extensions/textBorder.js';
+import { useTextBorderTarget } from './useTextBorderTarget.js';
 import { useEditorStore } from '../../store/editorStore.js';
 
 /** Пустой Tiptap-документ (совпадает с server/src/utils/content.js). */
@@ -23,6 +25,9 @@ export const EMPTY_DOC = { type: 'doc', content: [{ type: 'paragraph' }] };
 
 /** Сквозной счётчик rich-text полей: по нему стор заливки отличает места. */
 let fieldCounter = 0;
+
+/** То же для рамки выделенного текста (свой номер — у своего места). */
+let borderFieldCounter = 0;
 
 /**
  * Набор расширений редактора теории.
@@ -35,6 +40,7 @@ let fieldCounter = 0;
  * Примечания к тексту (Правка 5) — метка InlineNote и плагин InlineNoteNumbering.
  * noteOffset — сколько примечаний уже было на слайде до этого фрагмента (номера сквозные).
  * Заливка выделенного текста (ТЗ «Заливка») — метка TextFill.
+ * Рамка выделенного текста (ТЗ «Рамка») — метка TextBorder.
  * Экспортируется для scripts/editor-check.mjs.
  */
 export function buildExtensions(placeholder = 'Начните печатать текст…', noteOffset = 0) {
@@ -55,6 +61,7 @@ export function buildExtensions(placeholder = 'Начните печатать �
     FontSize,
     Highlight.configure({ multicolor: true }),
     TextFill,
+    TextBorder,
     TextAlign.configure({ types: ['heading', 'paragraph'] }),
     Subscript,
     Superscript,
@@ -71,6 +78,8 @@ export function buildExtensions(placeholder = 'Начните печатать �
  * onFillFallback — заливка без выделенных слов относится не к тексту, а к
  *   фрагменту вокруг поля (его цель возвращает этот колбэк): так «Текст» и
  *   «Важное» красятся по клику в текст, а выделенные слова — меткой fill.
+ * onBorderFallback — то же для «Рамки»: без выделенных слов рамка обводит
+ *   карточку фрагмента, а выделенные слова — меткой border.
  * immediatelyRender: false — чтобы редактор не создавался при SSR-проверке.
  */
 export default function TiptapEditor({
@@ -82,6 +91,7 @@ export default function TiptapEditor({
   onChange,
   onFocus,
   onFillFallback,
+  onBorderFallback,
 }) {
   const offset = Math.max(0, Number(noteOffset) || 0);
   const editor = useEditor({
@@ -113,6 +123,14 @@ export default function TiptapEditor({
   useTextFillTarget(editor, fillToken, {
     needsSelection: Boolean(onFillFallback),
     fallback: onFillFallback,
+  });
+
+  // Поле — место рамки: выделенные слова обводит метка border, без выделения
+  // рамка относится к фрагменту вокруг поля (onBorderFallback) — как у заливки
+  const borderToken = useRef(`text-border-field-${(borderFieldCounter += 1)}`).current;
+  useTextBorderTarget(editor, borderToken, {
+    needsSelection: Boolean(onBorderFallback),
+    fallback: onBorderFallback,
   });
 
   // Слайд пересчитали (добавили примечание в другой фрагмент) — обновляем номера
