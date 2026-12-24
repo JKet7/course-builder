@@ -20,12 +20,20 @@ import { useContentStore } from '../../store/contentStore.js';
 import { useFillDark } from '../../store/fillStore.js';
 import { useUiStore } from '../../store/uiStore.js';
 import { borderStyle } from '../../utils/border.js';
+import { cardOutlineRename, countCards } from '../../utils/card.js';
 import { fillStyle } from '../../utils/fill.js';
-import { getBlockContentLabel } from '../../utils/helpers.js';
+import { CARD_LIMITS, CARD_TYPE, CONTENT_TYPES, getBlockContentLabel } from '../../utils/helpers.js';
 import { useOptionalSearchParams } from '../../utils/router.js';
 
 const EMPTY_SLIDES = [];
 const EMPTY_CONTENTS = [];
+
+/**
+ * Типы меню «Добавить контент» в «Теории» (ТЗ «Карточка», п. 4.1): «Карточка»
+ * первой — с неё начинается пустой слайд, — а обычные фрагменты следом.
+ * В памятке и глоссарии карточки запрещены, там меню остаётся CONTENT_TYPES.
+ */
+const THEORY_TYPES = [CARD_TYPE, ...CONTENT_TYPES];
 
 /**
  * Блок «Теория»: тулбар, слайд с сеткой контента и боковое содержание.
@@ -58,6 +66,7 @@ export default function TheoryBlock({ block }) {
   const addContent = useContentStore((state) => state.addContent);
   const updateContent = useContentStore((state) => state.updateContent);
   const deleteContent = useContentStore((state) => state.deleteContent);
+  const duplicateContent = useContentStore((state) => state.duplicateContent);
   const reorderContents = useContentStore((state) => state.reorderContents);
 
   const sameBlock = storeBlockId === block.id;
@@ -71,6 +80,11 @@ export default function TheoryBlock({ block }) {
   const fillDark = useFillDark();
   const borderDark = useBorderDark();
   const [titleDraft, setTitleDraft] = useState('');
+  // «Переименовать» слайда в «Содержании» (ТЗ «Переименование в содержании»,
+  // п. 1–3): поле ввода на месте названия строки списка слайдов
+  const [renamingSlideId, setRenamingSlideId] = useState(null);
+  const [slideRenameDraft, setSlideRenameDraft] = useState('');
+  const renamingSlideRef = useRef(null);
   const [pendingDelete, setPendingDelete] = useState(null);
   const [deleting, setDeleting] = useState(false);
   const [actionError, setActionError] = useState(null);
@@ -89,6 +103,11 @@ export default function TheoryBlock({ block }) {
   // активный пункт — он меняется при прокрутке (IntersectionObserver) и по клику.
   const activeContents = activeSlide?.contents ?? EMPTY_CONTENTS;
   const { activeId: activeContentId, select: selectContent } = useActiveContent(activeContents);
+
+  // Сколько карточек ещё помещается на слайд (п. 2 ТЗ): лимит 20, считая
+  // вложенные. Мест нет — «Карточки» нет в меню добавления, а сервер всё равно
+  // ответит 400, если в обход меню что-то попадёт на слайд
+  const cardSlots = Math.max(0, CARD_LIMITS.perSlide - countCards(activeContents));
 
   // Внутренняя ссылка (Правка 6): переход по курсу и ?slide=<id> в адресе.
   // Параметр применяем один раз: иначе «Далее» будет возвращать на слайд-цель.
@@ -164,6 +183,13 @@ export default function TheoryBlock({ block }) {
     setTitleDraft(activeSlide?.title ?? '');
   }, [activeSlide?.id, activeSlide?.title]);
 
+  // В режиме читателя переименование не продолжается: поле закрывается (п. 1 ТЗ)
+  useEffect(() => {
+    if (canEdit) return;
+    renamingSlideRef.current = null;
+    setRenamingSlideId(null);
+  }, [canEdit]);
+
   useEffect(
     () => () => {
       if (titleTimer.current) clearTimeout(titleTimer.current);
@@ -212,6 +238,60 @@ export default function TheoryBlock({ block }) {
       titleTimer.current = null;
       updateSlide(activeSlide.id, value);
     }, 700);
+  };
+
+  /**
+   * «Переименовать» из меню «⋮» слайда (ТЗ «Переименование в содержании»,
+   * п. 1–3): поле ввода встаёт на место названия строки «Содержания», в нём —
+   * текущее название слайда. Как и в списке глоссария, поле одно: начать
+   * переименование другого слайда или уйти в чтение — прежнее закрывается.
+   */
+  const startSlideRename = (slide) => {
+    renamingSlideRef.current = slide.id;
+    setRenamingSlideId(slide.id);
+    setSlideRenameDraft(slide.title ?? '');
+  };
+
+  const stopSlideRename = () => {
+    renamingSlideRef.current = null;
+    setRenamingSlideId(null);
+  };
+
+  // Enter и уход фокуса сохраняют, Esc отменяет (п. 2, 6 ТЗ). Меняется
+  // Slide.title — то же поле, что у названия в шапке слайда (п. 3 ТЗ), поэтому
+  // список слайдов, шапка и печать показывают одно и то же. Пустое название
+  // допустимо: в списке оно станет «Слайд N».
+  const commitSlideRename = async () => {
+    const slideId = renamingSlideRef.current;
+    if (!slideId) return;
+
+    const value = slideRenameDraft.replace(/\s+/g, ' ').trim();
+    const slide = slides.find((item) => item.id === slideId);
+
+    if (value === (slide?.title ?? '')) {
+      stopSlideRename();
+      return;
+    }
+
+    // У активного слайда в шапке может ждать автосохранение названия: гасим
+    // таймер и кладём новое имя в черновик, иначе старое ушло бы позже нового
+    if (slideId === activeSlide?.id) {
+      if (titleTimer.current) {
+        clearTimeout(titleTimer.current);
+        titleTimer.current = null;
+      }
+      setTitleDraft(value);
+    }
+
+    setActionError(null);
+    const result = await updateSlide(slideId, value);
+    // Ошибку уже показал setActionError — поле остаётся открытым, чтобы поправить
+    if (!result.ok) {
+      setActionError(result.message);
+      return;
+    }
+
+    stopSlideRename();
   };
 
   const handleAddSlide = async () => {
@@ -314,6 +394,40 @@ export default function TheoryBlock({ block }) {
     });
   };
 
+  /**
+   * «Дублировать» из меню «⋮» фрагмента (ТЗ «Дублирование фрагментов и
+   * карточек», п. 1–2, 7–8): копию делает сервер, порядок фрагментов приходит
+   * в ответе и сразу ложится в стор. Несохранённые правки фрагмента уже
+   * отправлены самой карточкой фрагмента — до этого вызова.
+   */
+  const handleDuplicateContent = async (content) => {
+    if (!activeSlide || !content) return;
+
+    setActionError(null);
+    const result = await duplicateContent(activeSlide.id, content.id);
+    if (!result.ok) setActionError(result.message);
+  };
+
+  /**
+   * «Переименовать» карточки или подкарточки в «Содержании слайда» (ТЗ
+   * «Переименование в содержании», п. 4, 7, 8): меняется только подпись пункта
+   * — data.outlineTitle. Подкарточка лежит внутри внешней карточки, поэтому
+   * сохраняется вся карточка слайда (`cardOutlineRename`), а порядок,
+   * вложенность и активный пункт остаются прежними: id фрагментов не меняются,
+   * список перестраивается только по новой подписи.
+   */
+  const handleRenameContent = async (contentId, outlineTitle) => {
+    if (!activeSlide) return { ok: false };
+
+    const target = cardOutlineRename(activeContents, contentId, outlineTitle);
+    if (!target) return { ok: false };
+
+    setActionError(null);
+    const result = await updateContent(activeSlide.id, target.contentId, { data: target.data });
+    if (!result.ok) setActionError(result.message);
+    return result;
+  };
+
   const toolbarEditor = useMemo(
     () => (editorInstance && !editorInstance.isDestroyed ? editorInstance : null),
     [editorInstance],
@@ -360,7 +474,13 @@ export default function TheoryBlock({ block }) {
 
   return (
     <section className="theory">
-      {canEdit && <Toolbar editor={toolbarEditor} onAddContent={(type) => handleAddContent(type, null)} />}
+      {canEdit && (
+        <Toolbar
+          editor={toolbarEditor}
+          types={THEORY_TYPES}
+          onAddContent={(type) => handleAddContent(type, null)}
+        />
+      )}
 
       {slides.length > 0 &&
         (searchOpen ? (
@@ -453,11 +573,14 @@ export default function TheoryBlock({ block }) {
               <SlideGrid
                 slide={activeSlide}
                 canEdit={canEdit}
+                allowCard
+                cardSlots={cardSlots}
                 checklistBlockId={canEdit ? null : block.id}
                 highlightContentId={foundContentId}
                 onAddContent={handleAddContent}
                 onSaveContent={handleSaveContent}
                 onDeleteContent={handleDeleteContent}
+                onDuplicateContent={handleDuplicateContent}
                 onWidthChange={handleWidthChange}
                 onReorder={handleReorder}
                 onActivateEditor={setEditorInstance}
@@ -490,11 +613,14 @@ export default function TheoryBlock({ block }) {
             <ol className="slide-list">
               {slides.map((slide, index) => {
                 const title = slide.title || `Слайд ${index + 1}`;
-                const canDrag = canEdit && slides.length > 1;
+                const editing = canEdit && renamingSlideId === slide.id;
+                // Пока в строке поле ввода, строку не тянем: иначе drag
+                // перехватывал бы выделение текста в поле (как в глоссарии)
+                const canDrag = canEdit && slides.length > 1 && !editing;
                 const classes = ['slide-list__item'];
 
                 if (slide.id === activeSlide?.id) classes.push('is-active');
-                if (canEdit) classes.push('is-draggable');
+                if (canEdit && !editing) classes.push('is-draggable');
                 if (slideReorder.dragId === slide.id) classes.push('is-dragging');
                 if (slideReorder.overId === slide.id && slideReorder.dragId !== slide.id) classes.push('is-drop-target');
 
@@ -506,17 +632,51 @@ export default function TheoryBlock({ block }) {
                     {...(canDrag ? slideReorder.rowProps(slide.id) : {})}
                     {...(canDrag ? slideReorder.handleProps(slide.id) : {})}
                   >
-                    <button type="button" className="slide-list__btn" onClick={() => setActiveSlide(slide.id)}>
-                      <span className="slide-list__index">{index + 1}</span>
-                      <span className="slide-list__title">{title}</span>
-                      <span className="slide-list__count">{slide.contentCount ?? slide.contents?.length ?? 0}</span>
-                    </button>
+                    {editing ? (
+                      <span className="slide-list__btn slide-list__btn--edit">
+                        <span className="slide-list__index">{index + 1}</span>
+                        <input
+                          className="input input--sm slide-list__input"
+                          value={slideRenameDraft}
+                          autoFocus
+                          placeholder="Название слайда"
+                          aria-label="Название слайда в «Содержании»"
+                          onChange={(event) => setSlideRenameDraft(event.target.value)}
+                          onBlur={commitSlideRename}
+                          onKeyDown={(event) => {
+                            if (event.key === 'Enter') {
+                              event.preventDefault();
+                              event.currentTarget.blur();
+                            }
+                            if (event.key === 'Escape') {
+                              event.preventDefault();
+                              stopSlideRename();
+                            }
+                          }}
+                        />
+                        <span className="slide-list__count">
+                          {slide.contentCount ?? slide.contents?.length ?? 0}
+                        </span>
+                      </span>
+                    ) : (
+                      <button type="button" className="slide-list__btn" onClick={() => setActiveSlide(slide.id)}>
+                        <span className="slide-list__index">{index + 1}</span>
+                        <span className="slide-list__title">{title}</span>
+                        <span className="slide-list__count">{slide.contentCount ?? slide.contents?.length ?? 0}</span>
+                      </button>
+                    )}
 
-                    {canEdit && (
+                    {canEdit && !editing && (
                       <span className="slide-list__actions">
                         <Menu
                           label={`Действия со слайдом «${title}»`}
                           items={[
+                            {
+                              key: 'rename',
+                              label: 'Переименовать',
+                              icon: 'pencil',
+                              onClick: () => startSlideRename(slide),
+                            },
                             {
                               key: 'duplicate',
                               label: 'Дублировать',
@@ -545,7 +705,9 @@ export default function TheoryBlock({ block }) {
             <SlideOutline
               contents={activeContents}
               activeId={activeContentId}
+              canRename={canEdit}
               onSelect={handleOutlineSelect}
+              onRename={handleRenameContent}
             />
           )}
 

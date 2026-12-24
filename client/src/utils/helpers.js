@@ -1,6 +1,9 @@
 import { normalizeTableData, TABLE_LIMITS } from './table.js';
 import { normalizeDialogData } from './dialog.js';
 import { normalizeImportantStyle } from './important.js';
+import { normalizeFill } from './fill.js';
+import { normalizeBorder } from './border.js';
+import { normalizeHex } from './themes.js';
 
 /**
  * Настройки диалога (бывшая «Реплика») — в utils/dialog.js.
@@ -159,7 +162,22 @@ export const CONTENT_TYPES = [
 /** Допустимые ширины колонки в ряду (совпадает с сервером). */
 export const CONTENT_WIDTHS = [33, 50, 66, 100];
 
-const CONTENT_TYPE_BY_NAME = new Map(CONTENT_TYPES.map((item) => [item.type, item]));
+/**
+ * Карточка-контейнер (ТЗ «Карточка», п. 2): фрагмент типа `card`. В общий
+ * список CONTENT_TYPES её не кладём — в памятке и глоссарии карточки запрещены
+ * (сервер отвечает 400), поэтому пункт меню добавляют только там, где карточка
+ * разрешена: на слайде «Теории» и в теле карточки.
+ */
+export const CARD_TYPE = { type: 'card', label: 'Карточка', icon: 'layers', hint: 'Контейнер для фрагментов' };
+
+/** Подкарточка — та же карточка внутри внешней, всегда во всю её ширину. */
+export const SUBCARD_TYPE = { type: 'card', label: 'Подкарточка', icon: 'layers', hint: 'Вложенная карточка' };
+
+/** Метаданные типов: фрагменты слайда и карточка (её знает getContentType). */
+const CONTENT_TYPE_BY_NAME = new Map([
+  ...CONTENT_TYPES.map((item) => [item.type, item]),
+  [CARD_TYPE.type, CARD_TYPE],
+]);
 
 /** Метаданные типа контента: { type, label, icon, hint }. */
 export function getContentType(type) {
@@ -365,9 +383,168 @@ export function normalizeContentData(type, data) {
   // Диалог (бывшая «Реплика»): несколько реплик и настройки сцены
   if (type === 'replica') return normalizeDialogData(data);
 
+  // Карточка-контейнер (ТЗ «Карточка», п. 2): своя нормализация — название,
+  // шапка, отступы и вложенные фрагменты
+  if (type === 'card') return normalizeCardData(data);
+
   const defaults = CONTENT_DEFAULTS[type] ?? {};
   const source = data && typeof data === 'object' ? data : {};
   return { ...defaults, ...source };
+}
+
+/* ------------------------------------------------ карточка-контейнер (ТЗ «Карточка», п. 2) */
+
+/**
+ * Лимиты карточки — те же, что на сервере (server/src/utils/content.js):
+ * 50 фрагментов в карточке, 20 карточек на слайде, 2 уровня вложенности.
+ * Клиент проверяет их заранее, чтобы не отправлять заведомо 400.
+ */
+export const CARD_LIMITS = { contents: 50, perSlide: 20, levels: 2 };
+
+/** Иконки шапки карточки (белый список сервера; none — без иконки). */
+export const CARD_ICONS = ['none', 'book', 'scale', 'doc', 'graduation', 'chart', 'archive'];
+
+/** Длина названия карточки (title — простой текст из titleDoc). */
+export const CARD_TITLE_LIMIT = 500;
+
+/**
+ * Длина своего названия карточки для «Содержания» (data.outlineTitle — ТЗ
+ * «Переименование в содержании», п. 5). Как и на сервере (content.js):
+ * обрезка до 200 символов, пустая строка допустима.
+ */
+export const CARD_OUTLINE_TITLE_LIMIT = 200;
+
+/** Отступы тела карточки в пикселях (8–32, по умолчанию 16). */
+export const CARD_PADDING = { min: 8, max: 32, default: 16 };
+
+/** id вложенного фрагмента карточки: латиница, цифры, «-» и «_», до 64 знаков. */
+const CARD_FRAGMENT_ID = /^[A-Za-z0-9_-]{1,64}$/;
+
+const cardFragmentId = (value, index) => {
+  const id = typeof value === 'string' ? value.trim() : '';
+  return CARD_FRAGMENT_ID.test(id) ? id : `card-fragment-${index + 1}`;
+};
+
+/** Объект данных карточки: не массив и не пустое значение. */
+const isCardData = (value) => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+
+/**
+ * Шапка карточки: иконка из белого списка, стрелка сворачивания (п. 2 ТЗ) и
+ * заливка шапки (подзадача 1 ТЗ) общей кнопкой «Заливка».
+ *
+ * fill — заливка шапки в том же формате, что data.fill у фрагмента (цвет,
+ * градиент, прозрачность); background и color — старые поля одного цвета
+ * ('' — цвет темы и текст по контрасту), их читают карточки, сохранённые до
+ * появления градиента. Правила совпадают с server/src/utils/content.js.
+ */
+export function normalizeCardHeader(value) {
+  const source = isCardData(value) ? value : {};
+
+  return {
+    icon: CARD_ICONS.includes(source.icon) ? source.icon : 'none',
+    showToggle: source.showToggle !== false,
+    background: normalizeHex(source.background) ?? '',
+    color: normalizeHex(source.color) ?? '',
+    fill: normalizeFill(source.fill),
+  };
+}
+
+/** Отступы тела карточки: целое 8–32, по умолчанию 16 (п. 2 ТЗ). */
+export function normalizeCardPadding(value) {
+  const padding = Math.round(Number(value));
+  if (!Number.isFinite(padding)) return CARD_PADDING.default;
+  return Math.min(CARD_PADDING.max, Math.max(CARD_PADDING.min, padding));
+}
+
+/** Пустой Tiptap-документ (одни пустые абзацы) — названия ещё нет (как на сервере). */
+export function isBlankDoc(doc) {
+  const nodes = Array.isArray(doc?.content) ? doc.content : [];
+  return nodes.every((node) => node?.type === 'paragraph' && (node.content?.length ?? 0) === 0);
+}
+
+/**
+ * Название карточки: Tiptap-документ шапки (titleDoc) и простой текст из него.
+ * Если документа нет или он пустой, а title пришёл строкой — документ собирается
+ * из строки, как у памятки: так работают ручной ввод и старые архивы.
+ */
+function normalizeCardTitleDoc(source) {
+  const given = source.titleDoc;
+  if (isCardData(given) && given.type === 'doc' && !isBlankDoc(given)) return given;
+
+  const text = typeof source.title === 'string' ? source.title.trim() : '';
+  return text ? textToDoc(text) : createEmptyDoc();
+}
+
+/**
+ * Своё название карточки для «Содержания» (ТЗ «Переименование в содержании»,
+ * п. 5): одна строка, до 200 символов. Пустое допустимо (п. 6 ТЗ) — тогда
+ * «Содержание» показывает название из шапки. Шапку это поле не меняет: без
+ * сохранения здесь оно потерялось бы при нормализации.
+ */
+export function normalizeCardOutlineTitle(value) {
+  if (typeof value !== 'string') return '';
+  return value.replace(/\s+/g, ' ').trim().slice(0, CARD_OUTLINE_TITLE_LIMIT);
+}
+
+/**
+ * Карточка-контейнер: название, шапка, отступы, заливка/рамка и вложенные
+ * фрагменты. Уровней два (CARD_LIMITS.levels): подкарточка внутри подкарточки
+ * на сервер не уходит (400) — здесь третий уровень просто отбрасывается, чтобы
+ * редактор не рисовал то, что не сохранится.
+ *
+ * depth — уровень карточки: 1 у карточки слайда, 2 у подкарточки.
+ */
+export function normalizeCardData(data, depth = 1) {
+  const source = isCardData(data) ? data : {};
+  const titleDoc = normalizeCardTitleDoc(source);
+  const items = Array.isArray(source.contents) ? source.contents : [];
+  const contents = [];
+
+  for (const item of items) {
+    if (contents.length >= CARD_LIMITS.contents) break;
+    if (!isCardData(item) || typeof item.type !== 'string') continue;
+
+    if (item.type === 'card') {
+      // Третий уровень запрещён (п. 2 ТЗ)
+      if (depth >= CARD_LIMITS.levels) continue;
+
+      contents.push({
+        id: cardFragmentId(item.id, contents.length),
+        type: 'card',
+        // Вложенная карточка всегда во всю ширину внешней (п. 2 ТЗ)
+        width: 100,
+        data: normalizeCardData(item.data, depth + 1),
+      });
+      continue;
+    }
+
+    contents.push({
+      id: cardFragmentId(item.id, contents.length),
+      type: item.type,
+      width: CONTENT_WIDTHS.includes(Number(item.width)) ? Number(item.width) : 100,
+      data: normalizeContentData(item.type, item.data),
+    });
+  }
+
+  return {
+    titleDoc,
+    // Простой текст названия — дубль для содержания и поиска (п. 2 ТЗ)
+    title: docToText(titleDoc).slice(0, CARD_TITLE_LIMIT),
+    // Своё название для «Содержания» (ТЗ «Переименование в содержании»,
+    // п. 5): подпись пункта, а не заголовок в шапке карточки на слайде
+    outlineTitle: normalizeCardOutlineTitle(source.outlineTitle),
+    // Свёрнутость — только вид (п. 2 ТЗ): на печать и поиск не влияет
+    collapsed: source.collapsed === true,
+    header: normalizeCardHeader(source.header),
+    padding: normalizeCardPadding(source.padding),
+    contents,
+    // Оформление карточки — общие механизмы фрагментов (решение заказчика:
+    // своей панели style нет): fill красит карточку целиком (шапка и тело),
+    // border — её рамка, cardBorder — рамка карточки фрагмента на слайде
+    fill: normalizeFill(source.fill),
+    border: normalizeBorder(source.border),
+    cardBorder: normalizeBorder(source.cardBorder),
+  };
 }
 
 /** Встраиваемый адрес видео: YouTube, Vimeo или прямой файл (mp4/webm/ogg). */

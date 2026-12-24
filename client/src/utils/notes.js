@@ -351,6 +351,19 @@ export function collectContentNotes(content) {
       .map((note) => ({ noteId: note.noteId, text: note.text }));
   }
 
+  if (content.type === 'card') {
+    // Карточка-контейнер (ТЗ «Карточка», п. 3.5): примечания идут сквозняком —
+    // сначала название карточки, затем её фрагменты (у подкарточки так же).
+    // Данные читаем как есть: импорт helpers.js сюда дал бы цикл модулей.
+    const data = content.data ?? {};
+    const nested = Array.isArray(data.contents) ? data.contents : [];
+
+    return [
+      ...collectNotes(data.titleDoc).map((note) => ({ noteId: note.noteId, text: note.text })),
+      ...nested.flatMap((item) => collectContentNotes(item)),
+    ];
+  }
+
   return collectPlainNotes(content.data).map((note) => ({ noteId: note.id, text: note.text }));
 }
 

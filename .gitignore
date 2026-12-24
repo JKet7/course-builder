@@ -16,3 +16,6 @@ dist/
 # Временные файлы отладки
 tmp-*
 
+# Копии базы перед миграцией (scripts/migrate-cards.mjs)
+server/prisma/backups/
+

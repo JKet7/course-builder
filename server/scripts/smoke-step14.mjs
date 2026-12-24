@@ -171,6 +171,44 @@ function maskBodyAudio(body) {
   };
 }
 
+/**
+ * Фрагменты слайда для проверок: слайд без карточек при экспорте и импорте
+ * оборачивается в одну карточку без названия (ТЗ «Карточка», п. 3.3 и 6),
+ * поэтому содержимое слайда ищем внутри неё.
+ */
+function slideFragments(slide) {
+  const list = slide?.contents ?? [];
+  const card = list.find((item) => item?.type === 'card');
+
+  return card ? (card.data?.contents ?? []) : list;
+}
+
+/**
+ * Фрагмент слайда для сравнения round-trip: импорт прогоняет данные фрагмента
+ * через normalizeContentData (появляются значения по умолчанию, например
+ * aspect: null), экспорт — копирует данные как есть. Сравниваем после
+ * нормализации; картинка и аудио со своим файлом получают при импорте новые
+ * id и адрес, поэтому обезличиваются. Содержимое карточки обходится
+ * рекурсивно (п. 3.3 ТЗ «Карточка»).
+ */
+function maskContentFragment(content) {
+  const data = normalizeContentData(content.type, content.data);
+  const next = data.ok ? { ...content, data: data.data } : { ...content };
+
+  if (next.type === 'card' && Array.isArray(next.data?.contents)) {
+    return {
+      ...next,
+      data: { ...next.data, contents: next.data.contents.map(maskContentFragment) },
+    };
+  }
+
+  if ((next.type === 'image' || next.type === 'audio') && next.data?.fileId) {
+    return { ...next, data: { ...next.data, fileId: '<file>', url: '<url>' } };
+  }
+
+  return next;
+}
+
 function normalizeManifest(manifest) {
   const clone = JSON.parse(JSON.stringify(manifest));
 
@@ -189,18 +227,7 @@ function normalizeManifest(manifest) {
     }
 
     for (const slide of block.slides ?? []) {
-      for (const content of slide.contents) {
-        // Импорт прогоняет данные фрагмента через normalizeContentData
-        // (появляются значения по умолчанию, например aspect: null),
-        // экспорт — копирует данные как есть. Сравниваем после нормализации.
-        const data = normalizeContentData(content.type, content.data);
-        if (data.ok) content.data = data.data;
-
-        if ((content.type === 'image' || content.type === 'audio') && content.data?.fileId) {
-          content.data.fileId = '<file>';
-          content.data.url = '<url>';
-        }
-      }
+      slide.contents = slide.contents.map(maskContentFragment);
     }
   }
 
@@ -320,6 +347,54 @@ await prisma.theoryContent.createMany({
       order: 2,
     },
   ],
+});
+
+// Слайд 3 — карточка-контейнер со своей подкарточкой (ТЗ «Карточка»): слайд,
+// где карточка уже есть, не оборачивается, карточка едет в архив как есть.
+const slideThree = await prisma.theorySlide.create({
+  data: { blockId: theory.id, title: 'Слайд 3', order: 2 },
+});
+
+await prisma.theoryContent.create({
+  data: {
+    slideId: slideThree.id,
+    type: 'card',
+    width: 66,
+    order: 0,
+    data: {
+      titleDoc: textDoc('Суть за 30 секунд'),
+      title: 'Суть за 30 секунд',
+      collapsed: false,
+      header: { icon: 'book', showToggle: true },
+      padding: 24,
+      contents: [
+        { id: 'c-text', type: 'text', width: 50, data: textDoc('Текст в карточке') },
+        {
+          id: 'c-sub',
+          type: 'card',
+          width: 100,
+          data: {
+            titleDoc: textDoc('Подкарточка'),
+            title: 'Подкарточка',
+            collapsed: false,
+            header: { icon: 'none', showToggle: true },
+            padding: 16,
+            contents: [
+              {
+                id: 'c-check',
+                type: 'checklist',
+                width: 100,
+                data: { title: 'Список', columns: 1, items: [{ id: '1', text: 'Пункт', checked: true }] },
+              },
+            ],
+          },
+        },
+      ],
+      fill: { color: '#FFF3BF', color2: '', direction: 'down', opacity: 100 },
+      border: { color: '#4B3F9E', width: 2, radius: 10, style: 'solid' },
+      cardBorder: { color: '', width: 1, radius: 10, style: 'solid' },
+    },
+  },
 });
 
 const testBlock = await prisma.block.create({
@@ -495,9 +570,18 @@ check(
 );
 
 const theoryJson = manifest.blocks[0];
-const [textContent, imageContent] = theoryJson.slides[0].contents;
+const [textContent, imageContent] = slideFragments(theoryJson.slides[0]);
 
-check('теория: два слайда', theoryJson.slides.length === 2);
+check('теория: три слайда', theoryJson.slides.length === 3, theoryJson.slides.length);
+check(
+  'теория: старый слайд обёрнут в одну карточку без названия',
+  theoryJson.slides[0].contents.length === 1 &&
+    theoryJson.slides[0].contents[0].type === 'card' &&
+    theoryJson.slides[0].contents[0].data.title === '' &&
+    theoryJson.slides[0].contents[0].data.header.icon === 'none' &&
+    theoryJson.slides[0].contents[0].width === undefined,
+  theoryJson.slides[0].contents[0],
+);
 check('теория: обложка указывает на картинку', theoryJson.coverImage === imageFile.path);
 check(
   'теория: картинка ссылается на исходный файл',
@@ -513,11 +597,11 @@ check(
 );
 check(
   'теория: чек-лист на втором слайде',
-  theoryJson.slides[1].contents[0].type === 'checklist' &&
-    theoryJson.slides[1].contents[0].data.items[0].text === 'Пункт',
+  slideFragments(theoryJson.slides[1])[0].type === 'checklist' &&
+    slideFragments(theoryJson.slides[1])[0].data.items[0].text === 'Пункт',
 );
 
-const [, audioContent, externalAudio] = theoryJson.slides[1].contents;
+const [, audioContent, externalAudio] = slideFragments(theoryJson.slides[1]);
 
 check(
   'теория: аудио ссылается на исходный файл и сохраняет ширину',
@@ -541,6 +625,32 @@ check(
     externalAudio.data.fileId === null &&
     externalAudio.data.url === 'https://example.com/records/call.mp3',
   externalAudio?.data,
+);
+
+const framedCard = theoryJson.slides[2].contents[0];
+check(
+  'теория: карточка едет как есть — слайд с карточкой не оборачивается',
+  theoryJson.slides[2].contents.length === 1 &&
+    framedCard?.type === 'card' &&
+    framedCard.width === 66 &&
+    framedCard.data?.title === 'Суть за 30 секунд' &&
+    framedCard.data?.titleDoc?.type === 'doc' &&
+    framedCard.data?.header?.icon === 'book' &&
+    framedCard.data?.padding === 24 &&
+    framedCard.data?.fill?.color === '#FFF3BF' &&
+    framedCard.data?.border?.color === '#4B3F9E' &&
+    framedCard.data?.border?.width === 2 &&
+    framedCard.data?.contents?.map((content) => content.type).join(',') === 'text,card',
+  theoryJson.slides[2].contents,
+);
+check(
+  'теория: подкарточка во всю ширину, её чек-лист на месте',
+  framedCard?.data?.contents?.[1]?.type === 'card' &&
+    framedCard.data.contents[1].width === 100 &&
+    framedCard.data.contents[1].data?.title === 'Подкарточка' &&
+    framedCard.data.contents[1].data?.contents?.[0]?.type === 'checklist' &&
+    framedCard.data.contents[1].data?.contents?.[0]?.data?.items?.[0]?.text === 'Пункт',
+  framedCard?.data?.contents?.[1],
 );
 
 const testJson = manifest.blocks[1];
@@ -629,8 +739,9 @@ check('архив проходит валидатор импорта', parsed.ok
 // ===== аудио: ссылка на файл, которого нет в архиве → 400 (п. 8.3) =====
 const orphanZip = new AdmZip(exported.buffer);
 const orphanManifest = JSON.parse(orphanZip.readAsText('course.json'));
-orphanManifest.blocks[0].slides[1].contents[1].data = {
-  ...orphanManifest.blocks[0].slides[1].contents[1].data,
+const orphanAudio = slideFragments(orphanManifest.blocks[0].slides[1])[1];
+orphanAudio.data = {
+  ...orphanAudio.data,
   fileId: null,
   url: '/uploads/step14-orphan.mp3',
 };
@@ -656,10 +767,13 @@ const stats = imported.body?.stats;
 
 check('импорт экспортированного архива -> 201', imported.status === 201, imported.body);
 check(
+  // `stats.contents` — фрагменты верхнего уровня слайда: два старых слайда
+  // обёрнуты в одну карточку (п. 6 ТЗ «Карточка»), третий слайд со своей
+  // карточкой остаётся как есть — итого три записи контента.
   'импорт: счётчики совпадают',
   stats?.blocks === 4 &&
-    stats.slides === 2 &&
-    stats.contents === 5 &&
+    stats.slides === 3 &&
+    stats.contents === 3 &&
     stats.groups === 1 &&
     stats.questions === 3 &&
     stats.memoSlides === 1 &&
@@ -688,6 +802,27 @@ check(
   firstDifference(firstView, secondView),
 );
 
+const reexportedCard = secondManifest.blocks[0].slides[2].contents[0];
+check(
+  'импорт: карточка с подкарточкой осталась одной карточкой (повторно не обёрнута)',
+  secondManifest.blocks[0].slides[2].contents.length === 1 &&
+    reexportedCard?.type === 'card' &&
+    reexportedCard.data?.title === 'Суть за 30 секунд' &&
+    reexportedCard.data?.header?.icon === 'book' &&
+    reexportedCard.data?.padding === 24 &&
+    reexportedCard.data?.fill?.color === '#FFF3BF' &&
+    reexportedCard.data?.contents?.map((content) => content.type).join(',') === 'text,card',
+  secondManifest.blocks[0].slides[2].contents,
+);
+check(
+  'импорт: подкарточка сохранила название, ширину и чек-лист',
+  reexportedCard?.data?.contents?.[1]?.type === 'card' &&
+    reexportedCard.data.contents[1].width === 100 &&
+    reexportedCard.data.contents[1].data?.title === 'Подкарточка' &&
+    reexportedCard.data.contents[1].data?.contents?.[0]?.type === 'checklist',
+  reexportedCard?.data?.contents?.[1],
+);
+
 const importedFile = secondManifest.files[0]
   ? await prisma.file.findFirst({ where: { path: secondManifest.files[0].path } })
   : null;
@@ -702,7 +837,7 @@ check(
 );
 check(
   'импорт: картинка контента ссылается на новый файл',
-  secondManifest.blocks[0].slides[0].contents[1].data.fileId === importedFile?.id,
+  slideFragments(secondManifest.blocks[0].slides[0])[1].data.fileId === importedFile?.id,
 );
 check('импорт: обложка блока обновлена на новый файл', secondManifest.blocks[0].coverImage === importedFile?.path);
 
@@ -725,9 +860,9 @@ check(
 );
 check(
   'импорт: аудио в теории ссылается на новый файл',
-  secondManifest.blocks[0].slides[1].contents[1].data.fileId === importedAudioRecord?.id &&
-    secondManifest.blocks[0].slides[1].contents[1].data.url === importedAudioRecord?.path,
-  secondManifest.blocks[0].slides[1].contents[1].data,
+  slideFragments(secondManifest.blocks[0].slides[1])[1].data.fileId === importedAudioRecord?.id &&
+    slideFragments(secondManifest.blocks[0].slides[1])[1].data.url === importedAudioRecord?.path,
+  slideFragments(secondManifest.blocks[0].slides[1])[1].data,
 );
 check(
   'импорт: аудио в теле термина ссылается на тот же новый файл',
@@ -736,9 +871,9 @@ check(
 );
 check(
   'импорт: внешнее аудио осталось внешней ссылкой',
-  secondManifest.blocks[0].slides[1].contents[2].data.fileId === null &&
-    secondManifest.blocks[0].slides[1].contents[2].data.url === 'https://example.com/records/call.mp3',
-  secondManifest.blocks[0].slides[1].contents[2].data,
+  slideFragments(secondManifest.blocks[0].slides[1])[2].data.fileId === null &&
+    slideFragments(secondManifest.blocks[0].slides[1])[2].data.url === 'https://example.com/records/call.mp3',
+  slideFragments(secondManifest.blocks[0].slides[1])[2].data,
 );
 
 // ===== 409: файл из БД пропал с диска =====
@@ -844,8 +979,8 @@ check(
 );
 check(
   'внешняя картинка сохранена как есть',
-  plainManifest?.blocks[0].slides[0].contents[1].data.url === 'https://example.com/pic.png',
-  plainManifest?.blocks[0].slides[0].contents[1].data,
+  slideFragments(plainManifest?.blocks[0].slides[0])[1]?.data.url === 'https://example.com/pic.png',
+  slideFragments(plainManifest?.blocks[0].slides[0])[1]?.data,
 );
 check(
   'архив с внешней картинкой проходит валидатор импорта',

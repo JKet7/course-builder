@@ -150,6 +150,87 @@ check('поиск: подпись аудио', ids('озвучка').includes('c
 check('поиск: имя файла аудио из ссылки', ids('voice note').includes('c-audio'));
 check('поиск: адрес файла аудио целиком не ищется', found('uploads').total === 0, `${found('uploads').total} совпадений`);
 
+// Карточка-контейнер (ТЗ «Карточка», п. 4.4): название карточки — отдельный
+// результат «Карточка „…“», а её фрагменты и подкарточки ищутся по правилам
+// своих типов и открываются по своему data-content-id. id вложений уникальны
+// только внутри карточки, поэтому ключ результата идёт с путём до вложения.
+const cardSlides = [
+  {
+    id: 'slide-card',
+    title: 'Карточка-контейнер',
+    contents: [
+      {
+        id: 'c-card',
+        type: 'card',
+        width: 100,
+        data: {
+          titleDoc: docWith('Суть за 30 секунд'),
+          title: 'Суть за 30 секунд',
+          contents: [
+            { id: 'cf-1', type: 'text', width: 50, data: docWith('Вложенное правило') },
+            {
+              id: 'cf-sub',
+              type: 'card',
+              width: 100,
+              data: {
+                titleDoc: docWith('Подкарточка'),
+                title: 'Подкарточка',
+                contents: [{ id: 'cf-2', type: 'text', width: 100, data: docWith('Глубокий текст') }],
+              },
+            },
+          ],
+        },
+      },
+      {
+        id: 'c-card-second',
+        type: 'card',
+        width: 100,
+        data: {
+          titleDoc: docWith('Вторая карточка'),
+          title: 'Вторая карточка',
+          contents: [{ id: 'cf-1', type: 'text', width: 100, data: docWith('Вложенное правило') }],
+        },
+      },
+    ],
+  },
+];
+
+const cardFound = (query, options) => searchSlides(cardSlides, query, options);
+
+const cardTitleResult = cardFound('суть').results[0];
+check(
+  'поиск: карточка — отдельный результат «Карточка „…“»',
+  cardTitleResult?.contentType === 'card' &&
+    cardTitleResult?.contentId === 'c-card' &&
+    cardTitleResult?.contentLabel === 'Карточка „Суть за 30 секунд“' &&
+    cardTitleResult?.key === 'slide-card:c-card',
+  JSON.stringify(cardTitleResult ?? null),
+);
+
+const nestedResult = cardFound('глубокий').results[0];
+check(
+  'поиск: фрагмент подкарточки находится по своему id и открывается внутри неё',
+  nestedResult?.contentType === 'text' &&
+    nestedResult?.contentId === 'cf-2' &&
+    nestedResult?.slideId === 'slide-card' &&
+    nestedResult?.key === 'slide-card:c-card/cf-sub/cf-2',
+  JSON.stringify(nestedResult ?? null),
+);
+
+check(
+  'поле: у карточки ищется только её название',
+  getContentSearchFields({ type: 'card', data: cardSlides[0].contents[0].data })[0].text === 'Суть за 30 секунд',
+);
+
+const sameIds = cardFound('вложенное');
+check(
+  'поиск: одинаковые id вложений в разных карточках не сливаются',
+  sameIds.total === 2 &&
+    new Set(sameIds.results.map((result) => result.key)).size === 2 &&
+    sameIds.results.every((result) => result.contentId === 'cf-1'),
+  sameIds.results.map((result) => result.key).join(' | '),
+);
+
 const titleMatch = found('введение').results[0];
 check(
   'поиск: название слайда — отдельный результат',

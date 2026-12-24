@@ -109,6 +109,7 @@ npm run dev              # http://localhost:5173
 
 ```bash
 cd server && npm run db:check      # каскады и уникальные индексы в SQLite
+cd server && npm run migrate:cards  # одноразово: слайды «Теории» → карточка без названия (бэкап базы)
 cd server && node scripts/smoke-auth.mjs
 cd server && node scripts/smoke-courses.mjs
 cd server && node scripts/smoke-blocks.mjs
@@ -127,6 +128,9 @@ cd server && node scripts/check-image.mjs    # картинка: маркеры,
 cd server && node scripts/check-audio.mjs    # аудио: нормализация, ссылки, MIME, длительность, справка (без БД)
 cd server && node scripts/check-fill.mjs     # заливка: формат, нормализация контента, заголовки, архив (без БД)
 cd server && node scripts/check-border.mjs   # рамка: формат, контент, реплики, заголовки, карточка, архив, печать (без БД)
+cd server && node scripts/check-card.mjs     # карточка-контейнер: нормализация, лимиты, оформление, миграция (без БД)
+cd server && node scripts/check-duplicate.mjs # дублирование фрагментов: копия, id, порядок, лимиты (без БД)
+cd server && node scripts/smoke-duplicate.mjs # дублирование фрагментов: слайд, карточка, подкарточка, лимиты 50
 cd server && node scripts/smoke-glossary.mjs # глоссарий: разделы, термины, дублирование, импорт блока
 cd client && npm run smoke         # vite dev + proxy: логин; без API прокси отдаёт 503
 cd client && npm run check:render  # рендер страниц без браузера (SSR-проверка)
@@ -143,7 +147,7 @@ cd client && npm run build
 ## Структура
 
 - `server/src` — Express: `app.js` (сборка приложения), `index.js` (запуск), `controllers/`, `routes/`, `middleware/`, `utils/`.
-- `client/src` — React: `api/axios.js`, `api/files.js` (загрузка картинок, видео и аудио), `store/` (auth, ui, editor, note, link, help, course, block, content, test, memo, glossary, theme, print, fill), `pages/`, `utils/` (helpers, csv, table, image, audio, audioPlayer, testDraft, themes, search, listNumbering, notes, links, plainText, code, dialog, router, fill, palette, contentLabel), `components/ui/` (Button, Input, Icon, Menu, Modal, ConfirmModal), `components/course/` (CourseCard, CourseGrid, CourseModal, AddCourseCard), `components/block/` (BlockCard, BlockList, BlockPreview, BlockSettingsModal, BlockPlaceholder, HelpModal), `components/editor/` (TheoryBlock, DocumentSearch, SlideOutline, useActiveContent, TestBlock, MemoBlock, GlossaryBlock, SlideGrid, Navigation, TiptapEditor, `extensions/` — многоуровневые списки, примечания и ссылки, `toolbar/` — в том числе `LinksGroup.jsx` и `LinkDialog.jsx`), `components/layout/` (Header, ModeToggle, BackLink), `components/test/`, `components/memo/`, `components/glossary/`, `components/theme/` (ThemeCard, ThemeEditor, ColorField, ThemePreview), `components/content/` (ContentRenderer, ContentEditor, AudioBubble, DialogView, CodeSurface, RichText, NoteTip, useAutoSave, useInternalLink, `editors/` — Image, Video, Audio, Table, CellEditor, Checklist, Code, Dialog, RichInput), `styles/`.
+- `client/src` — React: `api/axios.js`, `api/files.js` (загрузка картинок, видео и аудио), `store/` (auth, ui, editor, note, link, help, course, block, content, test, memo, glossary, theme, print, fill), `pages/`, `utils/` (helpers, csv, table, image, audio, audioPlayer, testDraft, themes, search, listNumbering, notes, links, plainText, code, dialog, router, fill, palette, contentLabel, card), `components/ui/` (Button, Input, Icon, Menu, Modal, ConfirmModal), `components/course/` (CourseCard, CourseGrid, CourseModal, AddCourseCard), `components/block/` (BlockCard, BlockList, BlockPreview, BlockSettingsModal, BlockPlaceholder, HelpModal), `components/editor/` (TheoryBlock, DocumentSearch, SlideOutline, useActiveContent, TestBlock, MemoBlock, GlossaryBlock, SlideGrid, Navigation, TiptapEditor, `extensions/` — многоуровневые списки, примечания и ссылки, `toolbar/` — в том числе `LinksGroup.jsx` и `LinkDialog.jsx`), `components/layout/` (Header, ModeToggle, BackLink), `components/test/`, `components/memo/`, `components/glossary/`, `components/theme/` (ThemeCard, ThemeEditor, ColorField, ThemePreview), `components/content/` (ContentRenderer, ContentEditor, AudioBubble, DialogView, CodeSurface, RichText, NoteTip, useAutoSave, useInternalLink, `editors/` — Image, Video, Audio, Table, CellEditor, Checklist, Code, Dialog, RichInput, Card), `styles/`.
 
 ## Модалки
 
@@ -212,7 +216,14 @@ id вариантов или пар этого вопроса, ответ 200 с
 - `PUT /api/slides/reorder` — `{ blockId, orderedIds }`;
 - `GET /api/contents?slideId=` — контент слайда по `order`, в ответе всегда `dataVersion`;
 - `POST /api/contents` (`{ slideId, type, data?, width? }`), `PUT /api/contents/:id` (`{ data?, width? }`),
-  `DELETE /api/contents/:id`, `PUT /api/contents/reorder` — `{ slideId, orderedIds }`.
+  `DELETE /api/contents/:id`, `PUT /api/contents/reorder` — `{ slideId, orderedIds }`;
+- `POST /api/contents/:id/duplicate` — копия фрагмента сразу после оригинала (ТЗ «Дублирование фрагментов
+  и карточек»): без тела копируется сам фрагмент слайда одной транзакцией (остальные сдвигаются на 1),
+  `{ fragmentId }` копирует вложенный фрагмент или подкарточку внутри карточки (`:id`). Ответ 201:
+  `content` (копия с новым id), `contents` (фрагменты слайда по порядку), `cards`. У копии карточки
+  вложенные фрагменты получают новые id, `collapsed: false`, к названию дописывается « (копия)».
+  Лимиты — 50 фрагментов в карточке и 20 карточек на слайд (считая вложенные): 400 и копия не создаётся.
+  Неизвестный фрагмент — 404, `fragmentId` у фрагмента-не-карточки — 400. Аудит — `Content / create`.
 
 ### Карточка-контейнер (`type: 'card'`)
 
@@ -248,6 +259,135 @@ id вариантов или пар этого вопроса, ответ 200 с
 вложенные), 2 уровня вложенности. Превышение — 400: при сохранении `errors.cards` («Слайд: не более 20
 карточек, считая вложенные»), при импорте архива или файла блока — ошибка с путём до слайда
 (`block.slides[0].contents: не более 20 карточек на слайде (считая вложенные)`).
+
+Миграция старых курсов (ТЗ «Карточка», п. 6; `server/scripts/migrate-cards.mjs`, `npm run migrate:cards`):
+каждый слайд «Теории», где ещё нет ни одной карточки, но есть фрагменты, получает одну карточку без
+названия — прежние фрагменты переносятся в её `data.contents` (`wrapContentsInCard` +
+`normalizeContentData`, та же проверка, что при импорте архива), id фрагментов становятся id вложений,
+порядок, ширины и `createdAt` сохраняются, карточка встаёт на место первого фрагмента. Пустой слайд и
+слайд, где карточка уже есть, не трогаются — повторный запуск пишет «нечего мигрировать». Записи идут
+одной транзакцией; битые слайды (не прошли нормализацию) пропускаются и логируются. Перед записью база
+копируется в `server/prisma/backups/dev-<метка времени>.db` (каталог в `.gitignore`; `--no-backup`
+отключает копию, `--dry-run` только считает слайды и фрагменты), путь к базе берётся из `DATABASE_URL`
+(`server/.env`). Лог: сколько слайдов и фрагментов мигрировано, сколько комментариев удалено вместе со
+старыми фрагментами (`Comment` ссылается на `TheoryContent` каскадом).
+
+Печать (ТЗ «Карточка», п. 3.4; `server/src/utils/coursePrint.js`): в read-model блока «Теория» карточка
+уходит обычным фрагментом — `{ id, type: 'card', width, data, dataVersion, order }`, а её содержимое
+лежит в `data.contents` вложенно (подкарточка — там же, её `width` всегда 100). Печатная модель карточки
+не содержит состояния вида: `data.collapsed` срезан (п. 2 ТЗ — на печать не влияет, карточка печатается
+раскрытой), `header.showToggle` тоже (стрелку сворачивания в печати не рисуют). Оформление доезжает как
+в редакторе: `titleDoc` / `title`, `header.icon`, `padding`, `fill`, `border` и `cardBorder`. Вложенные
+фрагменты проходят ту же функцию, что и фрагменты слайда (`toPrintContent`), поэтому аудио внутри карточки
+печатается строкой — `url`, `title`, `duration` и `cardBorder`, без `fileId`/`mimeType`/`size`. Плоского
+списка `cards` (он нужен только «Содержанию») в печатной модели нет. Проверки —
+`server/scripts/smoke-step15.mjs`: карточка с текстом, аудио и подкарточкой, пустая карточка без
+названия, порядок фрагментов `text,card,card,image`.
+
+Справка (ТЗ «Карточка», п. 3.5; `server/src/utils/help.js`): обход `blockPlaces` заходит в
+`data.contents` карточки и подкарточки, поэтому примечания (`inlineNote`, `data.notes`) и внутренние
+ссылки внутри карточек попадают и в сноски блока, и в «Упоминается в» — как у обычных фрагментов.
+Место сноски показывает путь до неё: `слайд 2 → карточка «Суть за 30 секунд»`, у подкарточки цепочка
+продолжается от внешней — `слайд 2 → карточка «Суть за 30 секунд» → карточка «Пример»`, у карточки
+без названия — `карточка «Без названия»`; сноска мимо карточки остаётся с прежним местом `слайд 2`.
+Заголовок карточки (`data.titleDoc`) — такой же Tiptap-документ, как тело памятки, поэтому его
+примечания и ссылки тоже собираются (`cardSpots` в `help.js`), сноски идут в порядке документа
+(шапка карточки, затем её фрагменты), а `href` места ведёт на слайд: карточка — его часть.
+Проверки — `server/scripts/check-help.mjs` (9 проверок карточек: порядок сносок, места
+`слайд → карточка` и `карточка → карточка`, карточка без названия, ссылки из карточки и подкарточки).
+
+Проверки (ТЗ «Карточка», п. 8): `server/scripts/check-card.mjs` — 36 проверок без БД (тип и данные по
+умолчанию, название и шапка, отступы, вложения и лимиты 50 / 20 / 2, запрет вложенной карточки, общие
+«Заливка» и «Рамка» у всех типов, «Важное» сохраняет своё, плоский список `cards`, миграция старого
+слайда в одну карточку — `wrapContentsInCard`, `pendingSlides`, `cardForSlide`);
+`smoke-step11.mjs` — 84 проверки (CRUD фрагмента `card` через API, порядок и `PUT /api/contents/reorder`,
+400 на карточку в памятке и глоссарии, 400 `errors.cards` на 21-й карточке, плоский список `cards` в
+`GET /api/slides/:id`); `smoke-step13.mjs` — 60 проверок (старый архив оборачивается в карточку, архив
+с карточкой и подкарточкой импортируется как есть, `stats`); `smoke-step14.mjs` — 67 проверок
+(карточка и подкарточка в экспорте и round-trip); `smoke-step15.mjs` — 47 проверок (карточки и
+вложенные в печатной модели, порядок, `Cache-Control: no-store`); `check-help.mjs` — 46 проверок
+(сноски и ссылки внутри карточек и подкарточек, место «слайд → карточка → карточка»); совместимость
+оформления — `check-fill.mjs` (43) и `check-border.mjs` (50).
+
+Клиент (ТЗ «Карточка», подзадачи 10–15).
+
+Редактор (`components/content/editors/CardEditor.jsx`, `components/content/ContentGrid.jsx`, `utils/card.js`):
+карточка рисуется контейнером `content-card--card` — у оболочки фрагмента остаётся только шапка (тип, ширина
+33 / 50 / 66 / 100 %, удаление), а сама карточка — блоком `.card-block` с шапкой `.card-block__head` и телом
+`.card-block__body`. В шапке: стрелка сворачивания (`.card-block__toggle`, `data.header.showToggle`), иконка
+из белого списка сервера (`data.header.icon`: `none`, `book`, `scale`, `doc`, `graduation`, `chart`,
+`archive`), название — Tiptap-документ `data.titleDoc` (дубль `data.title`, до 500 символов, для поиска и
+«Содержания»), шестерёнка «Настройки карточки» (иконка, стрелка сворачивания, внутренний отступ 8–32 px —
+`data.padding`) и меню «Действия с карточкой» («Добавить подкарточку», «Свернуть» / «Развернуть»). Тело — та
+же `ContentGrid` со своей рядовой сеткой (`buildContentRows`), «плюсиками» и пустым состоянием «Карточка
+пуста». Подкарточка добавляется через `defaultFragmentData('card', depth + 1)` и всегда `width: 100` —
+переключателя ширины у неё в шапке нет. Третий уровень и лимит 20 карточек закрыты дважды: `CardEditor`
+(`cardDepth >= CARD_LIMITS.levels`, `cardSlots <= 0`) и `ContentGrid` — пункта «Карточка» / «Подкарточка» в
+меню нет; `cardSlots` считает `TheoryBlock` (`countCards`): 20 карточек на слайд, считая вложенные.
+
+Ввод и сохранение: вложения живут в черновике `CardEditor` (`handleAdd`, `handleSaveNested`,
+`handleDeleteNested`, `handleWidthNested`, `handleReorderNested`), сохранение идёт одним `commit()` в общий
+`useAutoSave` `ContentEditor` (700 мс, `components/content/useAutoSave.js`). На сервер уходит полный `data`
+карточки (`cardForSave`), поэтому порядок, состав и настройки шапки сохраняются вместе с ней — отдельных
+эндпоинтов у карточки нет. Заливка (`data.fill`), рамка тела (`data.border`) и рамка карточки
+(`data.cardBorder`) берутся из props в момент отправки: правка названия, «плюсик», reorder и настройки шапки
+выбор общей панели «Заливка» / «Рамка» не стирают. Черновик аудио без годной ссылки (и внутри подкарточки)
+отбрасывается в `cardForSave`, но остаётся в форме — строгий `normalizeAudio` на сервере ответил бы 400 на
+всю карточку. Удаление карточки с фрагментами — через `ConfirmModal` «Удалить карточку?» с названием и
+числом фрагментов (`ContentGrid.requestDelete` → `pendingCardDelete`); пустая карточка и вложенные
+фрагменты удаляются сразу.
+
+Режим чтения (`CardView` в `components/content/ContentRenderer.jsx`): блок `.card-block` получает
+`data-card-depth` (1 — карточка слайда, 2 — подкарточка), шапку с иконкой, названием (`TiptapContent`) и
+стрелкой (только при `data.header.showToggle` и не в печати), тело `.card-block__body` с отступом автора,
+рядами `.card-block__row` и ячейками `.card-block__cell` (`grid-column: span N` по `contentRowSpans`; рамка
+вложенного фрагмента — `card-block__cell--bordered`, найденный поиском — `--found`). Вложенная карточка
+рисуется тем же `CardView` с `cardDepth + 1` во всю ширину. Свёрнутость в чтении хранится в `localStorage` по
+ключу `course-builder:card:<contentId>` (`utils/card.js`: `cardCollapseKey`, `readCardCollapsed`,
+`writeCardCollapsed`), `data.collapsed` — состояние редактора и в чтении не главнее. Карточка раскрывается
+сама, если искать внутри неё (`cardHasContent` + `highlightContentId`); пустая карточка — блок без тела,
+пустая шапка не рисуется; в печати стрелки нет и карточка раскрыта (состояние вида срезает сервер, п. 3.4).
+
+«Содержание» (`components/editor/SlideOutline.jsx`): три уровня — слайд → карточки слайда → вложенные
+карточки. `buildItems` рекурсивно собирает `children` у карточки (`content.type === 'card'` →
+`data.contents`), у пунктов `data-outline-level` (1 — карточка слайда, 2 — подкарточка), вложенные списки —
+`.slide-outline__list--nested`, у карточки своя стрелка (`openCards`), карточка с активным фрагментом
+раскрывается сама. Подпись — общий `contentLabel` (`cardTitle`, у пустой — «Карточка без названия»), точка
+маркера красится `var(--color-content-card)`. Прокрутка к карточке и подкарточке идёт по `data-content-id`,
+`scroll-margin-top` не менялся; на ≤900px список по-прежнему раскрывается кнопкой.
+
+Поиск (`utils/search.js`): `getContentSearchFields('card')` отдаёт название карточки (`cardTitle`),
+`searchSlides` обходит `data.contents` рекурсивно, поэтому фрагменты карточки и подкарточки ищутся по
+правилам своих типов. Ключ результата идёт с путём до вложения (`slideId:cardId/…/fragmentId`) — одинаковые
+id вложений в разных карточках не сливаются. Название карточки — отдельный результат с её `contentId` и
+подписью «Карточка „…“»; переход — по существующему `data-content-id`, свёрнутая карточка раскрывается сама.
+Сниппеты (60 символов) и `SEARCH_LIMIT = 50` не менялись.
+
+Адаптивность, тема и печать (`styles/globals.css`, `styles/themes.css`, `styles/print.css`): у
+`.card-block__title` — `overflow-wrap: anywhere` (длинное название переносится на 375 px); на ≤640px ряды
+`.card-block__row` становятся одной колонкой, ячейка `.card-block__cell` — `grid-column: 1 / -1 !important`.
+В печати `.print-doc .card-block` печатается своими цветами (`print-color-adjust: exact`), шапка — `#111`,
+стрелка `.print-doc .card-block__toggle` скрыта, ряд — одна колонка, ячейка — `1 / -1` и
+`break-inside: avoid`. `--color-content-card` объявлена в светлой (`#4f46e5`) и тёмной (`#818cf8`) темах —
+цвет точки «Содержания» у карточки.
+
+Проверки (ТЗ «Карточка», п. 8, клиент): `client/scripts/render-check.mjs` — 667 проверок (раздел 14:
+правка карточки — шапка, оболочка `content-card--card`, тело со своей сеткой, два 50 %-фрагмента в одном
+ряду с `span 6`, подкарточка в теле внешней, ровно два `.card-block`; «Содержание» — уровни 1, 2, 2, 2, 3 и
+двойные `__list--nested`, подписи, «Карточка без названия»; чтение — `data-card-depth` 1 / 2, сворачивание из
+`localStorage`, раскрытие при поиске, пустая карточка; печать — без стрелки и всегда развёрнута;
+`--color-content-card` объявлена ровно дважды — в светлой и тёмной темах); `client/scripts/editor-check.mjs` —
+256 проверок (в живом `TheoryBlock`: «Карточка» первым пунктом пустого слайда и последним в «плюсике»,
+«Подкарточка» в теле вместо «Карточки», меню «Действия с карточкой», reorder вложенных перетаскиванием,
+автосохранение настроек через 700 мс полным `data` карточки, черновик аудио в форме и без него в сохранении,
+«Подкарточка» в конец тела во всю ширину, третий уровень и лимит 20 карточек, удаление с подтверждением
+(«Отмена» / «Удалить») и без — у вложенного фрагмента); `client/scripts/search-check.mjs` — 62 проверки
+(название карточки отдельным результатом «Карточка „…“», фрагменты подкарточки, поиск по одному названию,
+одинаковые id вложений не сливаются); `client/scripts/responsive-check.mjs` — 93 проверки (одна колонка тела
+карточки на ≤640px, `overflow-wrap: anywhere`, печать ряда, ячейки и без стрелки, цвета карточки);
+`client/scripts/theme-check.mjs` — 26 проверок. Прогон после подзадач 10–16: `check:render` — 667/667,
+`check:editor` — 256/256, `check:search` — 62/62, `check:responsive` — 93/93, `check:theme` — 26/26,
+`check:fill` — 178/178, `check:border` — 82/82, `npm run build` — успешно.
 
 Слайды и контент доступны только в блоке «Теория»: для остальных типов сервер отвечает 400.
 `dataVersion` — константа сервера (`CURRENT_DATA_VERSION = 1` в `server/src/utils/content.js`), клиент её
@@ -379,7 +519,8 @@ to, word, kind, href, … }`) рядом с `data.notes`. Обе аннотац�
 `server/src/utils/help.js`). Модуль чистый: `collectDocNotes`, `collectPlainNotes`, `collectBlockNotes`
 разбирают метки `inlineNote` и `data.notes`, `collectDocLinks`, `collectPlainLinks`, `collectBlockMentions`
 ищут ссылки на блок в других блоках (свои ссылки не считаются), `blockPlaces` переводит слайд, вопрос,
-карточка памятки и термин в адрес `?slide=`, `?question=`, `?memo=`, `?term=`, `blockUpdatedAt` берёт максимум из даты
+карточка памятки и термин в адрес `?slide=`, `?question=`, `?memo=`, `?term=` (у карточки-контейнера
+место — путь `слайд → карточка → карточка`, см. «Карточка-контейнер»), `blockUpdatedAt` берёт максимум из даты
 блока и дат фрагментов теории, а `buildBlockHelp` нумерует сноски и ограничивает ответ `HELP_LIMIT = 300`
 (текст обрезается до 300 символов). Клиент не кеширует ответ: `store/helpStore.js` запрашивает справку при
 каждом открытии, поэтому она всегда актуальна.
@@ -793,13 +934,16 @@ API (все — под `requireAuth`, запись — `editorOnly` + аудит
 `{ version: 2, contents: [...] }`), старый Tiptap-документ и строка из CSV тоже принимаются
 и превращаются в тело из одного текстового фрагмента.
 
-Проверки: `server/scripts/smoke-step11.mjs` (60 проверок), `server/scripts/smoke-glossary.mjs`
+Проверки: `server/scripts/smoke-step11.mjs` (84 проверки, включая CRUD фрагмента `card` через API и
+400 на карточку в памятке и глоссарии), `server/scripts/smoke-glossary.mjs`
 (73 проверки: разделы глоссария, порядок, связанные термины и их чистка, перенос термина между
 разделами, миграция старых вызовов в «Раздел 1», дублирование блока, импорт старого JSON блока
 и архив курса «экспорт → импорт» со старым архивом без разделов), `server/scripts/smoke-step12.mjs`
-(52 проверки), `server/scripts/smoke-step13.mjs` (49 проверок: разбор архива, права, замена
-`fileId`/`url` картинок), `server/scripts/check-help.mjs` (37 проверок: справка о блоке,
-включая места сносок в глоссарии по разделам и старый плоский список терминов),
+(52 проверки), `server/scripts/smoke-step13.mjs` (60 проверок: разбор архива, права, замена
+`fileId`/`url` картинок, старый слайд → карточка и архив с карточкой и подкарточкой),
+`server/scripts/check-help.mjs` (46 проверок: справка о блоке,
+включая места сносок в глоссарии по разделам, старый плоский список терминов и карточки-контейнеры —
+`слайд → карточка → карточка`),
 `server/scripts/check-code.mjs` (13 проверок: нормализация кода и защита от HTML),
 `server/scripts/smoke-step17.mjs` (28 проверок: порядок вариантов ответа и пар —
 `PUT /api/questions/:id/options/reorder` и `/pairs/reorder`, 400 на пропуск, дубликат и чужой id,
@@ -968,6 +1112,11 @@ GET в аудит не пишется: журнал фиксирует толь�
 содержит только содержимое своего типа (`toPrintBlock`), поэтому лишние поля не
 утекают. Ответы теста помечены `isCorrect`; переключатель «Ответы теста» на
 странице убирает отметки верных вариантов, пояснения и обратную сторону карточки.
+
+Карточка-контейнер (ТЗ «Карточка», п. 3.4) приходит фрагментом `type: 'card'` с вложенным
+`data.contents`, подкарточка — вложенно в неё же (ширина 100); состояние вида срезано (`collapsed`,
+`header.showToggle`), поэтому карточка печатается раскрытой и без стрелки. Подробности — в разделе
+«Карточка-контейнер».
 
 Документ: титул с названием, описанием и датой, содержание, затем каждый блок с
 новой страницы (`break-before: page`). Контент слайда раскладывается теми же
@@ -1348,12 +1497,14 @@ data = {
   `audio/mp3` → канонический `audio/mpeg`, чужой MIME и чужое расширение → 400, поддельная
   сигнатура → 400, статика `/uploads`, `DELETE /api/files/:id`, потоковая загрузка больше
   200 МБ → 400 с чистым `uploads/`, читатель → 403 (картинка и аудио);
-- `server/scripts/smoke-step13.mjs` (57) — импорт ZIP с аудио: новые `fileId`/`url`, байты
-  совпадают, поля сохранены, `stats.audio`, аудио вне архива → 400, внешняя ссылка → 201;
-- `server/scripts/smoke-step14.mjs` (62) — экспорт: mp3 в `files/`, `mimeType: audio/mpeg` в
-  манифесте, `stats.audio`, round-trip без потерь;
-- `server/scripts/smoke-step15.mjs` (37) — печать: в модели только `url`/`title`/`duration`,
-  порядок фрагментов, `Cache-Control: no-store`;
+- `server/scripts/smoke-step13.mjs` (60) — импорт ZIP с аудио: новые `fileId`/`url`, байты
+  совпадают, поля сохранены, `stats.audio`, аудио вне архива → 400, внешняя ссылка → 201; там же
+  импорт карточек: старый слайд оборачивается в карточку, архив с карточкой и подкарточкой — как есть;
+- `server/scripts/smoke-step14.mjs` (67) — экспорт: mp3 в `files/`, `mimeType: audio/mpeg` в
+  манифесте, `stats.audio`, round-trip без потерь, карточка с подкарточкой в экспорте и импорте;
+- `server/scripts/smoke-step15.mjs` (47) — печать: в модели только `url`/`title`/`duration`,
+  порядок фрагментов, карточки и вложенные подкарточки (без `collapsed` и `showToggle`,
+  ширина вложенной 100), `Cache-Control: no-store`;
 - `server/scripts/smoke-glossary.mjs` (78) — аудио в теле термина: дублирование и
   экспорт/импорт блока с аудио, ссылка вне архива → 400;
 - `client/scripts/audio-check.mjs` — 35 проверок: формат `mm:ss`/`h:mm:ss`, остаток, прогресс

@@ -26,6 +26,7 @@ import {
   CURRENT_DATA_VERSION,
   countSlideCards,
   normalizeContentData,
+  wrapContentsInCard,
 } from './content.js';
 import { normalizeQuestion } from './questions.js';
 import { normalizeContentBody } from './contentBody.js';
@@ -275,9 +276,51 @@ function normalizeContentItem(item, label, knownFiles, counters) {
     if (limitError) return fail(limitError);
   }
 
+  // Карточка: вложенные фрагменты проверяются теми же правилами, что и
+  // фрагменты слайда (ссылки на файлы архива и счётчики).
+  if (type === 'card') {
+    const nested = checkCardContents(normalized.data, label, knownFiles, counters);
+    if (!nested.ok) return nested;
+  }
+
   const width = CONTENT_WIDTHS.includes(Number(item.width)) ? Number(item.width) : 100;
 
   return { ok: true, content: { type, data: normalized.data, width } };
+}
+
+/**
+ * Вложенные фрагменты карточки (п. 3.1 ТЗ «Карточка»): у них те же проверки,
+ * что у фрагментов слайда — картинка и аудио должны быть в архиве (или уже на
+ * сервере при импорте файла блока), а сами они расходуют счётчики «Контент» и
+ * «Аудио». Лишний уровень вложенности уже отсечён normalizeCard, поэтому обход
+ * рекурсивный «на всякий случай», но глубина не больше двух.
+ */
+function checkCardContents(data, label, knownFiles, counters) {
+  const list = Array.isArray(data?.contents) ? data.contents : [];
+
+  for (const [index, child] of list.entries()) {
+    const childLabel = `${label}.contents[${index}]`;
+
+    if (child?.type === 'image' || child?.type === 'audio') {
+      const refError = checkFileRefs(child.data, knownFiles);
+      if (refError) return fail(`${childLabel}.data: ${refError}`);
+    }
+
+    const limitError = bump(counters, 'contents', ARCHIVE_LIMITS.contents, 'Контент');
+    if (limitError) return fail(limitError);
+
+    if (child?.type === 'audio') {
+      const audioError = bump(counters, 'audio', ARCHIVE_LIMITS.audio, 'Аудио');
+      if (audioError) return fail(audioError);
+    }
+
+    if (child?.type === 'card') {
+      const nested = checkCardContents(child.data, childLabel, knownFiles, counters);
+      if (!nested.ok) return nested;
+    }
+  }
+
+  return { ok: true };
 }
 
 /** Слайд теории: необязательный заголовок и список фрагментов. */
@@ -296,9 +339,13 @@ function normalizeSlide(slide, label, knownFiles, counters) {
     contents.push(result.content);
   }
 
+  // Старый слайд без карточек (п. 6 ТЗ «Карточка»): все фрагменты
+  // оборачиваются в одну карточку без названия, порядок и ширины сохраняются.
+  const wrapped = wrapContentsInCard(contents);
+
   // Карточек на слайд — не больше 20, считая вложенные подкарточки (п. 2, 7 ТЗ):
   // тот же лимит, что при сохранении фрагмента (contentController).
-  if (countSlideCards(contents) > CARD_LIMITS.perSlide) {
+  if (countSlideCards(wrapped) > CARD_LIMITS.perSlide) {
     return fail(`${label}.contents: не более ${CARD_LIMITS.perSlide} карточек на слайде (считая вложенные)`);
   }
 
@@ -308,7 +355,7 @@ function normalizeSlide(slide, label, knownFiles, counters) {
       title: optionalText(slide.title, TITLE_MAX),
       titleFill: titleFillOf(slide.titleFill),
       titleBorder: borderOf(slide.titleBorder),
-      contents,
+      contents: wrapped,
     },
   };
 }

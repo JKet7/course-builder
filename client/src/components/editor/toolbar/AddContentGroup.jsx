@@ -2,11 +2,15 @@ import Icon from '../../ui/Icon.jsx';
 import { CONTENT_TYPES } from '../../../utils/helpers.js';
 import ToolbarDropdown from './ToolbarDropdown.jsx';
 
-/** Список типов контента — общий для тулбара и «плюсиков» на слайде. */
-export function ContentTypeMenu({ onSelect, close }) {
+/**
+ * Список типов контента — общий для тулбара и «плюсиков» на слайде.
+ * types — какие типы предлагать: у теории первым идёт «Карточка»
+ * (ТЗ «Карточка», п. 4.1), у остальных блоков — только обычные фрагменты.
+ */
+export function ContentTypeMenu({ onSelect, close, types = CONTENT_TYPES }) {
   return (
     <div className="tool-menu">
-      {CONTENT_TYPES.map((item) => (
+      {types.map((item) => (
         <button
           key={item.type}
           type="button"
@@ -27,7 +31,7 @@ export function ContentTypeMenu({ onSelect, close }) {
 }
 
 /** «Добавить контент» — вставляет фрагмент в конец активного слайда. */
-export default function AddContentGroup({ onAdd }) {
+export default function AddContentGroup({ onAdd, types }) {
   return (
     <ToolbarDropdown
       icon="plus"
@@ -35,7 +39,7 @@ export default function AddContentGroup({ onAdd }) {
       title="Добавить фрагмент на слайд"
       disabled={!onAdd}
     >
-      {({ close }) => <ContentTypeMenu onSelect={onAdd} close={close} />}
+      {({ close }) => <ContentTypeMenu onSelect={onAdd} close={close} types={types} />}
     </ToolbarDropdown>
   );
 }

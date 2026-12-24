@@ -4,8 +4,9 @@
  *
  * Проверяется: доступ (401 без токена, читателю можно), 404, полный набор
  * блоков и их содержимого, порядок массивов (order → позиция), «алфавит»
- * глоссария, изоляция курсов, пустой курс, свежесть ответа (без кеша),
- * отсутствие записи в аудите и очистка песочницы.
+ * глоссария, карточки-контейнеры и вложенные подкарточки в модели (ТЗ
+ * «Карточка», п. 3.4), изоляция курсов, пустой курс, свежесть ответа (без
+ * кеша), отсутствие записи в аудите и очистка песочницы.
  */
 import 'dotenv/config';
 import fs from 'node:fs';
@@ -143,6 +144,112 @@ await prisma.theoryContent.createMany({
       order: 1,
     },
     { slideId: slideOne.id, type: 'text', data: textDoc('Текст слайда'), width: 50, order: 0 },
+  ],
+});
+
+// Слайд 3: карточка-контейнер (ТЗ «Карточка», п. 3.4) — с текстом, аудио и
+// вложенной подкарточкой внутри, плюс пустая карточка без названия. Данные
+// пишем в БД уже нормализованными — такими их сохраняет contentController.
+const slideThree = await prisma.theorySlide.create({
+  data: { blockId: theory.id, title: 'Слайд 3', order: 2 },
+});
+
+const emptyFill = { color: '', color2: '', direction: 'down', opacity: 100 };
+const emptyBorder = { color: '', width: 1, radius: 10, style: 'solid' };
+
+await prisma.theoryContent.createMany({
+  data: [
+    { slideId: slideThree.id, type: 'text', data: textDoc('Перед карточкой'), width: 100, order: 0 },
+    {
+      slideId: slideThree.id,
+      type: 'card',
+      width: 66,
+      order: 1,
+      data: {
+        titleDoc: textDoc('Суть за 30 секунд'),
+        title: 'Суть за 30 секунд',
+        // Свёрнутость — только вид (п. 2 ТЗ): в печать не уходит
+        collapsed: true,
+        header: { icon: 'book', showToggle: true },
+        padding: 24,
+        fill: { color: '#FFE9A8', color2: '', direction: 'down', opacity: 100 },
+        border: { color: '#4B3F9E', width: 2, radius: 12, style: 'dashed' },
+        cardBorder: emptyBorder,
+        contents: [
+          { id: 'p1', type: 'text', width: 100, data: textDoc('Текст в карточке') },
+          {
+            id: 'p2',
+            type: 'audio',
+            width: 50,
+            data: {
+              fileId: 'step15-card-audio',
+              url: '/uploads/step15-card.mp3',
+              title: 'Озвучка карточки',
+              duration: 12,
+              mimeType: 'audio/mpeg',
+              size: 1024,
+              align: 'left',
+              cardBorder: emptyBorder,
+            },
+          },
+          {
+            id: 'p3',
+            type: 'card',
+            width: 100,
+            data: {
+              titleDoc: textDoc('Подкарточка'),
+              title: 'Подкарточка',
+              collapsed: false,
+              header: { icon: 'none', showToggle: true },
+              padding: 16,
+              fill: emptyFill,
+              border: emptyBorder,
+              cardBorder: emptyBorder,
+              contents: [
+                {
+                  id: 's1',
+                  type: 'checklist',
+                  width: 100,
+                  data: {
+                    title: 'Чек-лист подкарточки',
+                    columns: 1,
+                    items: [{ id: '1', text: 'Пункт', checked: false }],
+                    notes: [],
+                    links: [],
+                    fill: emptyFill,
+                    cardBorder: emptyBorder,
+                  },
+                },
+              ],
+            },
+          },
+        ],
+      },
+    },
+    {
+      slideId: slideThree.id,
+      type: 'card',
+      width: 33,
+      order: 2,
+      data: {
+        titleDoc: { type: 'doc', content: [{ type: 'paragraph' }] },
+        title: '',
+        collapsed: false,
+        header: { icon: 'none', showToggle: false },
+        padding: 16,
+        fill: emptyFill,
+        border: emptyBorder,
+        cardBorder: emptyBorder,
+        contents: [],
+      },
+    },
+    {
+      slideId: slideThree.id,
+      type: 'image',
+      data: { fileId: null, url: 'https://example.com/step15-after.png', alt: '', caption: '', width: 100, align: 'center' },
+      width: 33,
+      order: 3,
+    },
   ],
 });
 
@@ -293,7 +400,7 @@ const theoryDoc = blocks[0];
 check(
   'теория: обложка и слайды по порядку',
   theoryDoc?.coverImage === '/uploads/step15-cover.png' &&
-    theoryDoc.slides.map((slide) => slide.title).join(',') === 'Слайд 1,Слайд 2',
+    theoryDoc.slides.map((slide) => slide.title).join(',') === 'Слайд 1,Слайд 2,Слайд 3',
   { cover: theoryDoc?.coverImage, slides: theoryDoc?.slides?.map((slide) => slide.title) },
 );
 check(
@@ -344,6 +451,98 @@ check(
   'теория: нет содержимого других типов',
   theoryDoc?.questions === undefined && theoryDoc?.memoCells === undefined && theoryDoc?.terms === undefined,
   Object.keys(theoryDoc ?? {}),
+);
+
+// Карточка-контейнер (ТЗ «Карточка», п. 3.4): в read-model блока теории карточка
+// едет обычным фрагментом с вложенным contents, подкарточка — вложенно.
+const slideCardDocs = theoryDoc?.slides?.[2]?.contents ?? [];
+const cardDoc = slideCardDocs[1];
+const cardInner = cardDoc?.data?.contents ?? [];
+const subCard = cardInner[2];
+const emptyCardDoc = slideCardDocs[2];
+
+check(
+  'карточка: фрагмент слайда с содержимым и шириной',
+  slideCardDocs.map((content) => content.type).join(',') === 'text,card,card,image' &&
+    cardDoc?.type === 'card' &&
+    cardDoc?.width === 66 &&
+    cardInner.map((content) => content.type).join(',') === 'text,audio,card',
+  {
+    slide: slideCardDocs.map((content) => content.type),
+    width: cardDoc?.width,
+    inner: cardInner.map((content) => content.type),
+  },
+);
+check(
+  'карточка: название, шапка и отступы как в редакторе',
+  cardDoc?.data?.title === 'Суть за 30 секунд' &&
+    cardDoc?.data?.titleDoc?.type === 'doc' &&
+    cardDoc?.data?.header?.icon === 'book' &&
+    cardDoc?.data?.padding === 24,
+  { title: cardDoc?.data?.title, header: cardDoc?.data?.header, padding: cardDoc?.data?.padding },
+);
+check(
+  'карточка: в печатной модели нет свёрнутости и стрелки сворачивания',
+  cardDoc !== undefined && !('collapsed' in cardDoc.data) && cardDoc.data.header?.showToggle === undefined,
+  { keys: Object.keys(cardDoc?.data ?? {}), header: cardDoc?.data?.header },
+);
+check(
+  'карточка: заливка, рамка и рамка фрагмента доехали до печати',
+  cardDoc?.data?.fill?.color === '#FFE9A8' &&
+    cardDoc?.data?.border?.color === '#4B3F9E' &&
+    cardDoc?.data?.border?.width === 2 &&
+    cardDoc?.data?.cardBorder?.style === 'solid',
+  { fill: cardDoc?.data?.fill, border: cardDoc?.data?.border, cardBorder: cardDoc?.data?.cardBorder },
+);
+check(
+  'карточка: текст внутри сохранён',
+  JSON.stringify(cardInner[0]?.data ?? '').includes('Текст в карточке') && cardInner[0]?.width === 100,
+  cardInner[0],
+);
+check(
+  'карточка: аудио внутри печатается строкой, без fileId/mimeType/size',
+  cardInner[1]?.data?.url === '/uploads/step15-card.mp3' &&
+    cardInner[1]?.data?.title === 'Озвучка карточки' &&
+    cardInner[1]?.data?.duration === 12 &&
+    cardInner[1]?.data?.fileId === undefined &&
+    cardInner[1]?.data?.mimeType === undefined &&
+    cardInner[1]?.data?.size === undefined &&
+    cardInner[1]?.data?.align === undefined,
+  cardInner[1],
+);
+check(
+  'карточка: подкарточка вложена во внешнюю и во всю её ширину',
+  subCard?.type === 'card' &&
+    subCard?.width === 100 &&
+    subCard?.data?.title === 'Подкарточка' &&
+    subCard?.data?.contents?.map((content) => content.type).join(',') === 'checklist',
+  {
+    type: subCard?.type,
+    width: subCard?.width,
+    title: subCard?.data?.title,
+    inner: subCard?.data?.contents?.map((content) => content.type),
+  },
+);
+check(
+  'карточка: у подкарточки тоже нет состояния вида',
+  subCard !== undefined && !('collapsed' in subCard.data) && subCard.data.header?.showToggle === undefined,
+  { keys: Object.keys(subCard?.data ?? {}), header: subCard?.data?.header },
+);
+check(
+  'карточка: пустая карточка без названия печатается пустой',
+  emptyCardDoc?.type === 'card' &&
+    emptyCardDoc?.width === 33 &&
+    emptyCardDoc?.data?.title === '' &&
+    Array.isArray(emptyCardDoc?.data?.contents) &&
+    emptyCardDoc.data.contents.length === 0,
+  { width: emptyCardDoc?.width, title: emptyCardDoc?.data?.title, contents: emptyCardDoc?.data?.contents },
+);
+check(
+  'карточка: в печатной модели слайда нет плоского списка cards и счётчиков',
+  theoryDoc?.slides?.[2]?.cards === undefined &&
+    theoryDoc?.slides?.[2]?._count === undefined &&
+    cardDoc?._count === undefined,
+  Object.keys(theoryDoc?.slides?.[2] ?? {}),
 );
 
 // ===== тест =====

@@ -160,6 +160,26 @@ check(
   valueOf(rule(phone, '.content-card'), 'grid-column'),
 );
 
+// Карточка-контейнер (ТЗ «Карточка», п. 4.5): вложенные фрагменты на телефоне
+// идут друг под другом при любой своей ширине, как ряды слайда
+check(
+  'карточка: вложенные фрагменты на телефоне — колонкой',
+  isOneColumn(rule(phone, '.card-block__row')),
+  valueOf(rule(phone, '.card-block__row'), 'grid-template-columns'),
+);
+
+check(
+  'карточка: ячейка тела на телефоне на всю ширину',
+  has(rule(phone, '.card-block__cell'), 'grid-column', '1 / -1'),
+  valueOf(rule(phone, '.card-block__cell'), 'grid-column'),
+);
+
+check(
+  'карточка: длинное название переносится, а не растягивает слайд',
+  has(rule(globals, '.card-block__title'), 'overflow-wrap', 'anywhere'),
+  rule(globals, '.card-block__title'),
+);
+
 check('панель инструментов: горизонтальная прокрутка', has(rule(phone, '.toolbar'), 'overflow-x', 'auto'));
 
 // 3. Глоссарий: три колонки на десктопе, на планшете одна колонка и
@@ -393,6 +413,33 @@ check(
   'печать: фрагмент занимает всю ширину',
   has(rule(printPhone, '.print-cell'), 'grid-column', '1 / -1'),
   rule(printPhone, '.print-cell'),
+);
+
+// Карточка-контейнер в печати (ТЗ «Карточка», п. 3.4, 4.5): вложенные
+// фрагменты идут одной колонкой, стрелки сворачивания нет, а цвета карточки
+// печатаются своими (print-color-adjust)
+check(
+  'печать: вложенные фрагменты карточки — в одну колонку',
+  isOneColumn(rule(print, '.print-doc .card-block__row')),
+  rule(print, '.print-doc .card-block__row'),
+);
+
+check(
+  'печать: ячейка тела карточки на всю ширину листа',
+  has(rule(print, '.print-doc .card-block__cell'), 'grid-column', '1 / -1'),
+  rule(print, '.print-doc .card-block__cell'),
+);
+
+check(
+  'печать: стрелки сворачивания у карточки нет',
+  has(rule(print, '.print-doc .card-block__toggle'), 'display', 'none'),
+  rule(print, '.print-doc .card-block__toggle'),
+);
+
+check(
+  'печать: заливка и рамка карточки печатаются своими цветами',
+  has(rule(print, '.print-doc .card-block'), 'print-color-adjust', 'exact'),
+  rule(print, '.print-doc .card-block'),
 );
 
 check(
@@ -675,7 +722,8 @@ check(
   'правила общие: в блоках 640 и 480 их не переопределяют',
 );
 
-const contentTypes = ['text', 'important', 'image', 'video', 'table', 'checklist', 'code', 'replica', 'audio'];
+// Карточка тоже точка «Содержания» (ТЗ «Карточка», п. 4.3): цвет — из темы
+const contentTypes = ['text', 'important', 'image', 'video', 'table', 'checklist', 'code', 'replica', 'audio', 'card'];
 
 check(
   'содержание слайда: цвет точки — по типу фрагмента, из переменных темы',

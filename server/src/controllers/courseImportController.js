@@ -95,6 +95,29 @@ function remapBodyAudio(body, fileIds) {
   };
 }
 
+/**
+ * Данные фрагмента слайда: картинка и аудио переезжают на новые файлы архива,
+ * а содержимое карточки (включая вложенную, п. 3.3 ТЗ «Карточка») обходится
+ * рекурсивно — файлы внутри карточек тоже получают новые ссылки.
+ */
+function remapSlideData(content, fileIds) {
+  if (content?.type === 'image' || content?.type === 'audio') {
+    return remapFileData(content.data, fileIds);
+  }
+
+  if (content?.type === 'card' && Array.isArray(content.data?.contents)) {
+    return {
+      ...content.data,
+      contents: content.data.contents.map((child) => ({
+        ...child,
+        data: remapSlideData(child, fileIds),
+      })),
+    };
+  }
+
+  return content?.data;
+}
+
 /** Обложка блока: путь /uploads/... тоже переезжает на новый файл. */
 function remapCover(coverImage, fileIds) {
   if (!coverImage) return null;
@@ -152,10 +175,7 @@ export async function createBlockRecord(tx, courseId, block, order, fileIds) {
         data: slide.contents.map((content, index) => ({
           slideId: createdSlide.id,
           type: content.type,
-          data:
-            content.type === 'image' || content.type === 'audio'
-              ? remapFileData(content.data, fileIds)
-              : content.data,
+          data: remapSlideData(content, fileIds),
           dataVersion: CURRENT_DATA_VERSION,
           width: content.width,
           order: index,

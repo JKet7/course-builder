@@ -18,6 +18,18 @@ const check = (name, condition, detail = '') => {
   results.push({ name, ok: Boolean(condition), detail });
 };
 
+/**
+ * Фрагменты слайда из архива: слайд без карточек при экспорте и импорте
+ * оборачивается в одну карточку без названия (ТЗ «Карточка», п. 3.3 и 6),
+ * поэтому содержимое слайда ищем внутри неё.
+ */
+function slideFragments(slide) {
+  const list = slide?.contents ?? [];
+  const card = list.find((item) => item?.type === 'card');
+
+  return card ? card.data?.contents ?? [] : list;
+}
+
 // --- Значения по умолчанию --------------------------------------------------
 
 const empty = normalizeBorder(undefined);
@@ -260,13 +272,15 @@ const exportTheory = buildBlockManifest(
   noFile,
 );
 const importedTheory = readBlockManifest(exportTheory, new Set(['/uploads/a.mp3']));
+const importedTheoryFragments = importedTheory.ok ? slideFragments(importedTheory.block.slides[0]) : [];
+
 check(
   'border: архив переносит рамку медиа',
   importedTheory.ok &&
-    importedTheory.block.slides[0].contents[0].data.border.color === '#E03131' &&
-    importedTheory.block.slides[0].contents[1].data.border.style === 'dotted' &&
-    importedTheory.block.slides[0].contents[2].data.border.style === 'dashed',
-  JSON.stringify(importedTheory.ok ? importedTheory.block.slides[0].contents.map((item) => item.data.border) : importedTheory),
+    importedTheoryFragments[0].data.border.color === '#E03131' &&
+    importedTheoryFragments[1].data.border.style === 'dotted' &&
+    importedTheoryFragments[2].data.border.style === 'dashed',
+  JSON.stringify(importedTheory.ok ? importedTheoryFragments.map((item) => item.data.border) : importedTheory),
 );
 
 const dialogArchive = buildBlockManifest(
@@ -302,23 +316,22 @@ const dialogArchive = buildBlockManifest(
   noFile,
 );
 const importedDialog = readBlockManifest(dialogArchive, new Set());
+const importedDialogFragments = importedDialog.ok ? slideFragments(importedDialog.block.slides[0]) : [];
+const importedDialogData = importedDialogFragments[0]?.data;
+
 check(
   'border: архив переносит рамку реплики диалога, старые поля сцены на месте',
   importedDialog.ok &&
-    importedDialog.block.slides[0].contents[0].data.lines[0].border.color === '#E03131' &&
-    importedDialog.block.slides[0].contents[0].data.lines[0].border.style === 'dashed' &&
-    importedDialog.block.slides[0].contents[0].data.lines[1].border === null &&
-    importedDialog.block.slides[0].contents[0].data.borderColor === '#DBEAFE' &&
-    importedDialog.block.slides[0].contents[0].data.borderWidth === 4,
+    importedDialogData.lines[0].border.color === '#E03131' &&
+    importedDialogData.lines[0].border.style === 'dashed' &&
+    importedDialogData.lines[1].border === null &&
+    importedDialogData.borderColor === '#DBEAFE' &&
+    importedDialogData.borderWidth === 4,
   JSON.stringify(
     importedDialog.ok
       ? {
-          lines: importedDialog.block.slides[0].contents[0].data.lines.map((line) => line.border),
-          scene: [
-            importedDialog.block.slides[0].contents[0].data.borderColor,
-            importedDialog.block.slides[0].contents[0].data.borderWidth,
-            importedDialog.block.slides[0].contents[0].data.radius,
-          ],
+          lines: importedDialogData.lines.map((line) => line.border),
+          scene: [importedDialogData.borderColor, importedDialogData.borderWidth, importedDialogData.radius],
         }
       : importedDialog,
   ),
@@ -332,10 +345,12 @@ const oldArchive = readBlockManifest(
   },
   new Set(),
 );
+const oldArchiveFragments = oldArchive.ok ? slideFragments(oldArchive.block.slides[0]) : [];
+
 check(
   'border: старый архив без рамки читается (рамка пустая)',
-  oldArchive.ok && oldArchive.block.slides[0].contents[0].data.border.color === '',
-  JSON.stringify(oldArchive.ok ? oldArchive.block.slides[0].contents[0].data.border : oldArchive),
+  oldArchive.ok && oldArchiveFragments[0].data.border.color === '',
+  JSON.stringify(oldArchive.ok ? oldArchiveFragments[0].data.border : oldArchive),
 );
 check(
   'border: старый архив без рамки заголовка — titleBorder пустой (null)',
@@ -364,22 +379,24 @@ const cardArchive = buildBlockManifest(
   noFile,
 );
 const importedCardBorders = readBlockManifest(cardArchive, new Set(['/uploads/a.mp3']));
+const importedCardBorderFragments = importedCardBorders.ok ? slideFragments(importedCardBorders.block.slides[0]) : [];
+
 check(
   'border: архив переносит рамку карточки фрагмента',
   importedCardBorders.ok &&
-    importedCardBorders.block.slides[0].contents[0].data.cardBorder.color === '#0CA678' &&
-    importedCardBorders.block.slides[0].contents[0].data.cardBorder.style === 'dotted' &&
-    importedCardBorders.block.slides[0].contents[0].data.border.color === '#E03131' &&
-    importedCardBorders.block.slides[0].contents[1].data.cardBorder.width === 1 &&
-    importedCardBorders.block.slides[0].contents[2].data.cardBorder.color === '',
+    importedCardBorderFragments[0].data.cardBorder.color === '#0CA678' &&
+    importedCardBorderFragments[0].data.cardBorder.style === 'dotted' &&
+    importedCardBorderFragments[0].data.border.color === '#E03131' &&
+    importedCardBorderFragments[1].data.cardBorder.width === 1 &&
+    importedCardBorderFragments[2].data.cardBorder.color === '',
   JSON.stringify(
-    importedCardBorders.ok ? importedCardBorders.block.slides[0].contents.map((item) => item.data.cardBorder) : importedCardBorders,
+    importedCardBorders.ok ? importedCardBorderFragments.map((item) => item.data.cardBorder) : importedCardBorders,
   ),
 );
 check(
   'border: старый архив без рамки карточки — карточка без рамки',
-  oldArchive.ok && oldArchive.block.slides[0].contents[0].data.cardBorder.color === '',
-  JSON.stringify(oldArchive.ok ? oldArchive.block.slides[0].contents[0].data.cardBorder : oldArchive),
+  oldArchive.ok && oldArchiveFragments[0].data.cardBorder.color === '',
+  JSON.stringify(oldArchive.ok ? oldArchiveFragments[0].data.cardBorder : oldArchive),
 );
 
 // Памятка и глоссарий (подзадача 9 ТЗ): рамка заголовка слайда теории, слайда

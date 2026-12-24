@@ -11,7 +11,7 @@ import AdmZip from 'adm-zip';
 import multer from 'multer';
 import prisma from '../config/prisma.js';
 import { ARCHIVE_FORMAT, ARCHIVE_VERSION, readBlockManifest } from '../utils/courseArchive.js';
-import { COURSE_EXPORT_SELECT, buildBlockManifest } from '../utils/courseExport.js';
+import { COURSE_EXPORT_SELECT, buildBlockManifest, forEachContent } from '../utils/courseExport.js';
 import { getNextOrder } from '../utils/order.js';
 import { createBlockRecord } from './courseImportController.js';
 import { BLOCK_SELECT, toBlock } from './blockController.js';
@@ -90,10 +90,12 @@ function collectFileRefs(block) {
   addPath(block?.coverImage);
 
   for (const slide of Array.isArray(block?.slides) ? block.slides : []) {
-    for (const item of Array.isArray(slide?.contents) ? slide.contents : []) {
-      if (item?.type !== 'image' && item?.type !== 'audio') continue;
+    // Карточка (п. 3.3 ТЗ «Карточка»): файлы вложенных фрагментов тоже ищем,
+    // иначе импорт блока отклонит их как «отсутствующие в архиве».
+    forEachContent(slide?.contents, (item) => {
+      if (item?.type !== 'image' && item?.type !== 'audio') return;
       addContent(item.data);
-    }
+    });
   }
 
   // Аудио в телах карточек памятки и глоссария: файл должен быть на сервере,

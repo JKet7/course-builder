@@ -5,10 +5,12 @@
  * но получает в каждом ответе с TheoryContent (см. «Архитектура» п. 2.2).
  */
 
+import { randomUUID } from 'node:crypto';
 import { docFromInput, docFromText, docToText, emptyDoc, isTiptapDoc } from './tiptap.js';
 import { AUDIO_MIME_ALIASES, AUDIO_MIME_EXT } from './uploads.js';
 import { FILL_DEFAULT, normalizeFill } from './fill.js';
 import { normalizeBorder } from './border.js';
+import { normalizeHex } from './theme.js';
 
 /** Текущая версия формата TheoryContent.data. */
 export const CURRENT_DATA_VERSION = 1;
@@ -72,11 +74,18 @@ export const CARD_ICONS = ['none', 'book', 'scale', 'doc', 'graduation', 'chart'
 /** Название карточки для поиска и «Содержания» — не длиннее 500 символов. */
 export const CARD_TITLE_LIMIT = 500;
 
+/**
+ * Своё название карточки в «Содержании» (ТЗ «Переименование в содержании»,
+ * п. 5) — не длиннее 200 символов. Пустое допустимо: тогда в «Содержании»
+ * показывается название из шапки карточки.
+ */
+export const CARD_OUTLINE_TITLE_LIMIT = 200;
+
 /** Внутренние отступы тела карточки, px (п. 2 ТЗ: 8–32). */
 export const CARD_PADDING = { min: 8, max: 32, default: 16 };
 
 /** Идентификатор вложенного фрагмента: клиентский или сгенерированный сервером. */
-const CARD_FRAGMENT_ID = /^[A-Za-z0-9_-]{1,64}$/;
+export const CARD_FRAGMENT_ID = /^[A-Za-z0-9_-]{1,64}$/;
 
 const cardFragmentId = (value, index) => {
   const id = typeof value === 'string' ? value.trim() : '';
@@ -107,14 +116,29 @@ export function defaultContentData(type) {
       // Своей панели оформления (data.style) у карточки нет (решение заказчика):
       // заливка и рамка — общие механизмы «Заливка» (data.fill) и «Рамка»
       // (data.border, data.cardBorder) фрагмента.
+      //
+      // Вид по умолчанию (подзадача 1): шапка залита цветом темы
+      // (header.fill пустая — цвет темы, header.color = '' — текст по
+      // контрасту), тело — без заливки (fill.color = '') и без рамки
+      // (border.color = '' — рамка «Без рамки» на слайде не рисуется).
       return {
         titleDoc: emptyDoc(),
         title: '',
+        // Своё название для «Содержания» (п. 5 ТЗ «Переименование в
+        // содержании»): по умолчанию пустое — подпись берётся из шапки
+        outlineTitle: '',
         collapsed: false,
-        header: { icon: 'none', showToggle: true },
+        header: {
+          icon: 'none',
+          showToggle: true,
+          background: '',
+          color: '',
+          fill: { ...FILL_DEFAULT },
+        },
         padding: CARD_PADDING.default,
         contents: [],
         fill: { ...FILL_DEFAULT },
+        border: normalizeBorder(null),
       };
     case 'text':
     case 'important':
@@ -951,13 +975,24 @@ export function normalizeImportantStyle(value) {
 
 /* ------------------------------------------------------------- карточка (нормализация) */
 
-/** Шапка карточки: иконка из белого списка и стрелка сворачивания (п. 2 ТЗ). */
+/**
+ * Шапка карточки: иконка из белого списка, стрелка сворачивания (п. 2 ТЗ) и
+ * заливка шапки (подзадача 1 ТЗ) общей кнопкой «Заливка».
+ *
+ * fill — заливка шапки в том же формате, что data.fill у фрагмента: цвет,
+ * второй цвет градиента, направление и прозрачность. background и color —
+ * старые поля одного цвета ('' — цвет темы и текст по контрасту); их читают
+ * карточки, сохранённые до появления градиента, пока fill пустая.
+ */
 function normalizeCardHeader(value) {
   const source = isPlainObject(value) ? value : {};
 
   return {
     icon: oneOf(source.icon, CARD_ICONS, 'none'),
     showToggle: source.showToggle !== false,
+    background: normalizeHex(source.background) ?? '',
+    color: normalizeHex(source.color) ?? '',
+    fill: normalizeFill(source.fill),
   };
 }
 
@@ -981,6 +1016,28 @@ function normalizeCardTitleDoc(data) {
     !(isTiptapDoc(data.titleDoc) && isBlankDoc(data.titleDoc));
 
   return docFromInput(given ? data.titleDoc : data.title);
+}
+
+/**
+ * Своё название карточки для «Содержания» (ТЗ «Переименование в содержании»,
+ * п. 5): одна строка, до 200 символов. Пустая строка допустима (п. 6 ТЗ) —
+ * тогда «Содержание» показывает название из шапки. Шапку карточки это поле не
+ * меняет и наоборот: titleDoc остаётся прежним.
+ */
+function normalizeCardOutlineTitle(value) {
+  if (typeof value !== 'string') return '';
+  return value.replace(/\s+/g, ' ').trim().slice(0, CARD_OUTLINE_TITLE_LIMIT);
+}
+
+/**
+ * Подпись карточки для «Содержания», поиска и справки (п. 5 ТЗ): приоритет —
+ * своё название пункта (data.outlineTitle), затем название из шапки (data.title).
+ * Пустая строка — своей подписи нет; «Карточка без названия» рисует клиент.
+ */
+export function cardOutlineTitle(data) {
+  const outline = normalizeCardOutlineTitle(data?.outlineTitle);
+  if (outline) return outline;
+  return typeof data?.title === 'string' ? data.title : '';
 }
 
 /**
@@ -1051,6 +1108,9 @@ function normalizeCard(data, depth = 1) {
     data: {
       titleDoc: title.doc,
       title: docToText(title.doc).slice(0, CARD_TITLE_LIMIT),
+      // Своё название для «Содержания» (п. 5 ТЗ «Переименование в
+      // содержании»): подпись пункта, а не заголовок в шапке карточки
+      outlineTitle: normalizeCardOutlineTitle(data.outlineTitle),
       // Свёрнутость — только вид (п. 2 ТЗ): на печать и поиск не влияет
       collapsed: data.collapsed === true,
       header: normalizeCardHeader(data.header),
@@ -1102,7 +1162,9 @@ export function flattenSlideCards(contents) {
   const list = Array.isArray(contents) ? contents : [];
   const cards = [];
 
-  const titleOf = (data) => (typeof data?.title === 'string' ? data.title : '');
+  // Подпись карточки: своё название пункта «Содержания» (п. 5 ТЗ
+  // «Переименование в содержании») главнее названия из шапки
+  const titleOf = (data) => cardOutlineTitle(data);
 
   for (const item of list) {
     if (!isPlainObject(item) || item.type !== 'card') continue;
@@ -1125,6 +1187,203 @@ export function flattenSlideCards(contents) {
   }
 
   return cards;
+}
+
+/* --------------------------------------------- дублирование (ТЗ «Дублирование фрагментов») */
+
+/**
+ * Новый id вложенного фрагмента для копии: латиница, цифры и «-» (CARD_FRAGMENT_ID).
+ * Формат тот же, что у клиента (CardEditor → utils/card.js), — id уникален в
+ * пределах карточки и годится для data-content-id.
+ */
+export function newFragmentId() {
+  return `cf-${randomUUID().replace(/-/g, '').slice(0, 12)}`;
+}
+
+/** Глубокая копия data фрагмента: JSON-совместимые поля как есть. */
+const cloneContentData = (data) => (isPlainObject(data) ? JSON.parse(JSON.stringify(data)) : {});
+
+/**
+ * Название копии карточки: к документу шапки дописывается « (копия)» (п. 4 ТЗ).
+ * Приписка — отдельный узел без меток: выделение в названии оригинала её не
+ * красит. Пустое название копии не дописывается (безымянная карточка остаётся
+ * безымянной) — это решает duplicateCardData.
+ */
+export function appendDocText(doc, suffix) {
+  const copy = cloneContentData(doc);
+  if (copy.type !== 'doc') return docFromInput(suffix);
+  if (typeof suffix !== 'string' || suffix === '') return copy;
+
+  const nodes = Array.isArray(copy.content) ? copy.content : [];
+  const last = nodes[nodes.length - 1];
+
+  if (isPlainObject(last) && last.type === 'paragraph') {
+    last.content = [...(Array.isArray(last.content) ? last.content : []), { type: 'text', text: suffix }];
+  } else {
+    nodes.push({ type: 'paragraph', content: [{ type: 'text', text: suffix }] });
+  }
+
+  copy.content = nodes;
+  return copy;
+}
+
+/**
+ * Копия вложенных фрагментов карточки (п. 3, 5 ТЗ): у каждого новый id, data как
+ * есть — оформление, примечания и ссылки сохраняются. Подкарточка копируется
+ * целиком: её содержимое тоже получает новые id, collapsed сбрасывается в
+ * false, а название остаётся прежним — « (копия)» дописывает только внешняя
+ * карточка (п. 4 ТЗ).
+ */
+export function duplicateNestedContents(contents) {
+  const list = Array.isArray(contents) ? contents : [];
+
+  return list.filter(isPlainObject).map((item) => {
+    const copy = {
+      id: newFragmentId(),
+      type: item.type,
+      // Вложенная карточка всегда во всю ширину внешней (п. 2 ТЗ «Карточка»)
+      width: item.type === 'card' ? 100 : item.width,
+      data: cloneContentData(item.data),
+    };
+
+    if (item.type === 'card') {
+      copy.data.collapsed = false;
+      copy.data.contents = duplicateNestedContents(item.data?.contents);
+    }
+
+    return copy;
+  });
+}
+
+/**
+ * Копия карточки слайда (п. 3–4 ТЗ): всё содержимое, включая подкарточки, с
+ * новыми id; collapsed — false; к названию внешней карточки дописывается
+ * « (копия)» (suffix). Шапка, отступы, заливка и рамка остаются как у оригинала.
+ */
+export function duplicateCardData(data, { suffix = '' } = {}) {
+  const source = isPlainObject(data) ? data : {};
+  const copy = cloneContentData(source);
+  // Приписка только к непустому названию: у безымянной карточки её нет
+  const titleDoc = suffix && docToText(source.titleDoc) !== ''
+    ? appendDocText(source.titleDoc, suffix)
+    : copy.titleDoc;
+
+  copy.collapsed = false;
+  copy.contents = duplicateNestedContents(source.contents);
+  copy.titleDoc = titleDoc;
+  copy.title = docToText(titleDoc).slice(0, CARD_TITLE_LIMIT);
+
+  // Своё название пункта «Содержания» (п. 5 ТЗ «Переименование в содержании»):
+  // у копии та же приписка, что у названия в шапке, — иначе в «Содержании»
+  // две карточки выглядели бы одинаково. Пустое остаётся пустым (п. 6 ТЗ)
+  const outline = normalizeCardOutlineTitle(source.outlineTitle);
+  copy.outlineTitle = outline && suffix
+    ? `${outline}${suffix}`.slice(0, CARD_OUTLINE_TITLE_LIMIT)
+    : outline;
+
+  return copy;
+}
+
+/**
+ * Копия вложенного фрагмента или подкарточки внутри data.contents (п. 2, 6 ТЗ):
+ * копия встаёт сразу после оригинала — в той же карточке или в той же
+ * подкарточке.
+ *
+ * Возвращает новый список contents, копию и причину отказа: copy = null —
+ * фрагмент не найден, limit = 'contents' — в списке уже 50 фрагментов, копия не
+ * создаётся (п. 7 ТЗ).
+ */
+export function duplicateNestedFragment(contents, fragmentId) {
+  const list = Array.isArray(contents) ? contents : [];
+  const result = [];
+  let copy = null;
+  let limit = null;
+
+  for (const item of list) {
+    if (copy || limit || !isPlainObject(item)) {
+      result.push(item);
+      continue;
+    }
+
+    if (item.id === fragmentId) {
+      if (list.length >= CARD_LIMITS.contents) {
+        limit = 'contents';
+        result.push(item);
+        continue;
+      }
+
+      [copy] = duplicateNestedContents([item]);
+      result.push(item, copy);
+      continue;
+    }
+
+    if (item.type === 'card') {
+      const nested = duplicateNestedFragment(item.data?.contents, fragmentId);
+
+      if (nested.copy || nested.limit) {
+        copy = nested.copy;
+        limit = nested.limit;
+        result.push({ ...item, data: { ...item.data, contents: nested.contents } });
+        continue;
+      }
+    }
+
+    result.push(item);
+  }
+
+  return { contents: result, copy, limit };
+}
+
+/**
+ * Карточка по умолчанию вокруг фрагментов старого слайда (ТЗ «Карточка», п. 6):
+ * старые курсы ломаем осознанно — все фрагменты слайда, где нет ни одной
+ * карточки, оборачиваются в одну карточку без названия (width 100, оформление
+ * по умолчанию), порядок и ширины фрагментов сохраняются.
+ *
+ * Хелпер один для импорта архива и файла блока (courseArchive) и для экспорта
+ * с дублированием блока (courseExport), поэтому экспорт → импорт round-trip
+ * даёт одинаковый манифест. Пустой слайд остаётся пустым: оборачивать нечего.
+ */
+export function wrapContentsInCard(contents) {
+  const list = Array.isArray(contents) ? contents : [];
+  if (list.length === 0) return [];
+  if (list.some((item) => isPlainObject(item) && item.type === 'card')) return list;
+
+  const nested = list.map((item, index) => ({
+    // id вложенных фрагментов: клиентский или сгенерированный, как в normalizeCard
+    id: cardFragmentId(item?.id, index),
+    type: item.type,
+    width: CONTENT_WIDTHS.includes(Number(item?.width)) ? Number(item.width) : 100,
+    data: item.data,
+  }));
+
+  return [
+    {
+      type: 'card',
+      width: 100,
+      data: {
+        titleDoc: emptyDoc(),
+        title: '',
+        // Своё название для «Содержания» (п. 5 ТЗ «Переименование в
+        // содержании»): у новой карточки его нет — подпись из шапки
+        outlineTitle: '',
+        collapsed: false,
+        // Шапка по умолчанию (подзадача 1): залита цветом темы, текст по контрасту
+        header: {
+          icon: 'none',
+          showToggle: true,
+          background: '',
+          color: '',
+          fill: { ...FILL_DEFAULT },
+        },
+        padding: CARD_PADDING.default,
+        contents: nested,
+        fill: normalizeFill(null),
+        border: normalizeBorder(null),
+        cardBorder: normalizeBorder(null),
+      },
+    },
+  ];
 }
 
 /**

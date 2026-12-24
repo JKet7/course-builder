@@ -387,6 +387,167 @@ check(
   JSON.stringify(collectBlockMentions({ blocks: [docTableBlock] }, 'm1')),
 );
 
+// Карточка-контейнер (ТЗ «Карточка», п. 3.5): обход заходит в contents карточки
+// и подкарточки, а место сноски показывает путь до неё.
+const cardTheoryBlock = {
+  id: 't3',
+  type: 'theory',
+  title: 'Карточки',
+  updatedAt: '2026-11-14T09:00:00.000Z',
+  slides: [
+    {
+      id: 'cs1',
+      title: 'Карточка',
+      contents: [
+        { id: 'cc1', type: 'text', data: notedDoc('До карточки', 'n50', 'Примечание слайда') },
+        {
+          id: 'cc2',
+          type: 'card',
+          data: {
+            title: 'Суть за 30 секунд',
+            titleDoc: notedDoc('Суть за 30 секунд', 'n55', 'Из шапки карточки'),
+            contents: [
+              { id: 'cc2-1', type: 'text', width: 100, data: notedDoc('В карточке', 'n51', 'Примечание карточки') },
+              {
+                id: 'cc2-2',
+                type: 'card',
+                width: 100,
+                data: {
+                  title: 'Пример',
+                  titleDoc: doc('Пример'),
+                  contents: [
+                    {
+                      id: 'cc2-2-1',
+                      type: 'checklist',
+                      width: 100,
+                      data: {
+                        title: 'Чек-лист',
+                        columns: 1,
+                        items: [{ id: '1', text: 'Пункт', checked: false }],
+                        notes: [
+                          {
+                            id: 'n52',
+                            text: 'Примечание подкарточки',
+                            field: 'item',
+                            ref: '0-0',
+                            from: 0,
+                            to: 5,
+                            word: 'Пункт',
+                          },
+                        ],
+                        links: [
+                          {
+                            id: 'lc1',
+                            kind: 'internal',
+                            field: 'item',
+                            ref: '0-0',
+                            word: 'Пункт',
+                            targetType: 'glossary',
+                            targetId: 'gterm1',
+                            targetBlockId: 'g1',
+                          },
+                        ],
+                      },
+                    },
+                  ],
+                },
+              },
+              {
+                id: 'cc2-3',
+                type: 'text',
+                width: 100,
+                data: linkedDoc('памятка', { targetBlockId: 'm1', targetType: 'memo', targetId: 'mc1' }),
+              },
+            ],
+          },
+        },
+        {
+          id: 'cc3',
+          type: 'card',
+          data: {
+            title: '',
+            titleDoc: { type: 'doc', content: [{ type: 'paragraph' }] },
+            contents: [
+              {
+                id: 'cc3-1',
+                type: 'text',
+                width: 100,
+                data: notedDoc('Без названия', 'n54', 'Примечание карточки без названия'),
+              },
+            ],
+          },
+        },
+        {
+          id: 'cc4',
+          type: 'text',
+          data: linkedDoc('тест', { targetBlockId: 'q1', targetType: 'question', targetId: 'qq1' }),
+        },
+      ],
+    },
+  ],
+};
+
+const cardNotes = collectBlockNotes(cardTheoryBlock);
+check(
+  'notes (cards): сноски карточек и подкарточек по порядку документа',
+  cardNotes.map((note) => note.noteId).join(',') === 'n50,n55,n51,n52,n54',
+  JSON.stringify(cardNotes.map((note) => `${note.noteId}:${note.place}`)),
+);
+check(
+  'notes (cards): место — слайд → карточка',
+  cardNotes[1]?.place === 'слайд 1 → карточка «Суть за 30 секунд»' &&
+    cardNotes[1]?.href === '/block/t3?slide=cs1' &&
+    cardNotes[2]?.place === 'слайд 1 → карточка «Суть за 30 секунд»' &&
+    cardNotes[2]?.href === '/block/t3?slide=cs1',
+  `${cardNotes[1]?.place} ${cardNotes[1]?.href}`,
+);
+check(
+  'notes (cards): место вложенной — карточка → карточка',
+  cardNotes[3]?.place === 'слайд 1 → карточка «Суть за 30 секунд» → карточка «Пример»',
+  cardNotes[3]?.place,
+);
+check(
+  'notes (cards): карточка без названия — «Без названия»',
+  cardNotes[4]?.place === 'слайд 1 → карточка «Без названия»',
+  cardNotes[4]?.place,
+);
+check(
+  'notes (cards): сноска мимо карточки остаётся на слайде',
+  cardNotes[0]?.place === 'слайд 1',
+  cardNotes[0]?.place,
+);
+
+const cardMentions = collectBlockMentions({ blocks: [cardTheoryBlock] }, 'm1');
+check(
+  'mentions (cards): ссылка из карточки',
+  cardMentions.length === 1 &&
+    cardMentions[0].place === 'слайд 1 → карточка «Суть за 30 секунд»' &&
+    cardMentions[0].href === '/block/t3?slide=cs1',
+  JSON.stringify(cardMentions),
+);
+const subCardMentions = collectBlockMentions({ blocks: [cardTheoryBlock] }, 'g1');
+check(
+  'mentions (cards): ссылка из подкарточки',
+  subCardMentions.length === 1 &&
+    subCardMentions[0].place === 'слайд 1 → карточка «Суть за 30 секунд» → карточка «Пример»',
+  JSON.stringify(subCardMentions),
+);
+const slideMentions = collectBlockMentions({ blocks: [cardTheoryBlock] }, 'q1');
+check(
+  'mentions (cards): ссылка мимо карточки — место «слайд 1»',
+  slideMentions.length === 1 && slideMentions[0].place === 'слайд 1',
+  JSON.stringify(slideMentions),
+);
+
+const cardHelp = buildBlockHelp(cardTheoryBlock, { blocks: [] });
+check(
+  'help (cards): нумерация сносок и totals',
+  cardHelp.notes.length === 5 &&
+    cardHelp.notes.map((note) => note.number).join(',') === '1,2,3,4,5' &&
+    cardHelp.totals.notes === 5,
+  JSON.stringify(cardHelp.totals),
+);
+
 const memoMentions = collectBlockMentions(course, 'm1');
 check(
   'mentions: theory slides and test question',

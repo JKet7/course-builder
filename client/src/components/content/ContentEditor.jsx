@@ -1,6 +1,7 @@
-import { useRef } from 'react';
+import { useEffect, useRef } from 'react';
 import TiptapEditor from '../editor/TiptapEditor.jsx';
 import AudioEditor from './editors/AudioEditor.jsx';
+import CardEditor from './editors/CardEditor.jsx';
 import ChecklistEditor from './editors/ChecklistEditor.jsx';
 import CodeEditor from './editors/CodeEditor.jsx';
 import DialogEditor from './editors/DialogEditor.jsx';
@@ -54,14 +55,34 @@ const TEXT_TYPES = new Set(['text', 'important']);
  * слов (метка fill на схлопнутом курсоре ничего не красит).
  * onBorderFallback — то же для «Рамки»: без выделенных слов рамка обводит тело
  * фрагмента, а выделенные слова — меткой border.
+ *
+ * cardDepth — уровень карточки (ТЗ «Карточка», п. 4.1): у карточки слайда 1,
+ * у подкарточки 2 — по нему CardEditor решает, можно ли вложить подкарточку.
+ * cardSlots — сколько карточек ещё помещается на слайд (лимит 20, считая
+ * вложенные): карточка передаёт его своей сетке, чтобы «Подкарточки» в меню
+ * не было, когда лимит исчерпан. null — лимит не проверяем.
+ * highlightContentId — найденный поиском фрагмент: карточка передаёт его своей
+ * сетке, чтобы подсветка и прокрутка работали и для вложенных (п. 4.4 ТЗ).
+ * gridPath — путь сетки, в которой стоит фрагмент («slide», «slide/c-card»):
+ * карточка добавляет к нему свой id и по этому пути принимает фрагменты,
+ * перетащенные из других карточек (contentDragStore).
+ *
+ * flushRef — ref, в который кладётся flushNow автосохранения (ТЗ «Дублирование
+ * фрагментов и карточек», п. 1): «Дублировать» из меню «⋮» фрагмента сначала
+ * отправляет несохранённые правки, иначе копия получила бы старые данные.
  */
 export default function ContentEditor({
   content,
   onSave,
   onActivate,
   noteOffset = 0,
+  cardDepth = 1,
+  cardSlots = null,
+  gridPath = 'slide',
+  highlightContentId = null,
   onFillFallback,
   onBorderFallback,
+  flushRef = null,
 }) {
   const isText = TEXT_TYPES.has(content.type);
   const dark = useFillDark();
@@ -95,7 +116,7 @@ export default function ContentEditor({
   // постановки в очередь: автосохранение держит только последний patch
   // (700 мс), и цвет, выбранный в палитре сразу после правки текста, иначе
   // перекрылся бы старым значением из очереди.
-  const { status, queue } = useAutoSave((data) => {
+  const { status, queue, flushNow } = useAutoSave((data) => {
     const styled = content.type === 'important' ? withImportantStyle(data, content.data) : data;
     const filled = applyFragmentFill(styled, fillRef.current);
     const bordered = borderAllowedRef.current
@@ -103,6 +124,17 @@ export default function ContentEditor({
       : filled;
     return onSave({ ...bordered, cardBorder: cardBorderRef.current });
   });
+
+  // Родитель (ContentCard) забирает flushNow себе: «Дублировать» из меню «⋮»
+  // фрагмента сначала дописывает несохранённые правки на сервер (п. 1 ТЗ).
+  useEffect(() => {
+    if (!flushRef) return undefined;
+
+    flushRef.current = flushNow;
+    return () => {
+      flushRef.current = null;
+    };
+  }, [flushRef, flushNow]);
 
   // Сохранение текста: Tiptap отдаёт только документ — рамка и заливка
   // возвращаются в данные в момент отправки (см. useAutoSave выше)
@@ -196,13 +228,39 @@ export default function ContentEditor({
         );
       case 'replica':
         return <DialogEditor content={content} noteOffset={noteOffset} onChange={queue} />;
+      case 'card':
+        // Карточка-контейнер (ТЗ «Карточка», п. 4.1): шапка с названием и тело
+        // со своей рядовой сеткой; заливку, рамку и рамку карточки фрагмента
+        // приклеивает общий useAutoSave выше — как остальным фрагментам
+        return (
+          <CardEditor
+            content={content}
+            cardDepth={cardDepth}
+            cardSlots={cardSlots}
+            gridPath={gridPath}
+            noteOffset={noteOffset}
+            highlightContentId={highlightContentId}
+            onSave={saveForm}
+            onActivate={onActivate}
+          />
+        );
       default:
         return <p className="content-hint">Неизвестный тип контента: {content.type}</p>;
     }
   };
 
   return (
-    <div className={isText ? 'content-editor' : 'content-editor content-editor--form'}>
+    <div
+      className={[
+        'content-editor',
+        isText ? '' : 'content-editor--form',
+        // Карточка — контейнер: свою рамку и отступы рисует сам блок, обёртке
+        // фрагмента они не нужны (шапка карточки фрагмента идёт отдельно)
+        content.type === 'card' ? 'content-editor--card' : '',
+      ]
+        .filter(Boolean)
+        .join(' ')}
+    >
       {renderForm()}
       <span className={`content-editor__status content-editor__status--${status}`} role="status">
         {SAVE_STATUS_LABELS[status]}

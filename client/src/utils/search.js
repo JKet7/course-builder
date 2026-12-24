@@ -1,6 +1,7 @@
 import { docToText, getContentTypeLabel, normalizeContentData } from './helpers.js';
 import { normalizeDialogData } from './dialog.js';
 import { audioFileName } from './audio.js';
+import { cardOutlineLabel, cardTitle } from './card.js';
 // Подпись фрагмента (ТЗ «Содержание слайда»): та же строка, что в навигации
 // по слайду, — поиск только берёт её из общего хелпера.
 import { contentLabel as getContentLabel } from './contentLabel.js';
@@ -97,9 +98,34 @@ export function getContentSearchFields(content) {
       ];
     }
 
+    case 'card': {
+      // Карточка-контейнер (ТЗ «Карточка», п. 4.4): здесь только её название —
+      // фрагменты тела и подкарточки индексируются отдельными результатами
+      // (searchSlides обходит data.contents рекурсивно)
+      const title = cardOutlineLabel(data);
+      const head = cardTitle(data);
+      if (title === head) return [{ label, text: title }];
+
+      // Своё название пункта «Содержания» (ТЗ «Переименование в содержании»,
+      // п. 5) и название из шапки — оба поля ищутся, а подпись пункта
+      // показывает «Содержание»
+      return [
+        { label, text: title },
+        { label, text: head },
+      ];
+    }
+
     default:
       return [];
   }
+}
+
+/**
+ * Подпись результата по названию карточки (п. 4.4 ТЗ «Карточка»):
+ * «Карточка „Суть за 30 секунд“».
+ */
+export function cardSearchLabel(title) {
+  return `Карточка „${String(title ?? '').replace(/\s+/g, ' ').trim()}“`;
 }
 
 /**
@@ -168,14 +194,52 @@ export function searchSlides(slides, query, { limit = SEARCH_LIMIT } = {}) {
     }
 
     // 2. Фрагменты контента: одна строка на фрагмент (первое совпадение).
-    const scanContents = (contents) => {
+    // Карточка-контейнер (ТЗ «Карточка», п. 4.4) даёт результат по своему
+    // названию («Карточка „…“») и дальше обходится рекурсивно: её фрагменты и
+    // подкарточки ищутся по правилам своих типов и открываются по своему
+    // data-content-id.
+    const scanContents = (contents, path = '') => {
       for (const content of contents ?? []) {
+        // Битую запись (null в массиве после ручной правки данных) пропускаем:
+        // иначе ключ результата упал бы на чтении id
+        if (!content) continue;
+
+        // id вложенных фрагментов уникальны только внутри своей карточки,
+        // поэтому ключ результата собирается по пути: «c1/cf-2/text-1»
+        const key = `${slide.id}:${path}${content.id}`;
+
+        if (content?.type === 'card') {
+          // Своё название пункта «Содержания» (ТЗ «Переименование в
+          // содержании», п. 5): подпись результата — оно, а если пустое, то
+          // название из шапки. Шапка ищется тоже: её могли помнить по слайду
+          const data = normalizeContentData('card', content.data);
+          const title = cardOutlineLabel(data);
+          const head = cardTitle(data);
+          const hitText = [title, head].find(
+            (text) => text && normalizeSearchText(text).includes(needle),
+          );
+
+          if (hitText) {
+            push({
+              key,
+              contentId: content.id,
+              contentType: 'card',
+              contentLabel: cardSearchLabel(title),
+              snippet: makeSnippet(hitText, needle),
+            });
+          }
+
+          scanContents(content.data?.contents, `${path}${content.id}/`);
+          continue;
+        }
+
         const fields = getContentSearchFields(content);
         const hit = fields.find((field) => normalizeSearchText(field.text).includes(needle));
 
         if (!hit) continue;
 
         push({
+          key,
           contentId: content.id,
           contentType: content.type,
           contentLabel: getContentLabel(content),
@@ -187,14 +251,15 @@ export function searchSlides(slides, query, { limit = SEARCH_LIMIT } = {}) {
     if ((slide.cards ?? []).length > 0) {
       // Памятка: карточка — отдельный результат, затем её фрагменты.
       for (const [cardIndex, card] of slide.cards.entries()) {
-        const cardTitle = card.title?.trim() || `Карточка ${cardIndex + 1}`;
+        // Не cardTitle: так называется общий хелпер названия карточки «Теории»
+        const memoTitle = card.title?.trim() || `Карточка ${cardIndex + 1}`;
 
-        if (normalizeSearchText(cardTitle).includes(needle)) {
+        if (normalizeSearchText(memoTitle).includes(needle)) {
           push({
             contentId: card.id,
             contentType: 'memoCard',
             contentLabel: 'Карточка',
-            snippet: makeSnippet(cardTitle, needle),
+            snippet: makeSnippet(memoTitle, needle),
           });
         }
 

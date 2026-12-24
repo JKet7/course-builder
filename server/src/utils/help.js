@@ -15,9 +15,16 @@
  * links, поэтому collectPlainNotes/collectPlainLinks возвращают пустые списки.
  * При этом он учитывается в blockUpdatedAt (перебор contents по updatedAt) и в
  * проверке «блок не пустой» (блок с таким фрагментом уже считается заполненным).
+ *
+ * Карточка-контейнер (ТЗ «Карточка», п. 3.5): обход заходит в data.contents
+ * карточки и подкарточки, а место сноски показывает путь — «слайд 2 → карточка
+ * «Название»», у вложенной карточки цепочка продолжается: «слайд 2 → карточка
+ * «Название» → карточка «Пример»». Ссылки из карточек дают те же упоминания,
+ * что и раньше.
  */
 
 import { contentBodyItems } from './contentBody.js';
+import { cardOutlineTitle } from './content.js';
 
 /** Сколько примечаний и упоминаний отдаём в одном ответе. */
 export const HELP_LIMIT = 300;
@@ -132,16 +139,84 @@ function contentItems(content) {
   return [data, ...cells.flatMap((row) => (Array.isArray(row) ? row : []))];
 }
 
+/**
+ * Подпись карточки в месте сноски: «карточка «Название»», без названия — «Без
+ * названия». Название берётся тем же правилом, что в «Содержании» и поиске
+ * (п. 5 ТЗ «Переименование в содержании»): своё название пункта
+ * (data.outlineTitle), иначе название из шапки карточки.
+ */
+function cardPlace(data) {
+  return `карточка «${clip(cardOutlineTitle(data), 60) || 'Без названия'}»`;
+}
+
+/**
+ * Места карточки и её подкарточек (ТЗ «Карточка», п. 3.5).
+ *
+ * Фрагменты карточки получают своё место — «слайд 2 → карточка «Название»», а у
+ * вложенной карточки цепочка продолжается от внешней: «слайд 2 → карточка
+ * «Название» → карточка «Пример»». Заголовок карточки — такой же Tiptap-документ,
+ * как тело памятки, поэтому примечания и ссылки из шапки тоже попадают в справку.
+ * Ссылка ведёт на слайд: карточка — его часть. Места идут в порядке документа,
+ * чтобы нумерация сносок совпадала с порядком чтения.
+ */
+function cardSpots(card, { place, href, spots }) {
+  const data = card?.data ?? {};
+  const own = `${place} → ${cardPlace(data)}`;
+
+  let items = data.titleDoc?.type === 'doc' ? [data.titleDoc] : [];
+  const flush = () => {
+    if (items.length > 0) spots.push({ place: own, href, items });
+    items = [];
+  };
+
+  for (const item of Array.isArray(data.contents) ? data.contents : []) {
+    if (item?.type === 'card') {
+      // Подкарточка — своё место, цепочка продолжается от внешней карточки
+      flush();
+      cardSpots(item, { place: own, href, spots });
+      continue;
+    }
+
+    items.push(...contentItems(item));
+  }
+
+  flush();
+  return spots;
+}
+
 /** Места блока, где могут стоять примечания и ссылки: место + адрес перехода. */
 function blockPlaces(block) {
   const blockId = String(block?.id ?? '');
 
   if (block?.type === 'theory') {
-    return (block.slides ?? []).map((slide, index) => ({
-      place: `слайд ${index + 1}`,
-      href: `/block/${blockId}?slide=${encodeURIComponent(slide.id)}`,
-      items: (slide.contents ?? []).flatMap(contentItems),
-    }));
+    const spots = [];
+
+    for (const [index, slide] of (block.slides ?? []).entries()) {
+      const place = `слайд ${index + 1}`;
+      const href = `/block/${blockId}?slide=${encodeURIComponent(slide.id)}`;
+
+      // Фрагменты слайда и карточки разбираются в порядке документа: у карточки
+      // своё место, у вложенной — цепочка мест (см. cardSpots).
+      let items = [];
+      const flush = () => {
+        if (items.length > 0) spots.push({ place, href, items });
+        items = [];
+      };
+
+      for (const content of slide.contents ?? []) {
+        if (content?.type === 'card') {
+          flush();
+          cardSpots(content, { place, href, spots });
+          continue;
+        }
+
+        items.push(...contentItems(content));
+      }
+
+      flush();
+    }
+
+    return spots;
   }
 
   if (block?.type === 'test') {
@@ -270,6 +345,8 @@ export function collectBlockMentions(course, targetBlockId) {
  * Дата последнего изменения блока.
  * У фрагментов теории есть updatedAt, поэтому для неё берём максимум
  * из блока и его контента; у теста, памятки и глоссария — дату блока.
+ * Вложенные фрагменты карточки лежат в data.contents (своей даты у них нет),
+ * поэтому карточка учитывается датой самого фрагмента.
  */
 export function blockUpdatedAt(block) {
   const stamps = [block?.updatedAt];

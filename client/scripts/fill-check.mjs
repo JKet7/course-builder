@@ -452,6 +452,22 @@ try {
     host.querySelector('.toolbar-fill__bar')?.getAttribute('style'),
   );
 
+  // Шапка карточки (подзадача 1 ТЗ) — такое же место «Заливки», как фрагмент:
+  // градиент и прозрачность ей доступны (заливка шапки живёт в header.fill)
+  useFillStore.getState().setTarget({
+    id: 'card-head:1',
+    kind: 'card-header',
+    fill: { color: '#AABBCC' },
+  });
+  await paused(120);
+  button?.click();
+  await paused(120);
+  check(
+    'шапка карточки: в палитре есть градиент и прозрачность',
+    Boolean(host.querySelector('.tool-fill__check-input')) && Boolean(host.querySelector('.tool-fill__range')),
+    host.querySelector('.tool-fill')?.textContent.slice(0, 80) ?? 'палитры нет',
+  );
+
   reactRoot.unmount();
   await paused(100);
 

@@ -93,7 +93,18 @@ function PrintContent({ content, noteOffset = 0 }) {
     return <p className="print-empty">Картинка не добавлена</p>;
   }
 
-  return <ContentRenderer content={content} noteOffset={noteOffset} />;
+  // Карточка-контейнер (ТЗ «Карточка», п. 4.2): в печати она всегда развёрнута,
+  // а вложенные фрагменты печатаются теми же правилами, что и на слайде —
+  // PrintContent передаётся вниз (видео — ссылка, аудио — строка, пустая
+  // картинка — пометка). Остальные типы рисует общий ContentRenderer.
+  return (
+    <ContentRenderer
+      content={content}
+      noteOffset={noteOffset}
+      printMode
+      renderContent={(item, offset) => <PrintContent content={item} noteOffset={offset} />}
+    />
+  );
 }
 
 /** Раскладка контента слайда: те же ряды и ширины, что в редакторе. */

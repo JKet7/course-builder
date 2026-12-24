@@ -1,9 +1,12 @@
 // Проверки карточки-контейнера (ТЗ «Карточка»): нормализация, название,
 // шапка, отступы, вложения и лимиты, запрет вложенной карточки, оформление
 // (общие «Заливка» и «Рамка», «Важное» сохраняет своё), лимит 20 карточек на
-// слайд при импорте, плоский список карточек слайда (cards) для «Содержания».
+// слайд при импорте, плоский список карточек слайда (cards) для «Содержания»
+// и миграция старого слайда в одну карточку.
 // Чистые функции server/src/utils/content.js, contentBody.js и courseArchive.js
-// — сервер и БД не нужны.
+// — сервер и БД не нужны. Из scripts/migrate-cards.mjs берутся только чистые
+// pendingSlides и cardForSlide: клиент Prisma создаётся модулем, но к базе не
+// подключается (ни одного запроса скрипт не делает).
 //
 // Запуск: node scripts/check-card.mjs
 import { writeFileSync } from 'node:fs';
@@ -19,9 +22,11 @@ import {
   defaultContentData,
   flattenSlideCards,
   normalizeContentData,
+  wrapContentsInCard,
 } from '../src/utils/content.js';
 import { normalizeContentBody } from '../src/utils/contentBody.js';
 import { readBlockManifest } from '../src/utils/courseArchive.js';
+import { cardForSlide, pendingSlides } from './migrate-cards.mjs';
 
 const results = [];
 const check = (name, condition, detail = '') => {
@@ -50,6 +55,26 @@ check(
     Array.isArray(emptyCard.contents) &&
     emptyCard.contents.length === 0,
   JSON.stringify(emptyCard),
+);
+
+// --- Заливка шапки и вид по умолчанию (подзадача 1 ТЗ) -------------------------------
+
+check(
+  'вид по умолчанию: шапка залита цветом темы, текст — по контрасту',
+  emptyCard.header.background === '' &&
+    emptyCard.header.color === '' &&
+    emptyCard.header.fill.color === '' &&
+    emptyCard.header.fill.color2 === '',
+  JSON.stringify(emptyCard.header),
+);
+
+check(
+  'вид по умолчанию: тело карточки без заливки и без рамки',
+  emptyCard.fill.color === '' &&
+    emptyCard.fill.color2 === '' &&
+    emptyCard.fill.opacity === 100 &&
+    emptyCard.border.color === '',
+  JSON.stringify({ fill: emptyCard.fill, border: emptyCard.border }),
 );
 
 const empty = normalizeContentData('card', {});
@@ -99,6 +124,79 @@ check(
   'шапка: неизвестная иконка — none, стрелка по умолчанию включена',
   strangerIcon.data.header.icon === 'none' && strangerIcon.data.header.showToggle === true,
   JSON.stringify(strangerIcon.data.header),
+);
+
+// Заливка шапки (подзадача 1 ТЗ): цвета шапки — HEX или пусто (цвет темы /
+// текст по контрасту); у вложенной карточки те же правила
+const headerFill = normalizeContentData('card', {
+  header: { background: '#abcdef', color: '#123' },
+  contents: [],
+});
+check(
+  'шапка: цвета заливки и текста нормализуются в #RRGGBB',
+  headerFill.data.header.background === '#ABCDEF' && headerFill.data.header.color === '#112233',
+  JSON.stringify(headerFill.data.header),
+);
+
+const headerJunk = normalizeContentData('card', {
+  header: { background: 'мусор', color: 'нет' },
+  contents: [],
+});
+check(
+  'шапка: нецвет — пусто (фон темы, текст по контрасту)',
+  headerJunk.data.header.background === '' && headerJunk.data.header.color === '',
+  JSON.stringify(headerJunk.data.header),
+);
+
+// Градиент и прозрачность шапки (подзадача 1 ТЗ): заливка шапки — тот же
+// формат, что data.fill фрагмента: цвет, второй цвет, направление, прозрачность
+const headerGradient = normalizeContentData('card', {
+  header: { fill: { color: '#2f71c8', color2: '#ffeecc', direction: 'downRight', opacity: 60 } },
+  contents: [],
+});
+check(
+  'шапка: градиент и прозрачность заливки нормализуются как data.fill',
+  headerGradient.data.header.fill.color === '#2F71C8' &&
+    headerGradient.data.header.fill.color2 === '#FFEECC' &&
+    headerGradient.data.header.fill.direction === 'downRight' &&
+    headerGradient.data.header.fill.opacity === 60,
+  JSON.stringify(headerGradient.data.header),
+);
+
+const headerFillJunk = normalizeContentData('card', {
+  header: { fill: { color: '#2f71c8', color2: 'нет', direction: 'вбок', opacity: 500 } },
+  contents: [],
+});
+check(
+  'шапка: мусор в заливке — значения по умолчанию',
+  headerFillJunk.data.header.fill.color === '#2F71C8' &&
+    headerFillJunk.data.header.fill.color2 === '' &&
+    headerFillJunk.data.header.fill.direction === 'down' &&
+    headerFillJunk.data.header.fill.opacity === 100,
+  JSON.stringify(headerFillJunk.data.header.fill),
+);
+
+const headerFillNoColor = normalizeContentData('card', {
+  header: { fill: { color: '', color2: '#ffeecc' } },
+  contents: [],
+});
+check(
+  'шапка: второй цвет градиента без основного отбрасывается',
+  headerFillNoColor.data.header.fill.color === '' && headerFillNoColor.data.header.fill.color2 === '',
+  JSON.stringify(headerFillNoColor.data.header.fill),
+);
+
+const nestedHeader = normalizeContentData('card', {
+  contents: [{ type: 'card', width: 100, data: { header: { background: '#2f71c8' }, contents: [] } }],
+});
+check(
+  'вложенная карточка: заливка шапки и пустое тело — те же правила',
+  nestedHeader.ok &&
+    nestedHeader.data.contents[0].data.header.background === '#2F71C8' &&
+    nestedHeader.data.contents[0].data.header.color === '' &&
+    nestedHeader.data.contents[0].data.fill.color === '' &&
+    nestedHeader.data.contents[0].data.border.color === '',
+  JSON.stringify(nestedHeader.ok ? nestedHeader.data.contents[0].data : nestedHeader),
 );
 
 check(
@@ -410,6 +508,75 @@ check(
 check(
   'содержание: на слайде без карточек список пуст',
   flattenSlideCards([fragment('t1', 'text'), fragment('t2', 'table')]).length === 0,
+);
+
+// --- Миграция старого слайда в одну карточку (п. 6 ТЗ) -----------------------------
+
+const legacySlide = [
+  { id: 'clx1', type: 'text', width: 66, data: doc('Первый слайд') },
+  { id: 'clx2', type: 'checklist', width: 33, data: { title: 'Чек-лист', columns: 1, items: [] } },
+];
+const wrapped = wrapContentsInCard(legacySlide);
+
+check(
+  'миграция: старый слайд — одна карточка без названия, порядок и ширины фрагментов сохранены',
+  wrapped.length === 1 &&
+    wrapped[0].type === 'card' &&
+    wrapped[0].width === 100 &&
+    wrapped[0].data.title === '' &&
+    wrapped[0].data.header.icon === 'none' &&
+    wrapped[0].data.header.showToggle === true &&
+    wrapped[0].data.padding === CARD_PADDING.default &&
+    wrapped[0].data.contents.map((item) => `${item.id}:${item.type}:${item.width}`).join(',') ===
+      'clx1:text:66,clx2:checklist:33',
+  JSON.stringify(wrapped),
+);
+
+const migratedCard = normalizeContentData('card', wrapped[0]?.data);
+check(
+  'миграция: обёртка проходит нормализацию карточки (как при импорте архива)',
+  migratedCard.ok &&
+    migratedCard.data.contents.map((item) => item.type).join(',') === 'text,checklist' &&
+    migratedCard.data.contents[0].width === 66,
+  migratedCard.ok ? '' : migratedCard.message,
+);
+
+const cardSlide = [
+  { id: 'c1', type: 'card', width: 100, data: { title: 'Уже карточка', contents: [] } },
+  fragment('t1', 'text'),
+];
+check(
+  'миграция: слайд с карточкой не оборачивается повторно (идемпотентность)',
+  wrapContentsInCard(cardSlide).length === 2 &&
+    wrapContentsInCard(cardSlide)[0].type === 'card' &&
+    wrapContentsInCard(cardSlide)[0].data.title === 'Уже карточка',
+);
+
+check('миграция: пустой слайд остаётся пустым', wrapContentsInCard([]).length === 0);
+
+const toMigrate = pendingSlides([
+  { id: 's1', contents: [{ id: 'c1', type: 'text', order: 0, data: doc('Текст') }] },
+  { id: 's2', contents: [] },
+  { id: 's3', contents: [{ id: 'c2', type: 'card', order: 0, data: { title: 'Карточка', contents: [] } }] },
+  { id: 's4', contents: [{ id: 'c3', type: 'card', data: { contents: [] } }, fragment('t2', 'text')] },
+]);
+check(
+  'миграция: к миграции только слайды с фрагментами и без карточки',
+  toMigrate.map((slide) => slide.id).join(',') === 's1',
+  toMigrate.map((slide) => slide.id).join(', '),
+);
+
+const prepared = cardForSlide([
+  { id: 'clx1', type: 'text', width: 66, order: 0, data: doc('Текст') },
+  { id: 'clx2', type: 'important', width: 100, order: 1, data: doc('Важно') },
+]);
+check(
+  'миграция: cardForSlide отдаёт готовые data карточки с фрагментами внутри',
+  prepared.ok &&
+    prepared.data.title === '' &&
+    prepared.data.contents.map((item) => `${item.id}:${item.type}:${item.width}`).join(',') ===
+      'clx1:text:66,clx2:important:100',
+  prepared.ok ? JSON.stringify(prepared.data.contents) : prepared.message,
 );
 
 // --- Отчёт -------------------------------------------------------------------------

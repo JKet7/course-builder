@@ -204,6 +204,36 @@
   break-inside: avoid;
 }
 
+/*
+ * Карточка-контейнер в печати (ТЗ «Карточка», п. 3.4, 4.5): карточка
+ * печатается своей рамкой и заливкой (их ставит инлайн-стиль по data.fill /
+ * data.border), шапка — своей заливкой и цветом текста (подзадача 1 ТЗ:
+ * инлайн-стиль cardHeaderStyle, поэтому цвет шапки не перебиваем — иначе
+ * цвет текста на заливке шапки не совпал бы с экраном).
+ * Стрелки сворачивания в печати нет: сервер её не отдаёт, а на всякий случай
+ * скрываем и в CSS. Вложенные фрагменты на листе идут одной колонкой — как
+ * ряды слайда, — и не рвутся между страницами.
+ */
+.print-doc .card-block {
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+}
+
+.print-doc .card-block__toggle {
+  display: none;
+}
+
+.print-doc .card-block__row {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+}
+
+.print-doc .card-block__cell {
+  grid-column: 1 / -1 !important;
+  break-inside: avoid;
+  page-break-inside: avoid;
+}
+
 .print-video {
   font-size: 14px;
   overflow-wrap: anywhere;

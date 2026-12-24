@@ -13,8 +13,10 @@ import TextStyleGroup from './TextStyleGroup.jsx';
  * Подписывается на транзакции Tiptap, чтобы кнопки отражали активные метки.
  * onAddContent передаётся только в теории: в остальных блоках группы
  * «Добавить контент» нет, остальные кнопки работают с активным полем.
+ * types — какие типы предлагать (по умолчанию обычные фрагменты): «Карточку»
+ * добавляет только теория, где карточки разрешены (ТЗ «Карточка», п. 4.1).
  */
-export default function Toolbar({ editor, onAddContent }) {
+export default function Toolbar({ editor, onAddContent, types }) {
   const [, forceUpdate] = useReducer((value) => value + 1, 0);
   const toolbarRef = useRef(null);
 
@@ -66,7 +68,7 @@ export default function Toolbar({ editor, onAddContent }) {
 
       {onAddContent && (
         <>
-          <AddContentGroup onAdd={onAddContent} />
+          <AddContentGroup onAdd={onAddContent} types={types} />
           <span className="toolbar__divider" aria-hidden="true" />
         </>
       )}

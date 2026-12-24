@@ -34,6 +34,7 @@ import {
   MAX_UNPACKED_SIZE,
 } from './courseArchive.js';
 import { AUDIO_MIME_EXT, MAX_AUDIO_SIZE, MAX_IMAGE_SIZE, UPLOADS_DIR } from './uploads.js';
+import { CURRENT_DATA_VERSION, normalizeContentData, wrapContentsInCard } from './content.js';
 
 const MB = 1024 * 1024;
 
@@ -126,6 +127,21 @@ export const COURSE_EXPORT_SELECT = {
 const isUploadPath = (value) => typeof value === 'string' && value.startsWith('/uploads/');
 
 /**
+ * Обход фрагментов слайда с заходом во вложенные карточки (data.contents, ТЗ
+ * «Карточка»): картинки и аудио внутри карточки тоже едут в архив и считаются
+ * в лимитах, поэтому обход один для экспорта, импорта и импорта блока.
+ */
+export function forEachContent(contents, visit) {
+  for (const item of Array.isArray(contents) ? contents : []) {
+    if (!item || typeof item !== 'object') continue;
+
+    visit(item);
+
+    if (item.type === 'card') forEachContent(item.data?.contents, visit);
+  }
+}
+
+/**
  * Ссылки на файлы в курсе: id файлов и пути /uploads/... (контент, обложки,
  * аудио в телах карточек памятки и глоссария). Контроллер по ним достаёт
  * записи File из БД.
@@ -152,9 +168,10 @@ export function collectFileRefs(course) {
     if (isUploadPath(block.coverImage)) paths.add(block.coverImage);
 
     for (const slide of block.slides ?? []) {
-      for (const content of slide.contents ?? []) {
+      // Карточка (п. 3.3 ТЗ «Карточка»): файлы вложенных фрагментов тоже в архив
+      forEachContent(slide.contents, (content) => {
         if (content.type === 'image' || content.type === 'audio') addImage(content.data);
-      }
+      });
     }
 
     // Аудио в телах карточек: запись тоже едет в архив (ТЗ «Аудио», п. 8.1).
@@ -193,7 +210,10 @@ export function countAudioFragments(blocks = []) {
 
   for (const block of blocks) {
     for (const slide of block.slides ?? []) {
-      count += (slide.contents ?? []).filter((content) => content?.type === 'audio').length;
+      // Аудио внутри карточки считается наравне с аудио слайда
+      forEachContent(slide.contents, (content) => {
+        if (content?.type === 'audio') count += 1;
+      });
     }
 
     for (const slide of block.memoSlides ?? []) {
@@ -269,6 +289,53 @@ function asciiFileName(title) {
 }
 
 /**
+ * Данные фрагмента в манифесте: картинка и аудио кладут файл в архив, карточка
+ * сериализуется вместе с вложенными фрагментами (в них тоже бывают файлы).
+ */
+function serializeContentData(content, resolveFile) {
+  if (content?.type === 'image' || content?.type === 'audio') {
+    const resolved = resolveFile(content.data);
+    return resolved ? resolved.data : content.data;
+  }
+
+  if (content?.type !== 'card' || !Array.isArray(content.data?.contents)) return content.data;
+
+  return {
+    ...content.data,
+    contents: content.data.contents.map((child) => ({
+      ...child,
+      data: serializeContentData(child, resolveFile),
+    })),
+  };
+}
+
+/** Фрагмент слайда в манифесте: тип, ширина (кроме 100 %), data и dataVersion. */
+function serializeContent(content, resolveFile) {
+  return {
+    type: content.type,
+    ...(content.width && content.width !== 100 ? { width: content.width } : {}),
+    ...(content.dataVersion ? { dataVersion: content.dataVersion } : {}),
+    data: serializeContentData(content, resolveFile),
+  };
+}
+
+/**
+ * Карточка по умолчанию вокруг фрагментов старого слайда в манифесте. Такая
+ * карточка не лежит в БД, поэтому её data прогоняется через те же правила, что
+ * и при импорте (normalizeContentData): вложенные фрагменты получают значения по
+ * умолчанию, как у карточки из БД. Экспорт → импорт → экспорт тогда совпадают.
+ */
+function wrappedCard(card) {
+  const normalized = normalizeContentData('card', card.data);
+
+  return {
+    type: 'card',
+    dataVersion: CURRENT_DATA_VERSION,
+    data: normalized.ok ? normalized.data : card.data,
+  };
+}
+
+/**
  * Манифест одного блока: общие поля + содержимое, допустимое для его типа.
  * resolveFile(data, url?) — как картинку или аудио положить в архив; функция
  * экспорта одного блока (blockTransferController) передаёт заглушку «файл уже
@@ -285,28 +352,24 @@ export function buildBlockManifest(block, resolveFile) {
   }
 
   if (block.type === 'theory') {
-    result.slides = block.slides.map((slide) => ({
-      ...(slide.title ? { title: slide.title } : {}),
-      ...(slide.titleFill ? { titleFill: slide.titleFill } : {}),
-      ...(slide.titleBorder ? { titleBorder: slide.titleBorder } : {}),
-      contents: slide.contents.map((content) => {
-        const item = {
-          type: content.type,
-          ...(content.width && content.width !== 100 ? { width: content.width } : {}),
-          ...(content.dataVersion ? { dataVersion: content.dataVersion } : {}),
-        };
+    result.slides = block.slides.map((slide) => {
+      const serialized = slide.contents.map((content) => serializeContent(content, resolveFile));
+      // Карточки едут как фрагменты с data.contents; старый слайд без карточек
+      // оборачивается в одну карточку без названия (п. 3.3 и 6 ТЗ «Карточка»),
+      // поэтому экспорт, дублирование блока и импорт дают одинаковый манифест.
+      const wrapped = wrapContentsInCard(serialized);
 
-        // Картинка и аудио: файл из uploads едет в архив, ссылки — исходные.
-        if (content.type === 'image' || content.type === 'audio') {
-          const resolved = resolveFile(content.data);
-          item.data = resolved ? resolved.data : content.data;
-        } else {
-          item.data = content.data;
-        }
-
-        return item;
-      }),
-    }));
+      return {
+        ...(slide.title ? { title: slide.title } : {}),
+        ...(slide.titleFill ? { titleFill: slide.titleFill } : {}),
+        ...(slide.titleBorder ? { titleBorder: slide.titleBorder } : {}),
+        // Обёртка собирается здесь, а не берётся из БД, поэтому её поля — как
+        // у карточки из БД: ширина 100 % не пишется, dataVersion текущая, а
+        // вложенные фрагменты нормализованы. Иначе экспорт → импорт → экспорт
+        // давал бы разные манифесты.
+        contents: wrapped !== serialized && wrapped.length > 0 ? [wrappedCard(wrapped[0])] : wrapped,
+      };
+    });
   }
 
   if (block.type === 'test') {

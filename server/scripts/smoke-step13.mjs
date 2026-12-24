@@ -50,6 +50,18 @@ function sendArchive(buffer, { token, filename = 'course.zip' } = {}) {
 
 const checks = [];
 const check = (name, ok, details) => checks.push({ name, ok: Boolean(ok), details });
+
+/**
+ * Фрагменты слайда: архив без карточек при импорте оборачивается в одну
+ * карточку без названия (ТЗ «Карточка», п. 3.3 и 6), поэтому содержимое
+ * слайда ищем внутри неё.
+ */
+function slideFragments(slide) {
+  const list = slide?.contents ?? [];
+  const card = list.find((item) => item?.type === 'card');
+
+  return card ? (card.data?.contents ?? []) : list;
+}
 // Аудит пишется в res.on('finish') асинхронно — даём записи дойти до БД
 const pause = (ms = 150) => new Promise((resolve) => setTimeout(resolve, ms));
 const startedAt = new Date();
@@ -419,10 +431,13 @@ const stats = importResponse.body?.stats;
 
 check('POST /courses/import -> 201', importResponse.status === 201, importResponse.body?.message);
 check(
-  'stats: 4 блока, 2 слайда, 4 фрагмента, 1 группа, 3 вопроса, 1 карточка, 1 термин, 2 файла (1 аудио)',
+  // `stats.contents` считает фрагменты верхнего уровня слайда: старые слайды
+  // архива обёрнуты в одну карточку (п. 6 ТЗ «Карточка»), поэтому их по два —
+  // по карточке на слайд.
+  'stats: 4 блока, 2 слайда, 2 фрагмента (карточки-обёртки), 1 группа, 3 вопроса, 1 карточка, 1 термин, 2 файла (1 аудио)',
   stats?.blocks === 4 &&
     stats?.slides === 2 &&
-    stats?.contents === 4 &&
+    stats?.contents === 2 &&
     stats?.groups === 1 &&
     stats?.questions === 3 &&
     stats?.memoSlides === 1 &&
@@ -452,9 +467,17 @@ check('импортированный курс попал в список', (lis
 const theoryId = blocks.find((block) => block.type === 'theory')?.id;
 const slides = await req(`/api/slides?blockId=${theoryId}`, { token });
 const slideList = slides.body?.slides ?? [];
-check('теория: 2 слайда с содержимым', slideList.length === 2 && (slideList[0]?.contents?.length ?? 0) === 3);
+check(
+  'теория: 2 слайда, старый слайд обёрнут в одну карточку с 3 фрагментами',
+  slideList.length === 2 &&
+    slideList[0]?.contents?.length === 1 &&
+    slideList[0].contents[0]?.type === 'card' &&
+    slideList[0].contents[0]?.data?.title === '' &&
+    (slideList[0].contents[0]?.data?.contents?.length ?? 0) === 3,
+  slideList[0]?.contents?.[0],
+);
 
-const imageContent = (slideList[0]?.contents ?? []).find((content) => content.type === 'image');
+const imageContent = slideFragments(slideList[0]).find((content) => content.type === 'image');
 check('картинка: ширина колонки из архива', imageContent?.width === 33, imageContent?.width);
 check(
   'картинка: fileId заменён на новый',
@@ -493,13 +516,13 @@ check(
 );
 
 // ===== аудио в импортированном курсе (ТЗ «Аудио», п. 10.2) =====
-const audioContent = (slideList[0]?.contents ?? []).find((content) => content.type === 'audio');
+const audioContent = slideFragments(slideList[0]).find((content) => content.type === 'audio');
 
 check(
   'аудио: третий фрагмент слайда, ширина колонки из архива',
-  (slideList[0]?.contents ?? []).map((content) => content.type).join(',') === 'text,image,audio' &&
+  slideFragments(slideList[0]).map((content) => content.type).join(',') === 'text,image,audio' &&
     audioContent?.width === 66,
-  { order: (slideList[0]?.contents ?? []).map((content) => content.type).join(','), width: audioContent?.width },
+  { order: slideFragments(slideList[0]).map((content) => content.type).join(','), width: audioContent?.width },
 );
 
 check(
@@ -585,7 +608,7 @@ const externalBlocks = externalImport.body?.course
 const externalSlides = externalBlocks[0]
   ? ((await req(`/api/slides?blockId=${externalBlocks[0].id}`, { token })).body?.slides ?? [])
   : [];
-const externalAudio = (externalSlides[0]?.contents ?? []).find((content) => content.type === 'audio');
+const externalAudio = slideFragments(externalSlides[0]).find((content) => content.type === 'audio');
 
 check(
   'внешняя ссылка на аудио: импорт -> 201, файл не требуется и ссылка не меняется',
@@ -644,7 +667,7 @@ check('повторный импорт того же архива -> 201', secon
 const secondDetail = await req(`/api/courses/${secondResponse.body?.course?.id}`, { token });
 const secondTheoryId = (secondDetail.body?.course?.blocks ?? []).find((block) => block.type === 'theory')?.id;
 const secondSlides = await req(`/api/slides?blockId=${secondTheoryId}`, { token });
-const secondImage = (secondSlides.body?.slides?.[0]?.contents ?? []).find((content) => content.type === 'image');
+const secondImage = slideFragments(secondSlides.body?.slides?.[0]).find((content) => content.type === 'image');
 
 check(
   'повторный импорт: у картинки свой новый fileId',
@@ -661,6 +684,102 @@ const nestedResponse = await sendArchive(
   { token },
 );
 check('архив с course/ внутри -> 201', nestedResponse.status === 201, nestedResponse.body?.message);
+
+// ===== архив с карточкой и подкарточкой (ТЗ «Карточка», п. 3.3) =====
+// Слайд, где карточка уже есть, не оборачивается: карточка и её подкарточка
+// импортируются как есть, stats считает одну запись контента.
+const cardArchive = buildArchive(
+  {
+    format: 'course-builder',
+    version: 1,
+    exportedAt: new Date().toISOString(),
+    course: { title: `${TEST_PREFIX} карточки`, description: 'Импорт карточек' },
+    files: [],
+    blocks: [
+      {
+        type: 'theory',
+        title: 'Теория',
+        slides: [
+          {
+            title: 'Слайд с карточкой',
+            contents: [
+              {
+                type: 'card',
+                width: 100,
+                data: {
+                  titleDoc: textDoc('Суть за 30 секунд'),
+                  title: 'Суть за 30 секунд',
+                  header: { icon: 'book', showToggle: true },
+                  padding: 24,
+                  contents: [
+                    { type: 'text', width: 50, data: textDoc('Текст в карточке') },
+                    {
+                      type: 'card',
+                      width: 33,
+                      data: {
+                        title: 'Подкарточка',
+                        contents: [
+                          {
+                            type: 'checklist',
+                            data: { title: 'Список', columns: 1, items: [{ id: '1', text: 'Пункт', checked: true }] },
+                          },
+                        ],
+                      },
+                    },
+                  ],
+                  fill: { color: '#FFF3BF' },
+                  border: { color: '#4B3F9E', width: 2, style: 'solid' },
+                },
+              },
+            ],
+          },
+        ],
+      },
+    ],
+  },
+  { withImage: false, withAudio: false },
+);
+
+const cardImport = await sendArchive(cardArchive, { token });
+const cardImportBlocks = cardImport.body?.course
+  ? ((await req(`/api/courses/${cardImport.body.course.id}`, { token })).body?.course?.blocks ?? [])
+  : [];
+const cardImportSlides = cardImportBlocks[0]
+  ? ((await req(`/api/slides?blockId=${cardImportBlocks[0].id}`, { token })).body?.slides ?? [])
+  : [];
+const importedCardContents = cardImportSlides[0]?.contents ?? [];
+const importedCard = importedCardContents[0];
+
+check(
+  'архив с карточкой: слайд не оборачивается, карточка едет как есть',
+  cardImport.status === 201 &&
+    importedCardContents.length === 1 &&
+    importedCard?.type === 'card' &&
+    importedCard.width === 100 &&
+    importedCard.data?.title === 'Суть за 30 секунд' &&
+    importedCard.data?.header?.icon === 'book' &&
+    importedCard.data?.padding === 24 &&
+    importedCard.data?.fill?.color === '#FFF3BF' &&
+    importedCard.data?.border?.color === '#4B3F9E' &&
+    importedCard.data?.contents?.map((content) => content.type).join(',') === 'text,card',
+  importedCardContents,
+);
+check(
+  'архив с карточкой: подкарточка во всю ширину, её чек-лист сохранён',
+  importedCard?.data?.contents?.[1]?.type === 'card' &&
+    importedCard.data.contents[1].width === 100 &&
+    importedCard.data.contents[1].data?.title === 'Подкарточка' &&
+    importedCard.data.contents[1].data?.contents?.[0]?.type === 'checklist' &&
+    importedCard.data.contents[1].data?.contents?.[0]?.data?.items?.[0]?.text === 'Пункт',
+  importedCard?.data?.contents?.[1],
+);
+check(
+  'архив с карточкой: stats — 1 блок, 1 слайд, 1 фрагмент',
+  cardImport.body?.stats?.blocks === 1 &&
+    cardImport.body?.stats?.slides === 1 &&
+    cardImport.body?.stats?.contents === 1,
+  cardImport.body?.stats,
+);
 
 // ===== аудит =====
 await pause();

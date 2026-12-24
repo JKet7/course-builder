@@ -6141,6 +6141,7 @@ try {
     contrastText,
     copyThemeName,
     draftFromTheme,
+    mixHex,
     normalizeHex,
     themeVariables,
     validateThemeDraft,
@@ -6663,6 +6664,329 @@ try {
     firstOutlineMargin === '-80px 0px -55% 0px' &&
       outlineObservers.at(-1)?.rootMargin === '-128px 0px -55% 0px',
     JSON.stringify(outlineObservers.map((options) => options.rootMargin)),
+  );
+
+  // 14. ТЗ «Карточка»: карточка-контейнер (п. 4.1–4.4). Правка — в живом DOM
+  // (название-редактор Tiptap и сетка тела), «Содержание» — три уровня,
+  // чтение со сворачиванием и печать — теми же компонентами, что на странице.
+  const cardData = (title, contents, icon = 'book') => ({
+    titleDoc: docWith(title),
+    title,
+    collapsed: false,
+    padding: 16,
+    header: { icon, showToggle: true },
+    contents,
+  });
+
+  const subCardData = cardData('Подкарточка', [
+    { id: 'cf-sub-text', type: 'text', width: 100, data: docWith('Текст подкарточки') },
+  ]);
+
+  const slideCardData = cardData('Суть за 30 секунд', [
+    { id: 'cf-text', type: 'text', width: 50, data: docWith('Вложенный текст') },
+    { id: 'cf-text2', type: 'text', width: 50, data: docWith('Второй вложенный текст') },
+    { id: 'cf-sub', type: 'card', width: 100, data: subCardData },
+  ]);
+
+  useContentStore.setState({
+    slides: [
+      {
+        id: 'slide-1',
+        blockId: 'block-1',
+        title: 'Введение',
+        order: 0,
+        contentCount: 1,
+        contents: [
+          {
+            id: 'card-1',
+            slideId: 'slide-1',
+            type: 'card',
+            data: slideCardData,
+            dataVersion: 2,
+            width: 100,
+            order: 0,
+          },
+        ],
+      },
+    ],
+  });
+
+  outlineRoot.render(createElement(TheoryBlock, { block: theoryBlock }));
+  await waitForOutline(() =>
+    Boolean(outlineHost.querySelector('.card-block__title')?.textContent.includes('Суть за 30 секунд')),
+  );
+
+  const cardShell = outlineHost.querySelector('[data-content-id="card-1"]');
+  const outerCardNode = cardShell?.querySelector('.card-block');
+  const outerCardHead = outerCardNode?.querySelector('.card-block__head');
+  const outerCardBody = outerCardNode?.querySelector('.card-block__body');
+  const cardBodyRow = outerCardBody?.querySelector('.slide-row');
+  const nestedCardNode = outlineHost.querySelector('[data-content-id="cf-sub"] .card-block');
+
+  check(
+    'карточка (правка): шапка со стрелкой, иконкой и названием-редактором',
+    Boolean(outerCardHead?.querySelector('.card-block__toggle')) &&
+      Boolean(outerCardHead?.querySelector('.card-block__icon')) &&
+      Boolean(outerCardHead?.querySelector('.card-block__title .tiptap, .card-block__title [contenteditable]')),
+    outerCardHead?.textContent ?? 'шапки нет',
+  );
+  check(
+    'карточка (правка): оболочка фрагмента осталась только шапкой',
+    Boolean(cardShell?.classList.contains('content-card')) &&
+      Boolean(cardShell?.classList.contains('content-card--card')),
+    cardShell?.className ?? 'оболочки нет',
+  );
+  check(
+    'карточка (правка): тело со своей рядовой сеткой и отступом автора',
+    outerCardBody?.style.padding === '16px' &&
+      Boolean(outerCardBody?.querySelector('.slide-grid')) &&
+      Boolean(cardBodyRow?.querySelector('[data-content-id="cf-text"]')) &&
+      Boolean(cardBodyRow?.querySelector('[data-content-id="cf-text2"]')) &&
+      Boolean(cardBodyRow?.querySelector('[data-content-id="cf-text"]')?.style.gridColumn.includes('span 6')),
+    outerCardBody?.getAttribute('style') ?? 'тела нет',
+  );
+  check(
+    'карточка (правка): подкарточка второго уровня лежит в теле внешней',
+    Boolean(nestedCardNode) &&
+      nestedCardNode !== outerCardNode &&
+      nestedCardNode?.closest('.card-block__body') === outerCardBody &&
+      Boolean(nestedCardNode?.closest('.content-card--card')) &&
+      outlineHost.querySelectorAll('.card-block').length === 2,
+    `блоков карточки: ${outlineHost.querySelectorAll('.card-block').length}`,
+  );
+
+  // «Содержание»: карточка раскрывается своей стрелкой, у подкарточки свой
+  // уровень — третий (п. 4.3 ТЗ)
+  outlineHost.querySelector('.slide-outline__chevron')?.click();
+  await waitForOutline(() => Boolean(outlineHost.querySelector('.slide-outline__btn[data-outline-level="2"]')));
+
+  const levelTwoCard = [...outlineHost.querySelectorAll('.slide-outline__btn[data-outline-level="2"]')].find(
+    (button) => button.getAttribute('data-content-type') === 'card',
+  );
+  levelTwoCard?.closest('li')?.querySelector('.slide-outline__chevron')?.click();
+  await waitForOutline(() => Boolean(outlineHost.querySelector('.slide-outline__btn[data-outline-level="3"]')));
+
+  const outlineLevels = [...outlineHost.querySelectorAll('.slide-outline__btn')].map((button) =>
+    button.getAttribute('data-outline-level'),
+  );
+  check(
+    'содержание (dom): три уровня — слайд, карточка, подкарточка',
+    outlineLevels.join(',') === '1,2,2,2,3' &&
+      Boolean(outlineHost.querySelector('.slide-outline__list--nested .slide-outline__list--nested')),
+    outlineLevels.join(','),
+  );
+
+  const cardOutlineButton = outlineHost.querySelector('.slide-outline__btn[data-outline-level="1"]');
+  check(
+    'содержание (dom): подпись карточки — её название, тип card',
+    cardOutlineButton?.getAttribute('data-content-type') === 'card' &&
+      Boolean(cardOutlineButton?.textContent.includes('Суть за 30 секунд')),
+    cardOutlineButton?.textContent ?? '',
+  );
+  check(
+    'содержание: карточка без названия подписана «Карточка без названия»',
+    renderToStaticMarkup(
+      createElement(SlideOutline, {
+        contents: [{ id: 'card-empty', type: 'card', data: { contents: [] } }],
+        activeId: null,
+      }),
+    ).includes('Карточка без названия'),
+  );
+
+  // Чтение: ячейки ряда, подкарточка вторым уровнем, сворачивание из
+  // localStorage и раскрытие при поиске внутри карточки (п. 4.2, 4.4)
+  const cardReadContent = { id: 'card-1', type: 'card', data: slideCardData };
+  const readCardHtml = renderToStaticMarkup(createElement(ContentRenderer, { content: cardReadContent }));
+  check(
+    'карточка (чтение): шапка со стрелкой, ячейки ряда и подкарточка',
+    readCardHtml.includes('card-block__head') &&
+      readCardHtml.includes('card-block__toggle') &&
+      readCardHtml.includes('aria-expanded="true"') &&
+      readCardHtml.includes('data-card-depth="1"') &&
+      readCardHtml.includes('data-card-depth="2"') &&
+      readCardHtml.includes('card-block__cell') &&
+      readCardHtml.includes('grid-column:span 6') &&
+      readCardHtml.includes('Вложенный текст') &&
+      readCardHtml.includes('Текст подкарточки'),
+  );
+
+  // Подзадача 1 ТЗ: по умолчанию залита только шапка — цвет темы и текст по
+  // контрасту к нему; тело карточки прозрачное и без рамки. Правило общее для
+  // вложенных карточек (шапок с заливкой темы в разметке две).
+  const readCardHeads = [...readCardHtml.matchAll(/<header class="card-block__head" style="([^"]*)"/g)].map(
+    (match) => match[1],
+  );
+  check(
+    'карточка (чтение): шапка залита цветом темы, текст — по контрасту',
+    readCardHeads.length === 2 &&
+      readCardHeads.every(
+        (style) =>
+          style.includes('background:var(--color-primary)') &&
+          style.includes('color:var(--color-primary-text)') &&
+          style.includes('border-radius:12px 12px 0 0'),
+      ),
+    JSON.stringify(readCardHeads),
+  );
+
+  const readCardBlockTag = readCardHtml.match(/<div class="card-block" data-card-depth="1"[^>]*>/)?.[0] ?? '';
+  check(
+    'карточка (чтение): тело без заливки и без рамки по умолчанию',
+    readCardBlockTag !== '' && !readCardBlockTag.includes('background') && !readCardBlockTag.includes('border'),
+    readCardBlockTag || 'карточки нет',
+  );
+
+  // Заливку шапки ставит общая кнопка «Заливка» (подзадача 1 ТЗ): заливка
+  // (цвет, градиент, прозрачность) уходит в header.fill — тем же форматом,
+  // что data.fill фрагмента, — пустой header.color — текст по контрасту к
+  // заливке шапки. Своих цветов в настройках карточки нет.
+  const cardHeadHtml = (header, extra = {}) =>
+    renderToStaticMarkup(
+      createElement(ContentRenderer, {
+        content: {
+          id: 'card-head',
+          type: 'card',
+          data: {
+            ...cardData('Своя шапка', []),
+            ...extra,
+            header: { icon: 'book', showToggle: true, ...header },
+          },
+        },
+      }),
+    ).match(/<header class="card-block__head" style="([^"]*)"/)?.[1] ?? '';
+
+  // Старые карточки хранили один цвет в header.background: пока header.fill
+  // пустая, он и есть заливка шапки — фон и текст считаются как у фрагмента
+  const legacyHeadStyle = cardHeadHtml({ background: '#2f71c8', color: '' });
+  check(
+    'карточка (чтение): старый цвет шапки (header.background) — как заливка, текст по контрасту',
+    legacyHeadStyle.includes('background:rgba(47, 113, 200, 1)') &&
+      legacyHeadStyle.includes(`color:${contrastText('#2F71C8')}`),
+    legacyHeadStyle,
+  );
+
+  const textHeadStyle = cardHeadHtml({ background: '#2f71c8', color: '#ffe066' });
+  check(
+    'карточка (чтение): свой цвет текста шапки главнее контраста',
+    textHeadStyle.includes('background:rgba(47, 113, 200, 1)') && textHeadStyle.includes('color:#FFE066'),
+    textHeadStyle,
+  );
+
+  // Заливка шапки (header.fill): сплошной цвет, градиент и прозрачность —
+  // тот же fillStyle, что у фрагментов
+  const solidHeadStyle = cardHeadHtml({
+    fill: { color: '#2f71c8', color2: '', direction: 'down', opacity: 100 },
+  });
+  check(
+    'карточка (чтение): заливка шапки сплошным цветом — фон и текст по контрасту',
+    solidHeadStyle.includes('background:rgba(47, 113, 200, 1)') &&
+      solidHeadStyle.includes(`color:${contrastText('#2F71C8')}`),
+    solidHeadStyle,
+  );
+
+  const gradientHeadStyle = cardHeadHtml({
+    fill: { color: '#2f71c8', color2: '#ffeecc', direction: 'right', opacity: 100 },
+  });
+  check(
+    'карточка (чтение): градиент шапки — linear-gradient и текст по среднему цвету',
+    gradientHeadStyle.includes(
+      'background:linear-gradient(to right, rgba(47, 113, 200, 1), rgba(255, 238, 204, 1))',
+    ) && gradientHeadStyle.includes(`color:${contrastText(mixHex('#2F71C8', '#FFEECC', 0.5))}`),
+    gradientHeadStyle,
+  );
+
+  const transparentHeadStyle = cardHeadHtml({
+    fill: { color: '#2f71c8', color2: '#ffeecc', direction: 'down', opacity: 40 },
+  });
+  check(
+    'карточка (чтение): прозрачность шапки — альфа у обоих цветов градиента',
+    transparentHeadStyle.includes(
+      'background:linear-gradient(to bottom, rgba(47, 113, 200, 0.4), rgba(255, 238, 204, 0.4))',
+    ),
+    transparentHeadStyle,
+  );
+
+  // Заливка всей карточки (data.fill) — шапка прозрачная, цвет текста от
+  // заливки: иначе цвет темы перебивал бы вид «залита вся карточка»
+  const filledHeadStyle = cardHeadHtml(
+    {},
+    { fill: { color: '#ffeecc', color2: '', direction: 'down', opacity: 100 } },
+  );
+  check(
+    'карточка (чтение): залита вся карточка — шапка прозрачная',
+    filledHeadStyle !== '' &&
+      !filledHeadStyle.includes('background') &&
+      !filledHeadStyle.includes('color:'),
+    filledHeadStyle || 'шапки нет',
+  );
+
+  // Рамка карточки (data.border): залитая шапка не вылезает за скруглённые
+  // углы — её радиус на толщину рамки меньше радиуса карточки
+  const borderedHeadStyle = cardHeadHtml({}, {
+    border: { width: 2, style: 'solid', color: '#2f71c8', radius: 10 },
+  });
+  check(
+    'карточка (чтение): радиус шапки учитывает рамку карточки',
+    borderedHeadStyle.includes('border-radius:8px 8px 0 0'),
+    borderedHeadStyle,
+  );
+
+  const { cardCollapseKey, cardHeaderStyle } = await vite.ssrLoadModule('/src/utils/card.js');
+  check(
+    'карточка: у свёрнутой карточки скругляются все четыре угла шапки',
+    cardHeaderStyle({ background: '', color: '' }, { collapsed: true }).borderRadius === '12px',
+    cardHeaderStyle({ background: '', color: '' }, { collapsed: true }).borderRadius,
+  );
+
+  localStorage.setItem(cardCollapseKey('card-1'), 'true');
+  const collapsedCardHtml = renderToStaticMarkup(createElement(ContentRenderer, { content: cardReadContent }));
+  check(
+    'карточка (чтение): свёрнутая — только шапка, стрелка вниз',
+    collapsedCardHtml.includes('card-block--collapsed') &&
+      collapsedCardHtml.includes('aria-expanded="false"') &&
+      !collapsedCardHtml.includes('card-block__body') &&
+      !collapsedCardHtml.includes('Вложенный текст'),
+  );
+
+  const forcedCardHtml = renderToStaticMarkup(
+    createElement(ContentRenderer, { content: cardReadContent, highlightContentId: 'cf-sub-text' }),
+  );
+  check(
+    'карточка (чтение): поиск внутри свёрнутой карточки раскрывает её и метит ячейку',
+    forcedCardHtml.includes('card-block__body') &&
+      !forcedCardHtml.includes('card-block--collapsed') &&
+      forcedCardHtml.includes('card-block__cell--found') &&
+      forcedCardHtml.includes('Текст подкарточки'),
+  );
+  localStorage.removeItem(cardCollapseKey('card-1'));
+
+  const emptyCardHtml = renderToStaticMarkup(
+    createElement(ContentRenderer, { content: { id: 'card-empty', type: 'card', data: { contents: [] } } }),
+  );
+  check(
+    'карточка (чтение): пустая карточка — блок без тела',
+    emptyCardHtml.includes('card-block') && !emptyCardHtml.includes('card-block__body'),
+  );
+
+  // Печать: стрелки нет, карточка всегда развёрнута (п. 3.4, 4.5 ТЗ)
+  const printCardHtml = renderToStaticMarkup(
+    createElement(ContentRenderer, { content: cardReadContent, printMode: true }),
+  );
+  check(
+    'карточка (печать): без стрелки и всегда развёрнута',
+    printCardHtml.includes('card-block') &&
+      printCardHtml.includes('card-block__body') &&
+      !printCardHtml.includes('card-block__toggle') &&
+      !printCardHtml.includes('card-block--collapsed') &&
+      printCardHtml.includes('Текст подкарточки'),
+  );
+
+  // Цвет точки «Содержания» у карточки — в обеих темах (п. 4.3 ТЗ)
+  const themesCss = await readFile(new URL('../src/styles/themes.css', import.meta.url), 'utf8');
+  const cardColorDeclarations = themesCss.split('--color-content-card:').length - 1;
+  check(
+    'карточка (css): --color-content-card объявлена в светлой и тёмной темах',
+    cardColorDeclarations === 2,
+    `объявлений: ${cardColorDeclarations}`,
   );
 
   outlineRoot.unmount();

@@ -102,11 +102,18 @@ export function normalizeContentBody(value) {
 
   if (isEmptyDoc(doc.doc)) return { ok: true, body: emptyBody() };
 
+  // Текстовый фрагмент старого тела проходит те же правила, что и фрагмент
+  // нового формата: иначе data старого и нового тела отличались бы (у текста
+  // появились бы значения по умолчанию только после сохранения) и экспорт →
+  // импорт → экспорт давал бы разные манифесты.
+  const text = normalizeContentData('text', doc.doc);
+  if (!text.ok) return { ok: false, message: text.message };
+
   return {
     ok: true,
     body: {
       version: CONTENT_BODY_VERSION,
-      contents: [{ id: 'text-1', type: 'text', width: 100, data: doc.doc }],
+      contents: [{ id: 'text-1', type: 'text', width: 100, data: text.data }],
     },
   };
 }

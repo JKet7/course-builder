@@ -2425,6 +2425,12 @@ input.slide-head__title {
   opacity: 0.55;
 }
 
+/* Фрагмент под указателем при перетаскивании из другой карточки: линия сверху —
+   он встанет перед этим фрагментом (как у списков редактора) */
+.content-card.is-drop-target {
+  box-shadow: inset 0 2px 0 0 var(--color-primary);
+}
+
 .content-card__head {
   display: flex;
   /* Узкая колонка (33 % от ряда) — шапка переносится, а не распирает карточку */
@@ -2823,6 +2829,88 @@ input.slide-head__title {
 
 .slide-outline__btn[data-content-type='audio'] .slide-outline__dot {
   background: var(--color-content-audio);
+}
+
+/* Карточка в «Содержании» — контейнер: точка квадратная и своего цвета */
+.slide-outline__btn[data-content-type='card'] .slide-outline__dot {
+  background: var(--color-content-card);
+  border-radius: 3px;
+}
+
+/* Карточка-контейнер в «Содержании слайда» (ТЗ «Карточка», п. 4.3): её
+   фрагменты — вложенный список второго и третьего уровня. Строка пункта —
+   кнопка и стрелка карточки, вложенный список сдвинут вправо и отделён
+   вертикальной чертой: так видно, что пункт вложен в карточку, а не соседний */
+.slide-outline__row {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+}
+
+.slide-outline__row > .slide-outline__btn {
+  flex: 1;
+}
+
+/* «Переименовать» пункта (ТЗ «Переименование в содержании», п. 4): поле ввода
+   встаёт на место подписи, «⋮» и стрелка на время правки скрыты — те же
+   приёмы, что у переименования раздела глоссария (.slide-list__btn--edit) */
+.slide-outline__row > .slide-outline__btn--edit {
+  flex: 1;
+  cursor: default;
+}
+
+.slide-outline__btn--edit:hover {
+  background: transparent;
+}
+
+/* «⋮» пункта-карточки: место то же, что у «⋮» строки слайда */
+.slide-outline__actions {
+  display: flex;
+  gap: 2px;
+  padding-right: 4px;
+}
+
+.slide-outline__chevron {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 24px;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  color: var(--color-text-muted);
+  background: transparent;
+  border: 0;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.slide-outline__chevron:hover {
+  color: var(--color-text);
+  background: var(--color-surface-alt);
+}
+
+.slide-outline__chevron:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+
+/* Стрелка есть только у карточки с фрагментами: у остальных пунктов
+   место под неё не занимаем — подпись получает всю ширину панели */
+.slide-outline__list--nested {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 2px 0 2px 11px;
+  padding: 0 0 0 8px;
+  list-style: none;
+  border-left: 1px solid var(--color-border);
+}
+
+/* Карточка-родитель чуть жирнее: пункт-контейнер, а не фрагмент */
+.slide-outline__item--card > .slide-outline__row .slide-outline__btn {
+  font-weight: 600;
 }
 
 /* Подпись пункта в одну строку с многоточием: длинный текст документа,
@@ -3484,6 +3572,12 @@ input.slide-head__title {
   }
 
   .slide-outline__list.is-open {
+    display: flex;
+  }
+
+  /* Вложенный список карточки свёрнут только своей стрелкой: общее правило
+     «.slide-outline__list { display: none }» его не трогает (п. 4.3 ТЗ) */
+  .slide-outline__list--nested {
     display: flex;
   }
 
@@ -10193,6 +10287,273 @@ body.row-dragging {
     min-width: 150px;
   }
 }
+/* ------------------------------------------------ ТЗ «Карточка»: карточка-контейнер */
+
+/*
+ * Карточка-контейнер (ТЗ «Карточка», п. 2, 4.1, 4.2): шапка со стрелкой,
+ * иконкой и названием и тело со своей рядой сеткой вложенных фрагментов.
+ *
+ * Вид по умолчанию (подзадача 1 ТЗ): залита только шапка (цвет темы, см.
+ * .card-block__head), тело прозрачное и без рамки — «залит заголовок».
+ * Заливку и рамку всей карточки автор включает сам общими «Заливкой» и
+ * «Рамкой» фрагмента (data.fill, data.border) — они приходят inline-стилем из
+ * CardEditor и CardView и перекрывают вид по умолчанию. Скругление 12 px —
+ * как у карточки фрагмента с рамкой (BORDER_LIMITS.radius).
+ */
+.card-block {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  background: transparent;
+  border: 0;
+  border-radius: 12px;
+}
+
+/* Шапка карточки: стрелка, иконка, название, в правке — настройки и меню.
+   Заливка шапки (подзадача 1 ТЗ) приходит inline-стилем из cardHeaderStyle:
+   по умолчанию — цвет темы (--color-primary) и текст по контрасту
+   (--color-primary-text), плюс скругление углов под рамку карточки; если
+   залита вся карточка (data.fill), шапка прозрачная. */
+.card-block__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 11px 11px 0 0;
+  /* Черта под шапкой — от цвета текста карточки: при своей заливке шапка
+     остаётся в тон, а не спорит с рамкой темы. Без тела черты нет. */
+  border-bottom: 1px solid color-mix(in srgb, currentColor 18%, transparent);
+}
+
+.card-block--collapsed > .card-block__head {
+  border-bottom: 0;
+}
+
+.card-block__toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  color: inherit;
+  background: transparent;
+  border: 0;
+  border-radius: 8px;
+  cursor: pointer;
+  transition: background-color 0.15s ease;
+}
+
+.card-block__toggle:hover {
+  background: color-mix(in srgb, currentColor 12%, transparent);
+}
+
+.card-block__toggle:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 1px;
+}
+
+/* Иконка из белого списка (CARD_ICONS): подложка от цвета текста — читается
+   и на своей заливке, и на поверхности темы */
+.card-block__icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  background: color-mix(in srgb, currentColor 12%, transparent);
+}
+
+/* Название карточки: Tiptap-документ titleDoc в чтении и в правке. Длинное
+   слово переносится (п. 4.5 ТЗ) — на 375 px заголовок не растягивает слайд. */
+.card-block__title {
+  flex: 1 1 120px;
+  min-width: 0;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.card-block__title .content-text > :first-child,
+.card-block__title .tiptap > :first-child {
+  margin-top: 0;
+}
+
+.card-block__title .content-text > :last-child,
+.card-block__title .tiptap > :last-child {
+  margin-bottom: 0;
+}
+
+/* В правке у названия нет своей рамки и фона: оно часть шапки карточки */
+.card-block__title .tiptap {
+  min-height: 0;
+  padding: 0;
+  background: transparent;
+  border: 0;
+}
+
+/* Тело карточки: внутренний отступ задаёт автор (data.padding, 8–32 px), он
+   приходит inline-стилем; здесь только запас на случай пустого значения */
+.card-block__body {
+  min-width: 0;
+  padding: 16px;
+  overflow-wrap: anywhere;
+}
+
+/* Рядовая сетка тела — та же 12-колоночная, что у слайда (buildContentRows):
+   ширины вложенных фрагментов 33 / 50 / 66 / 100 % считаются так же */
+.card-block__grid {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.card-block__row {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  align-items: stretch;
+  gap: 12px;
+  min-width: 0;
+}
+
+/*
+ * Ячейка ряда тела. В правке вложенные фрагменты — обычные .content-card
+ * (своя шапка с типом и шириной), а в чтении и печати обёртки нет, поэтому
+ * запас идёт от ячейки: текст не прилипает к рамке карточки. Рамку карточки
+ * фрагмента (data.cardBorder) у вложенного фрагмента рисует сама ячейка
+ * (inline-стиль из CardView), с отступом 10 px — как .content-card--bordered
+ * в правке.
+ */
+.card-block__cell {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.card-block__cell--bordered {
+  padding: 10px;
+  border-radius: 10px;
+}
+
+/* Найденный поиском (и по «Содержанию») вложенный фрагмент подсвечивается
+   так же, как карточка слайда */
+.card-block__cell--found {
+  border-radius: 10px;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-primary) 22%, transparent);
+}
+
+/* Предел вложений (CARD_LIMITS.contents = 50): подсказка под сеткой тела */
+.card-block__limit {
+  margin: 8px 0 0;
+  font-size: 12px;
+  color: var(--color-text-muted);
+}
+
+/* «Дублировать» при заполненной карточке (лимит 50 фрагментов): отказ виден */
+.card-block__limit--alert {
+  color: var(--color-danger);
+}
+
+/* Правка: оболочка фрагмента у карточки остаётся только шапкой (тип, ширина,
+   удаление) — рамку и заливку рисует сам блок карточки. В просмотре то же
+   делает .content-card--view, но правила идут разными ветками, поэтому класс
+   нужен и в правке. Рамка карточки фрагмента (data.cardBorder) приходит
+   inline-стилем и перекрывает это правило. */
+.content-card--card {
+  background: transparent;
+  border: 0;
+}
+
+/* Панель настроек карточки (п. 2, 4.1 ТЗ): иконка, стрелка, отступ тела */
+.card-block__settings {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 16px;
+  padding: 10px 12px;
+  font-size: 13px;
+  background: var(--color-surface-alt);
+  border-bottom: 1px solid var(--color-border);
+}
+
+.card-block__field {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.card-block__field--check {
+  cursor: pointer;
+}
+
+.card-block__field-label {
+  font-size: 12px;
+  color: var(--color-text-muted);
+}
+
+.card-block__field-value {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-text-muted);
+}
+
+.card-block__range {
+  width: 120px;
+}
+
+/* Сетка тела в правке живёт внутри карточки фрагмента: у неё уже есть своя
+   рамка и отступы (.content-card__body), второй подложки не нужно */
+.card-block .slide-grid {
+  padding: 0;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+}
+
+/* Свободное место сетки под указателем при перетаскивании из другой карточки:
+   фрагмент встанет в конец — сетка подсвечивается рамкой (у пустой карточки
+   сетки нет, роль цели играет .slide-empty) */
+.card-block .slide-grid.is-drop-target,
+.slide-grid.is-drop-target {
+  box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--color-primary) 45%, transparent);
+}
+
+.slide-empty.is-drop-target {
+  border-color: var(--color-primary);
+  box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--color-primary) 45%, transparent);
+}
+
+@media (max-width: 640px) {
+  /* Телефон (375 px): вложенные фрагменты идут друг под другом, какой бы
+     ширины они ни были (п. 4.5 ТЗ), — как ряды слайда */
+  .card-block__row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .card-block__cell {
+    grid-column: 1 / -1 !important;
+  }
+
+  /* Шапка карточки и панель настроек компактнее */
+  .card-block__head {
+    padding: 8px 10px;
+  }
+
+  .card-block__settings {
+    gap: 8px 12px;
+    padding: 8px 10px;
+  }
+
+  .card-block__range {
+    width: 96px;
+  }
+}
+
+
 
 
 

@@ -1,11 +1,11 @@
 import {
-  AlertCircle, AlignCenter, AlignLeft, AlignRight, ArrowLeft, ArrowRight, BookOpen, Bold, Check, CheckSquare,
+  AlertCircle, AlignCenter, AlignLeft, AlignRight, Archive, ArrowLeft, ArrowRight, BookOpen, Bold, ChartColumn, Check, CheckSquare,
   ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Circle, CircleHelp, ClipboardList, ClipboardPaste, Code, Combine, Copy, Crop, Download, Eraser, Eye,
-  ExternalLink, FileText, Flag, GripVertical, Headphones, Heading1, Highlighter, Image, Italic, Layers, Link2, List,
+  ExternalLink, FileText, Flag, GraduationCap, GripVertical, Headphones, Heading1, Highlighter, Image, Italic, Layers, Link2, List,
   ListIndentDecrease, ListIndentIncrease, ListOrdered, ListTree, Loader2, LogOut, Menu, MessageSquare,
   MessageSquarePlus, Minus,
   MoreVertical, PaintBucket, Palette, Pause, Pencil, Play, Plus,
-  Printer, RefreshCw, Redo2, Save, Search, Settings, Square, Strikethrough, Table, Trash2, Triangle, Type, Underline,
+  Printer, RefreshCw, Redo2, Save, Scale, ScrollText, Search, Settings, Square, Strikethrough, Table, Trash2, Triangle, Type, Underline,
   Ungroup, Undo2, Upload, User, Video, X,
 } from 'lucide-react';
 
@@ -66,12 +66,16 @@ const ICONS = {
   alignCenter: AlignCenter,
   alignLeft: AlignLeft,
   alignRight: AlignRight,
+  archive: Archive,
   arrowLeft: ArrowLeft,
   arrowRight: ArrowRight,
   bold: Bold,
   book: BookOpen,
   // Квадрат с рамкой (line-art) — кнопка «Рамка»
   border: BorderIcon,
+  // Иконки шапки карточки-контейнера (ТЗ «Карточка», п. 2): book, scale, doc,
+  // graduation, chart, archive — белый список сервера (CARD_ICONS)
+  chart: ChartColumn,
   check: Check,
   checklist: CheckSquare,
   chevronDown: ChevronDown,
@@ -83,6 +87,7 @@ const ICONS = {
   code: Code,
   copy: Copy,
   crop: Crop,
+  doc: ScrollText,
   download: Download,
   eraser: Eraser,
   external: ExternalLink,
@@ -91,6 +96,7 @@ const ICONS = {
   // Ведро с капающей каплей (line-art) — кнопка «Заливка»
   fill: PaintBucket,
   flag: Flag,
+  graduation: GraduationCap,
   grip: GripVertical,
   headphones: Headphones,
   heading: Heading1,
@@ -123,6 +129,7 @@ const ICONS = {
   refresh: RefreshCw,
   replica: MessageSquare,
   save: Save,
+  scale: Scale,
   search: Search,
   settings: Settings,
   square: Square,

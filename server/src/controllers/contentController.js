@@ -6,11 +6,17 @@ import {
   CONTENT_WIDTHS,
   CURRENT_DATA_VERSION,
   countSlideCards,
+  duplicateCardData,
+  duplicateNestedFragment,
+  flattenSlideCards,
   normalizeContentData,
 } from '../utils/content.js';
 import { getNextOrder, reorderItems, validateOrder } from '../utils/order.js';
 
 const THEORY_ONLY = 'Контент доступен только в блоке «Теория»';
+
+/** Приписка к названию скопированной карточки (п. 4 ТЗ «Дублирование фрагментов»). */
+const COPY_TITLE_SUFFIX = ' (копия)';
 
 const notFound = (res, message = 'Фрагмент контента не найден') => res.status(404).json({ message });
 
@@ -140,6 +146,129 @@ export async function createContent(req, res) {
 
   res.locals.audit = { entityId: content.id };
   return res.status(201).json({ content });
+}
+
+/** Фрагменты слайда в порядке показа — для ответа после дублирования. */
+const orderedSlideContents = (client, slideId) =>
+  client.theoryContent.findMany({
+    where: { slideId },
+    orderBy: [{ order: 'asc' }, { createdAt: 'asc' }],
+    select: CONTENT_SELECT,
+  });
+
+/**
+ * Копия фрагмента слайда (п. 2, 6 ТЗ «Дублирование фрагментов»): одна
+ * транзакция — остальные фрагменты слайда сдвигаются на 1, копия встаёт со
+ * следующим order после оригинала. Карточка копируется целиком (п. 3–4):
+ * вложенные фрагменты получают новые id, collapsed — false, к названию
+ * дописывается « (копия)».
+ */
+async function duplicateSlideContent(res, existing) {
+  const isCard = existing.type === 'card';
+  const data = isCard ? duplicateCardData(existing.data, { suffix: COPY_TITLE_SUFFIX }) : existing.data;
+
+  // Копия карточки добавляет на слайд себя и свои подкарточки (п. 7 ТЗ)
+  if (isCard) {
+    const rows = await slideContents(existing.slideId);
+    const limitError = cardsLimitError([...rows, { type: existing.type, data }]);
+    if (limitError) return res.status(400).json(limitError);
+  }
+
+  const [content, contents] = await prisma.$transaction(async (tx) => {
+    await tx.theoryContent.updateMany({
+      where: { slideId: existing.slideId, order: { gt: existing.order } },
+      data: { order: { increment: 1 } },
+    });
+
+    const created = await tx.theoryContent.create({
+      data: {
+        slideId: existing.slideId,
+        type: existing.type,
+        data,
+        dataVersion: CURRENT_DATA_VERSION,
+        width: existing.width,
+        order: existing.order + 1,
+      },
+      select: CONTENT_SELECT,
+    });
+
+    return [created, await orderedSlideContents(tx, existing.slideId)];
+  });
+
+  res.locals.audit = { entityId: content.id };
+  return res.status(201).json({ content, contents, cards: flattenSlideCards(contents) });
+}
+
+/**
+ * Копия вложенного фрагмента или подкарточки (п. 2, 6 ТЗ): копия встаёт в
+ * data.contents сразу после оригинала, карточка сохраняется целиком. Лимиты
+ * (п. 7): 50 фрагментов в карточке и 20 карточек на слайд — 400, копия не
+ * создаётся.
+ */
+async function duplicateNestedContent(res, card, fragmentId) {
+  if (card.type !== 'card') {
+    return res.status(400).json({ message: 'Вложенных фрагментов нет — фрагмент не карточка' });
+  }
+
+  const result = duplicateNestedFragment(card.data?.contents, fragmentId);
+
+  if (result.limit) {
+    return res.status(400).json({
+      message: 'Ошибка валидации',
+      errors: { contents: `Карточка: не более ${CARD_LIMITS.contents} фрагментов` },
+    });
+  }
+
+  if (!result.copy) return notFound(res, 'Фрагмент внутри карточки не найден');
+
+  const data = { ...card.data, contents: result.contents };
+
+  // Копия подкарточки добавляет на слайд ещё одну карточку (п. 7 ТЗ)
+  if (result.copy.type === 'card') {
+    const rows = await slideContents(card.slideId, { id: true, type: true, data: true });
+    const next = rows.map((row) => (row.id === card.id ? { type: row.type, data } : row));
+    const limitError = cardsLimitError(next);
+    if (limitError) return res.status(400).json(limitError);
+  }
+
+  const normalized = normalizeContentData('card', data);
+  if (!normalized.ok) {
+    return res.status(400).json({ message: 'Ошибка валидации', errors: { data: normalized.message } });
+  }
+
+  const updated = await prisma.theoryContent.update({
+    where: { id: card.id },
+    data: { data: normalized.data },
+    select: CONTENT_SELECT,
+  });
+
+  const contents = await orderedSlideContents(prisma, card.slideId);
+
+  res.locals.audit = { entityId: updated.id };
+  return res.status(201).json({ content: result.copy, contents, cards: flattenSlideCards(contents) });
+}
+
+/**
+ * POST /api/contents/:id/duplicate — копия фрагмента сразу после оригинала
+ * (ТЗ «Дублирование фрагментов и карточек», п. 6). :id — фрагмент слайда
+ * (в том числе карточка); id вложенного фрагмента или подкарточки приходит в
+ * теле как fragmentId. Ответ 201: новый фрагмент (content), фрагменты слайда по
+ * порядку (contents) и его карточки (cards) — клиент берёт порядок из ответа
+ * (п. 8). Аудит — Content / create.
+ */
+export async function duplicateContent(req, res) {
+  const existing = await prisma.theoryContent.findUnique({
+    where: { id: req.params.id },
+    select: { ...CONTENT_SELECT, slide: { select: { block: { select: { type: true } } } } },
+  });
+
+  if (!existing) return notFound(res);
+  if (existing.slide.block.type !== 'theory') return res.status(400).json({ message: THEORY_ONLY });
+
+  const fragmentId = typeof req.body?.fragmentId === 'string' ? req.body.fragmentId.trim() : '';
+  if (fragmentId) return duplicateNestedContent(res, existing, fragmentId);
+
+  return duplicateSlideContent(res, existing);
 }
 
 /** PUT /api/contents/:id — data (для не-текста мержим с текущей), width */

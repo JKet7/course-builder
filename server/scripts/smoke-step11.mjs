@@ -721,6 +721,250 @@ check(
   (await req('/api/terms/unknown-term/duplicate', { method: 'POST', token })).status === 404,
 );
 
+// ===== теория: фрагмент card через API (ТЗ «Карточка», п. 8) =====
+const cardInBody = {
+  version: 2,
+  contents: [{ id: 'c1', type: 'card', width: 100, data: { title: 'Карточка', contents: [] } }],
+};
+
+const cardInMemo = await req(`/api/memo-cells/${cell1.body.cell.id}`, {
+  method: 'PUT',
+  token,
+  body: { body: cardInBody },
+});
+check(
+  'PUT /memo-cells: card в памятке -> 400, только «Теория»',
+  cardInMemo.status === 400 && /только в блоке «Теория»/.test(cardInMemo.body?.errors?.body ?? ''),
+  cardInMemo.body,
+);
+
+const cardInTerm = await req('/api/terms', {
+  method: 'POST',
+  token,
+  body: { blockId: glossaryBlock.id, term: 'Карточка', definition: cardInBody },
+});
+check(
+  'POST /terms: card в глоссарии -> 400, только «Теория»',
+  cardInTerm.status === 400 && /только в блоке «Теория»/.test(cardInTerm.body?.errors?.term ?? ''),
+  cardInTerm.body,
+);
+
+const theoryBlock = await createBlock('theory');
+const cardSlide = await req('/api/slides', {
+  method: 'POST',
+  token,
+  body: { blockId: theoryBlock.id, title: 'Слайд с карточкой' },
+});
+const cardSlideId = cardSlide.body?.slide?.id;
+check(
+  'POST /slides -> 201, плоский список cards пуст',
+  cardSlide.status === 201 && Boolean(cardSlideId) && (cardSlide.body?.slide?.cards ?? []).length === 0,
+  cardSlide.body,
+);
+
+const createdCard = await req('/api/contents', {
+  method: 'POST',
+  token,
+  body: {
+    slideId: cardSlideId,
+    type: 'card',
+    width: 66,
+    data: {
+      title: 'Суть за 30 секунд',
+      header: { icon: 'book', showToggle: true },
+      padding: 24,
+      fill: { color: '#FFF3BF' },
+      border: { color: '#4B3F9E', width: 2, style: 'solid' },
+      contents: [
+        { id: 'c-text', type: 'text', width: 50, data: docWithText('Текст в карточке') },
+        {
+          id: 'c-sub',
+          type: 'card',
+          width: 66,
+          data: {
+            title: 'Подкарточка',
+            contents: [
+              {
+                id: 'c-check',
+                type: 'checklist',
+                width: 100,
+                data: { title: 'Список', columns: 1, items: [{ id: '1', text: 'Пункт', checked: true }] },
+              },
+            ],
+          },
+        },
+      ],
+    },
+  },
+});
+const cardId = createdCard.body?.content?.id;
+const createdData = createdCard.body?.content?.data;
+check(
+  'POST /contents card -> 201: название, шапка, отступы и оформление',
+  createdCard.status === 201 &&
+    createdCard.body?.content?.type === 'card' &&
+    createdCard.body?.content?.width === 66 &&
+    createdData?.title === 'Суть за 30 секунд' &&
+    createdData?.titleDoc?.type === 'doc' &&
+    createdData?.header?.icon === 'book' &&
+    createdData?.padding === 24 &&
+    createdData?.fill?.color === '#FFF3BF' &&
+    createdData?.border?.color === '#4B3F9E' &&
+    createdData?.border?.style === 'solid',
+  createdCard.body,
+);
+check(
+  'POST /contents card: вложения на месте, подкарточка во всю ширину',
+  createdData?.contents?.length === 2 &&
+    createdData.contents[0]?.id === 'c-text' &&
+    createdData.contents[0].width === 50 &&
+    createdData.contents[1]?.id === 'c-sub' &&
+    createdData.contents[1].type === 'card' &&
+    createdData.contents[1].width === 100 &&
+    createdData.contents[1].data?.title === 'Подкарточка' &&
+    createdData.contents[1].data?.contents?.[0]?.type === 'checklist',
+  createdData?.contents,
+);
+
+const secondCard = await req('/api/contents', {
+  method: 'POST',
+  token,
+  body: { slideId: cardSlideId, type: 'card', data: { title: 'Вторая карточка', contents: [] } },
+});
+const secondCardId = secondCard.body?.content?.id;
+check(
+  'POST /contents: вторая карточка встаёт в конец слайда',
+  secondCard.status === 201 &&
+    Boolean(secondCardId) &&
+    secondCard.body?.content?.order === (createdCard.body?.content?.order ?? 0) + 1,
+  { first: createdCard.body?.content?.order, second: secondCard.body?.content?.order },
+);
+
+const listedContents = await req(`/api/contents?slideId=${cardSlideId}`, { token });
+check(
+  'GET /contents: две карточки в порядке создания',
+  listedContents.status === 200 &&
+    (listedContents.body?.contents ?? []).map((content) => content.id).join(',') ===
+      [cardId, secondCardId].join(','),
+  listedContents.body?.contents?.map((content) => content.id),
+);
+
+const reorderedContents = await req('/api/contents/reorder', {
+  method: 'PUT',
+  token,
+  body: { slideId: cardSlideId, orderedIds: [secondCardId, cardId] },
+});
+check(
+  'PUT /contents/reorder: карточки меняются местами',
+  reorderedContents.status === 200 &&
+    (reorderedContents.body?.contents ?? []).map((content) => content.id).join(',') ===
+      [secondCardId, cardId].join(','),
+  reorderedContents.body,
+);
+
+// Название карточки меняется через titleDoc: title — его простой текст
+const renamedCard = await req(`/api/contents/${cardId}`, {
+  method: 'PUT',
+  token,
+  body: { data: { titleDoc: docWithText('Новая суть') } },
+});
+check(
+  'PUT /contents/:id: правка названия через titleDoc сохраняет шапку и вложения',
+  renamedCard.status === 200 &&
+    renamedCard.body?.content?.data?.title === 'Новая суть' &&
+    renamedCard.body?.content?.data?.header?.icon === 'book' &&
+    renamedCard.body?.content?.data?.contents?.length === 2,
+  renamedCard.body,
+);
+
+const thirdLevel = await req(`/api/contents/${cardId}`, {
+  method: 'PUT',
+  token,
+  body: {
+    data: {
+      contents: [
+        {
+          id: 'c-sub',
+          type: 'card',
+          data: {
+            title: 'Подкарточка',
+            contents: [{ id: 'c-third', type: 'card', data: { title: 'Третья', contents: [] } }],
+          },
+        },
+      ],
+    },
+  },
+});
+check(
+  'PUT /contents/:id: карточка внутри карточки -> 400 «Вложенная карточка не допускается»',
+  thirdLevel.status === 400 && /Вложенная карточка не допускается/.test(thirdLevel.body?.errors?.data ?? ''),
+  thirdLevel.body,
+);
+
+const deletedContent = await req(`/api/contents/${secondCardId}`, { method: 'DELETE', token });
+const afterDelete = await req(`/api/contents?slideId=${cardSlideId}`, { token });
+check(
+  'DELETE /contents/:id: карточка удалена со слайда',
+  deletedContent.status === 200 &&
+    (afterDelete.body?.contents ?? []).map((content) => content.id).join(',') === cardId,
+  afterDelete.body?.contents?.map((content) => content.id),
+);
+
+// Карточка + 19 подкарточек = 20 карточек на слайде: 21-я уже не сохраняется
+const nestedCards = (count) =>
+  Array.from({ length: count }, (_, index) => ({
+    id: `sub-${index + 1}`,
+    type: 'card',
+    width: 100,
+    data: { title: `Подкарточка ${index + 1}`, contents: [] },
+  }));
+
+const twentyCards = await req(`/api/contents/${cardId}`, {
+  method: 'PUT',
+  token,
+  body: { data: { contents: nestedCards(19) } },
+});
+check(
+  'лимит слайда: карточка и 19 подкарточек — правка проходит',
+  twentyCards.status === 200 && twentyCards.body?.content?.data?.contents?.length === 19,
+  twentyCards.status === 200 ? twentyCards.body?.content?.data?.contents?.length : twentyCards.body,
+);
+
+const overLimit = await req('/api/contents', {
+  method: 'POST',
+  token,
+  body: { slideId: cardSlideId, type: 'card', data: { title: 'Двадцать первая', contents: [] } },
+});
+check(
+  'лимит слайда: 21-я карточка -> 400 errors.cards',
+  overLimit.status === 400 && /не более 20 карточек/.test(overLimit.body?.errors?.cards ?? ''),
+  overLimit.body,
+);
+
+const textBesideCards = await req('/api/contents', {
+  method: 'POST',
+  token,
+  body: { slideId: cardSlideId, type: 'text', data: docWithText('Текст рядом с карточками') },
+});
+check(
+  'лимит слайда: прочие фрагменты лимит не тратят — текст добавляется',
+  textBesideCards.status === 201,
+  textBesideCards.body,
+);
+
+const slideCardsView = await req(`/api/slides/${cardSlideId}`, { token });
+const flatCards = slideCardsView.body?.slide?.cards ?? [];
+check(
+  'GET /slides/:id: плоский список cards (id, title, parentId, порядок)',
+  flatCards.length === 20 &&
+    flatCards[0]?.id === cardId &&
+    flatCards[0]?.title === 'Новая суть' &&
+    flatCards[0]?.parentId === null &&
+    flatCards.slice(1).every((card) => card.parentId === cardId) &&
+    flatCards.map((card) => card.order).join(',') === flatCards.map((_, index) => index).join(','),
+  flatCards.slice(0, 3),
+);
+
 // ===== аудит =====
 await new Promise((resolve) => setTimeout(resolve, 300));
 const auditRows = await prisma.auditLog.findMany({
@@ -753,7 +997,7 @@ check(
 await prisma.auditLog.deleteMany({
   where: {
     createdAt: { gte: startedAt },
-    entity: { in: ['Group', 'Question', 'MemoSlide', 'MemoCell', 'Term', 'Block', 'Course'] },
+    entity: { in: ['Group', 'Question', 'MemoSlide', 'MemoCell', 'Term', 'Slide', 'Content', 'Block', 'Course'] },
   },
 });
 await prisma.course.deleteMany({ where: { title: 'Шаг 11: смоук' } });

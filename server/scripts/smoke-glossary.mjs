@@ -918,7 +918,12 @@ const dupTheoryBlocks = dupTheory.body?.block
       select: { type: true, data: true, width: true },
     })
   : [];
-const dupTheoryAudio = dupTheoryBlocks.find((content) => content.type === 'audio');
+// Слайд без карточек при дублировании оборачивается в одну карточку без названия
+// (ТЗ «Карточка», п. 3.3 и 6): фрагменты слайда ищем в том числе внутри неё.
+const dupTheoryFragments = dupTheoryBlocks.flatMap((content) =>
+  content.type === 'card' ? content.data?.contents ?? [] : [content],
+);
+const dupTheoryAudio = dupTheoryFragments.find((content) => content.type === 'audio');
 
 check(
   'аудио (8.5): дублирование теории — тот же файл и та же ширина, новых файлов нет',

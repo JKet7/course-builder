@@ -1,5 +1,6 @@
 import { normalizeDialogData } from './dialog.js';
 import { audioFileName } from './audio.js';
+import { cardOutlineLabel } from './card.js';
 import { docToText, getContentTypeLabel, normalizeContentData } from './helpers.js';
 
 /**
@@ -29,6 +30,9 @@ const CONTENT_LABEL_FALLBACKS = {
   code: 'Код',
   replica: 'Диалог',
   audio: 'Аудио',
+  // Карточка без названия (ТЗ «Карточка», п. 4.3, 7) — так её показывают
+  // «Содержание», поиск и справка
+  card: 'Карточка без названия',
 };
 
 /** Белый пробел → один пробел, длинный текст → обрезка с «…». */
@@ -85,6 +89,12 @@ export function contentLabel(content) {
       return (
         truncateContentLabel(data.title) || truncateContentLabel(audioFileName(data.url)) || fallback
       );
+
+    case 'card':
+      // Своё название пункта «Содержания» (ТЗ «Переименование в содержании»,
+      // п. 5) главнее названия из шапки карточки; без обоих — «Карточка без
+      // названия», чтобы пункт списка не оставался пустым
+      return truncateContentLabel(cardOutlineLabel(data)) || fallback;
 
     default:
       return fallback;

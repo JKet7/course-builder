@@ -106,12 +106,42 @@ export const COURSE_PRINT_SELECT = {
 };
 
 /**
+ * Данные карточки для печати (ТЗ «Карточка», п. 3.4): оформление и содержимое
+ * едут как в редакторе, а состояние вида срезано:
+ * - `collapsed` — свёрнутость карточки: только вид, на печать не влияет
+ *   (п. 2 ТЗ), поэтому в печати карточка всегда раскрыта, а самого поля в
+ *   модели нет;
+ * - `header.showToggle` — стрелка сворачивания: в печати её не рисуют (п. 3.4),
+ *   так что и настройка не нужна.
+ * Вложенные фрагменты проходят ту же функцию, что и фрагменты слайда: аудио
+ * внутри карточки тоже печатается строкой, подкарточка — вложенно (её ширина
+ * уже 100).
+ */
+function toPrintCardData(data) {
+  const source = data && typeof data === 'object' ? data : {};
+  const header = source.header && typeof source.header === 'object' ? source.header : {};
+
+  const cardData = { ...source, header: { ...header } };
+  delete cardData.collapsed;
+  delete cardData.header.showToggle;
+  cardData.contents = (Array.isArray(source.contents) ? source.contents : []).map(toPrintContent);
+
+  return cardData;
+}
+
+/**
  * Фрагмент печатной модели.
  * Аудио (ТЗ «Аудио», п. 9.1) печатается строкой — подпись, длительность и
  * ссылка: в печатную модель уходят только эти поля (`url`, `title`, `duration`),
- * без `fileId`/`mimeType`/`size` и без плеера. Остальные типы едут как есть.
+ * без `fileId`/`mimeType`/`size` и без плеера. Карточка (ТЗ «Карточка», п. 3.4)
+ * едет фрагментом с `data.contents` — без лишних полей и с вложениями внутри.
+ * Остальные типы едут как есть.
  */
 function toPrintContent(content) {
+  if (content?.type === 'card') {
+    return { ...content, data: toPrintCardData(content.data) };
+  }
+
   if (content?.type !== 'audio') return content;
 
   const data = content.data ?? {};

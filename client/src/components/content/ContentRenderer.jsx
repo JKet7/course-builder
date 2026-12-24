@@ -12,14 +12,35 @@ import {
   setChecklistItemChecked,
 } from '../../utils/checklistProgress.js';
 import { safeCodeText } from '../../utils/code.js';
-import { BORDER_MARK_TYPE, borderStyle, fragmentBorder } from '../../utils/border.js';
-import { FILL_MARK_TYPE, fillStyle, fragmentFill } from '../../utils/fill.js';
-import { getCodeLanguageLabel, getVideoEmbed, normalizeContentData } from '../../utils/helpers.js';
+import { BORDER_MARK_TYPE, borderStyle, fragmentBorder, fragmentCardBorder } from '../../utils/border.js';
+import {
+  cardHasContent,
+  cardHeaderStyle,
+  cardIconName,
+  cardTitle,
+  readCardCollapsed,
+  writeCardCollapsed,
+} from '../../utils/card.js';
+import { FILL_MARK_TYPE, fillStyle, fragmentFill, hasFill } from '../../utils/fill.js';
+import {
+  buildContentRows,
+  contentRowSpans,
+  getCodeLanguageLabel,
+  getVideoEmbed,
+  normalizeContentData,
+} from '../../utils/helpers.js';
 import { clampImageWidth, collectImageMarkers, collectImageShapes, cropImageStyle, imageFrameRatio } from '../../utils/image.js';
 import { importantBlockStyle } from '../../utils/important.js';
 import { annotateListNumbering } from '../../utils/listNumbering.js';
 import { collectPlainLinks } from '../../utils/links.js';
-import { NOTE_MARK_TYPE, annotateNotes, collectNotes, collectPlainNotes, plainNoteNumbers } from '../../utils/notes.js';
+import {
+  NOTE_MARK_TYPE,
+  annotateNotes,
+  collectNotes,
+  collectPlainNotes,
+  countContentNotes,
+  plainNoteNumbers,
+} from '../../utils/notes.js';
 import { isCovered, cellFillAt, mergeAt } from '../../utils/table.js';
 import { useFillDark } from '../../store/fillStore.js';
 import { useBorderDark } from '../../store/borderStore.js';
@@ -747,22 +768,225 @@ function PlainContent({
 }
 
 /**
+ * Карточка-контейнер в просмотре и печати (ТЗ «Карточка», п. 4.2–4.4).
+ *
+ * Шапка — стрелка сворачивания, иконка и название (Tiptap-документ), тело —
+ * своя рядовая сетка с вложенными фрагментами. Оформление то же, что у
+ * редактора (CardEditor): заливка data.fill красит карточку целиком, рамка
+ * data.border обводит её, внутренний отступ — data.padding. Рамка карточки
+ * фрагмента (data.cardBorder) остаётся на сетке: у карточки слайда её рисует
+ * .content-card в чтении и ячейка печати, у подкарточки — ячейка тела внешней
+ * карточки (.card-block__cell), как в редакторе.
+ *
+ * Свёрнутость в чтении — состояние вида (localStorage, utils/card.js), а не
+ * правка автора: data.collapsed — состояние редактора. В печати карточка
+ * всегда развёрнута, а стрелки нет (сервер её в печать не отдаёт). Если искать
+ * фрагмент внутри свёрнутой карточки (поиск, «Содержание слайда»), она
+ * раскрывается сама — cardHasContent, — иначе прокручивать было бы не к чему.
+ *
+ * Примечания сквозные по слайду: сначала название карточки, затем вложенные
+ * фрагменты по порядку, поэтому каждый получает смещение noteOffset плюс
+ * примечания названия и предыдущих вложений.
+ *
+ * renderContent — как рисовать вложенный фрагмент в печати (PrintCoursePage:
+ * видео — ссылка, аудио — строка, пустая картинка — пометка). Без него
+ * вложенные фрагменты рисует тот же ContentRenderer (чтение).
+ */
+function CardView({
+  contentId = '',
+  data,
+  noteOffset = 0,
+  cardDepth = 1,
+  highlightContentId = null,
+  onLinkClick,
+  checklistBlockId = null,
+  printMode = false,
+  renderContent = null,
+}) {
+  const fillDark = useFillDark();
+  const borderDark = useBorderDark();
+
+  // Стрелка сворачивания есть только у автора (data.header.showToggle) и
+  // только в чтении: свернуть карточку без стрелки было бы нечем
+  const showToggle = data.header.showToggle === true && !printMode;
+  const [toggled, setToggled] = useState(() => showToggle && readCardCollapsed(contentId));
+
+  // Карточка в списке сменилась (переключили слайд) — читаем её состояние заново
+  useEffect(() => {
+    setToggled(showToggle && readCardCollapsed(contentId));
+  }, [contentId, showToggle]);
+
+  const forcedOpen = cardHasContent(data, highlightContentId);
+  const collapsed = showToggle && toggled && !forcedOpen;
+
+  const toggle = () => {
+    const next = !toggled;
+    setToggled(next);
+    writeCardCollapsed(contentId, next);
+  };
+
+  const iconName = cardIconName(data.header.icon);
+  const hasTitle = cardTitle(data).length > 0;
+  // Пустую шапку не рисуем: у карточек из старых курсов названия и иконки нет,
+  // а в печати нет и стрелки — полоса-разделитель осталась бы без содержимого
+  const showHead = hasTitle || Boolean(iconName) || showToggle;
+
+  const rows = buildContentRows(data.contents).map((row) => ({
+    ...row,
+    spans: contentRowSpans(row.items),
+  }));
+
+  // Смещение примечаний вложенного фрагмента: название карточки, потом
+  // предыдущие вложения (нумерация сквозная по слайду, поэтому считаем сами)
+  const offsets = new Map();
+  let running = noteOffset + collectNotes(data.titleDoc).length;
+  for (const item of data.contents) {
+    offsets.set(item.id, running);
+    running += countContentNotes(item);
+  }
+
+  const style = {
+    ...fillStyle(fragmentFill(data), { dark: fillDark }),
+    ...borderStyle(fragmentBorder(data), { dark: borderDark }),
+  };
+
+  // Шапка (подзадача 1 ТЗ): по умолчанию залита цветом темы, текст — по
+  // контрасту; свою заливку (цвет, градиент, прозрачность) ставит общая
+  // «Заливка» (header.fill). Если залита вся карточка (data.fill), шапка
+  // остаётся прозрачной
+  const headStyle = cardHeaderStyle(data.header, {
+    cardFilled: hasFill(fragmentFill(data)),
+    border: fragmentBorder(data),
+    collapsed,
+    dark: fillDark,
+  });
+
+  return (
+    <div
+      className={`card-block${collapsed ? ' card-block--collapsed' : ''}`}
+      data-card-depth={cardDepth}
+      style={style}
+    >
+      {showHead && (
+        <header className="card-block__head" style={headStyle}>
+          {showToggle && (
+            <button
+              type="button"
+              className="card-block__toggle"
+              aria-expanded={!collapsed}
+              aria-label={collapsed ? 'Развернуть карточку' : 'Свернуть карточку'}
+              title={collapsed ? 'Развернуть карточку' : 'Свернуть карточку'}
+              onClick={toggle}
+            >
+              <Icon name={collapsed ? 'chevronRight' : 'chevronDown'} size={16} />
+            </button>
+          )}
+
+          {iconName && (
+            <span className="card-block__icon" aria-hidden="true">
+              <Icon name={iconName} size={18} />
+            </span>
+          )}
+
+          {hasTitle && (
+            <div className="card-block__title">
+              <TiptapContent doc={data.titleDoc} noteOffset={noteOffset} onLinkClick={onLinkClick} />
+            </div>
+          )}
+        </header>
+      )}
+
+      {!collapsed && rows.length > 0 && (
+        <div className="card-block__body" style={{ padding: `${data.padding}px` }}>
+          <div className="card-block__grid">
+            {rows.map((row) => (
+              <div className="card-block__row" key={row.items.map((item) => item.id).join('-')}>
+                {row.items.map((item, index) => {
+                  const offset = offsets.get(item.id) ?? noteOffset;
+                  const found = highlightContentId === item.id;
+                  const frame = borderStyle(fragmentCardBorder(item.data), { dark: borderDark });
+
+                  return (
+                    <div
+                      key={item.id}
+                      className={[
+                        'card-block__cell',
+                        Object.keys(frame).length > 0 ? 'card-block__cell--bordered' : '',
+                        found ? 'card-block__cell--found' : '',
+                      ]
+                        .filter(Boolean)
+                        .join(' ')}
+                      data-content-id={item.id}
+                      style={{ gridColumn: `span ${row.spans[index]}`, ...frame }}
+                    >
+                      {renderContent ? (
+                        renderContent(item, offset)
+                      ) : (
+                        <ContentRenderer
+                          content={item}
+                          noteOffset={offset}
+                          cardDepth={cardDepth + 1}
+                          highlightContentId={highlightContentId}
+                          onLinkClick={onLinkClick}
+                          checklistBlockId={checklistBlockId}
+                          printMode={printMode}
+                        />
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/**
  * Просмотр фрагмента контента без редактирования.
  * content: { type, data }
  * noteOffset — примечания предыдущих фрагментов слайда (номера сквозные).
  * onLinkClick — переход по внутренней ссылке; в печати не передаётся.
  * checklistBlockId — блок для сохранения отметок чек-листа (Правка 10).
  * Без него (печать) чек-лист показывает авторское состояние checked.
+ *
+ * cardDepth — уровень карточки (ТЗ «Карточка», п. 4.1): 1 у карточки слайда,
+ * 2 у подкарточки; highlightContentId — найденный поиском фрагмент: карточка
+ * передаёт его вложенным, чтобы подсветка и раскрытие работали и внутри неё.
+ * printMode и renderContent включают печатный вид вложенных фрагментов.
  */
 export default function ContentRenderer({
   content,
   noteOffset = 0,
   onLinkClick,
   checklistBlockId = null,
+  cardDepth = 1,
+  highlightContentId = null,
+  printMode = false,
+  renderContent = null,
 }) {
   const data = normalizeContentData(content?.type, content?.data);
   // Тёмная тема затемняет заливку фрагмента (п. 5.3 ТЗ)
   const dark = useFillDark();
+
+  if (content?.type === 'card') {
+    // Карточка-контейнер (ТЗ «Карточка», п. 4.2): шапка и тело со своей сеткой
+    return (
+      <CardView
+        contentId={content?.id ? String(content.id) : ''}
+        data={data}
+        noteOffset={noteOffset}
+        cardDepth={cardDepth}
+        highlightContentId={highlightContentId}
+        onLinkClick={onLinkClick}
+        checklistBlockId={checklistBlockId}
+        printMode={printMode}
+        renderContent={renderContent}
+      />
+    );
+  }
 
   if (content?.type === 'text') {
     // Фон «Текста» — общая «Заливка» (п. 2 ТЗ): плашка вокруг документа

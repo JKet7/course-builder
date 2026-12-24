@@ -35,7 +35,8 @@
   --color-block-glossary: #7c3aed;
 
   /* Цвета точки-маркера типов фрагментов в «Содержании слайда» теории
-     ([data-content-type] у .slide-outline__btn) — по цвету на каждый из 9 типов */
+     ([data-content-type] у .slide-outline__btn) — по цвету на каждый из 9 типов
+     и на карточку-контейнер (ТЗ «Карточка», п. 4.3) */
   --color-content-text: #2563eb;
   --color-content-important: #d97706;
   --color-content-image: #0d9488;
@@ -45,6 +46,7 @@
   --color-content-code: #475569;
   --color-content-replica: #9333ea;
   --color-content-audio: #db2777;
+  --color-content-card: #4f46e5;
 
   --shadow-card: 0 1px 3px rgba(15, 23, 42, 0.08);
 }
@@ -84,6 +86,7 @@
   --color-content-code: #94a3b8;
   --color-content-replica: #c084fc;
   --color-content-audio: #f472b6;
+  --color-content-card: #818cf8;
 
   --shadow-card: 0 1px 3px rgba(0, 0, 0, 0.4);
 }

@@ -1,4 +1,4 @@
-/**
+﻿/**
  * Проверка редактора Tiptap без браузера: поднимает jsdom, создаёт Editor
  * с теми же расширениями, что и TiptapEditor.jsx, и прогоняет команды тулбара.
  *
@@ -1148,12 +1148,14 @@ try {
   const { useFillStore } = await vite.ssrLoadModule('/src/store/fillStore.js');
   const { useBorderStore } = await vite.ssrLoadModule('/src/store/borderStore.js');
   const { useEditorStore } = await vite.ssrLoadModule('/src/store/editorStore.js');
-  const { DEFAULT_THEME_COLORS } = await vite.ssrLoadModule('/src/utils/themes.js');
+  const { DEFAULT_THEME_COLORS, contrastText, mixHex } = await vite.ssrLoadModule('/src/utils/themes.js');
 
   let savedImportant = null;
+  let importantSaves = 0;
   useContentStore.setState({
     updateContent: async (slideId, contentId, patch) => {
-      savedImportant = { slideId, contentId, patch };
+      importantSaves += 1;
+      savedImportant = { slideId, contentId, patch, n: importantSaves };
       // Как сервер: сразу кладём новые данные в стор, чтобы редактор показал
       // применённую заливку
       const state = useContentStore.getState();
@@ -1169,6 +1171,31 @@ try {
       return { ok: true, content };
     },
   });
+
+  // Что именно ушло последним сохранением: номер, заливка, старый фон «Важного»
+  // и хвост документа (текст правки) — для подробностей упавшей проверки
+  const importantDigest = () =>
+    JSON.stringify({
+      n: savedImportant?.n ?? null,
+      fill: savedImportant?.patch?.data?.fill?.color ?? null,
+      border: savedImportant?.patch?.data?.border?.color ?? null,
+      cardBorder: savedImportant?.patch?.data?.cardBorder?.color ?? null,
+      bg: savedImportant?.patch?.data?.important?.background ?? null,
+      tail: String(savedImportant?.patch?.data?.content ?? '').slice(-120),
+    });
+
+  // Автосохранение отправляет правку через 700 мс: ждём, пока номер
+  // сохранения действительно вырастет. Фиксированных 900 мс на загруженной
+  // машине иногда не хватало и проверки падали без вины кода.
+  const waitImportantSave = async (before) => {
+    const deadline = Date.now() + 2500;
+
+    while (importantSaves <= before && Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+
+    await tick();
+  };
 
   const fillButton = host.querySelector('.toolbar-fill');
   const borderButton = host.querySelector('.toolbar-border');
@@ -1230,15 +1257,16 @@ try {
   importantCard?.querySelector('.tiptap')?.dispatchEvent(new dom.window.Event('focus'));
   await tick();
   const importantEditor = useEditorStore.getState().activeEditor;
+  const beforeTextFill = importantSaves;
   importantEditor?.view.dispatch(importantEditor.state.tr.insertText('!', 1));
-  await new Promise((resolve) => setTimeout(resolve, 900));
+  await waitImportantSave(beforeTextFill);
 
   check(
     'render: заливка «Важного» не теряется при сохранении текста',
     savedImportant?.patch?.data?.fill?.color === fillColor &&
       savedImportant?.patch?.data?.important?.background === '' &&
       JSON.stringify(savedImportant?.patch?.data?.content ?? '').includes('"!'),
-    JSON.stringify(savedImportant?.patch?.data?.fill ?? null),
+    importantDigest(),
   );
 
   // Рамка «Важного» — общая кнопка «Рамка» (п. 3.5, 5.5 ТЗ): своей панели у
@@ -1282,14 +1310,15 @@ try {
 
   // Правка текста после рамки: Tiptap отдаёт только документ, рамка
   // приклеивается заново (applyFragmentBorder) и не теряется
+  const beforeTextBorder = importantSaves;
   importantEditor?.view.dispatch(importantEditor.state.tr.insertText('?', 1));
-  await new Promise((resolve) => setTimeout(resolve, 900));
+  await waitImportantSave(beforeTextBorder);
 
   check(
     'render: рамка «Важного» не теряется при сохранении текста',
     savedImportant?.patch?.data?.border?.color === borderColor &&
       JSON.stringify(savedImportant?.patch?.data?.content ?? '').includes('"?'),
-    JSON.stringify(savedImportant?.patch?.data?.border ?? null),
+    importantDigest(),
   );
 
   // ===== Рамка карточки фрагмента на слайде (п. 3.1 ТЗ, подзадача 10) =====
@@ -1344,15 +1373,16 @@ try {
 
   // Правка текста: Tiptap отдаёт только документ, рамка карточки
   // приклеивается заново и не теряется
+  const beforeTextCardBorder = importantSaves;
   importantEditor?.view.dispatch(importantEditor.state.tr.insertText('+', 1));
-  await new Promise((resolve) => setTimeout(resolve, 900));
+  await waitImportantSave(beforeTextCardBorder);
 
   check(
     'render: рамка карточки не теряется при сохранении текста',
     savedImportant?.patch?.data?.cardBorder?.color === '#0CA678' &&
       savedImportant?.patch?.data?.cardBorder?.style === 'dotted' &&
       JSON.stringify(savedImportant?.patch?.data?.content ?? '').includes('"+'),
-    JSON.stringify(savedImportant?.patch?.data?.cardBorder ?? null),
+    importantDigest(),
   );
 
   // ===== Чек-лист: рамка через общую «Рамку» (п. 3.1 ТЗ) =====
@@ -3158,6 +3188,1344 @@ try {
   );
 
   theoryBorderRoot.unmount();
+  await tick();
+
+  // ===== Карточка-контейнер: редактор (ТЗ «Карточка», п. 4.1, 8) =====
+  // Подзадача 16 ТЗ: добавление карточки, reorder внутри, автосохранение,
+  // черновик и удаление с подтверждением. Монтируется настоящий TheoryBlock,
+  // сеть подменяется действиями стора — проверяется вся цепочка
+  // SlideGrid → ContentGrid → ContentEditor → CardEditor → сетка тела.
+  const { normalizeCardData: normalizeCard } = await vite.ssrLoadModule('/src/utils/helpers.js');
+  const cardTitleDoc = {
+    type: 'doc',
+    content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Меры безопасности' }] }],
+  };
+  const cardTextDoc = {
+    type: 'doc',
+    content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Текст внутри карточки' }] }],
+  };
+  const cardData = normalizeCard(
+    {
+      titleDoc: cardTitleDoc,
+      header: { icon: 'book', showToggle: true },
+      padding: 16,
+      contents: [
+        {
+          id: 'cf-1',
+          type: 'checklist',
+          width: 50,
+          data: { title: 'Список', columns: 1, items: [{ id: '1', text: 'Пункт', checked: false }] },
+        },
+        { id: 'cf-2', type: 'text', width: 50, data: cardTextDoc },
+        // Черновик аудио без ссылки: в форме остаётся, на сервер не уходит (п. 6.5 ТЗ)
+        {
+          id: 'cf-audio',
+          type: 'audio',
+          width: 100,
+          data: { fileId: null, url: '', title: 'Черновик', duration: 0, mimeType: '', size: 0, align: 'center' },
+        },
+      ],
+    },
+    1,
+  );
+
+  const cardCalls = { add: [], update: [], del: [], reorder: [] };
+  const cardSlide = {
+    id: 'slide-card',
+    blockId: 'block-card',
+    title: 'Карточка',
+    titleBorder: null,
+    order: 0,
+    contentCount: 1,
+    contents: [
+      { id: 'c-card', slideId: 'slide-card', type: 'card', data: cardData, dataVersion: 2, width: 100, order: 0 },
+    ],
+  };
+
+  useAuthStore.setState({ isEditor: true, isAuthenticated: true, user: { id: 'u1', login: 'admin', role: 'admin' } });
+  useUiStore.setState({ uiMode: 'edit' });
+  useContentStore.setState({
+    fetchSlides: async () => [],
+    blockId: 'block-card',
+    activeSlideId: 'slide-card',
+    loading: false,
+    loaded: true,
+    error: null,
+    // Пустой слайд: «Карточка» — первый пункт добавления (п. 4.1 ТЗ)
+    slides: [{ ...cardSlide, contentCount: 0, contents: [] }],
+    updateContent: async (slideId, contentId, patch) => {
+      cardCalls.update.push({ slideId, contentId, patch, at: Date.now() });
+
+      const state = useContentStore.getState();
+      useContentStore.setState({
+        slides: state.slides.map((slide) =>
+          slide.id === slideId
+            ? {
+              ...slide,
+              contents: slide.contents.map((item) => (item.id === contentId ? { ...item, ...patch } : item)),
+            }
+            : slide,
+        ),
+      });
+      return { ok: true };
+    },
+    addContent: async (slideId, type) => {
+      cardCalls.add.push({ slideId, type });
+      return { ok: true, content: { id: 'c-new', type } };
+    },
+    deleteContent: async (slideId, contentId) => {
+      cardCalls.del.push({ slideId, contentId });
+      return { ok: true };
+    },
+    reorderContents: async (slideId, ids) => {
+      cardCalls.reorder.push({ slideId, ids });
+      return { ok: true };
+    },
+  });
+
+  // --- Пустой слайд «Теории»: «Карточка» — первый пункт ---
+  const emptyCardHost = document.createElement('div');
+  document.body.appendChild(emptyCardHost);
+  const emptyCardRoot = createRoot(emptyCardHost);
+  emptyCardRoot.render(
+    createElement(TheoryBlock, { block: { id: 'block-card', type: 'theory', title: 'Теория', contentCount: 0 } }),
+  );
+  await waitFor(() => Boolean(emptyCardHost.querySelector('.slide-empty .content-types__item')));
+
+  const emptyCardTypes = [...emptyCardHost.querySelectorAll('.slide-empty .content-types__item')];
+  check(
+    'карточка: на пустом слайде «Теории» первым пунктом предлагается «Карточка»',
+    emptyCardTypes[0]?.textContent.trim() === 'Карточка' &&
+      emptyCardTypes.length === 10 &&
+      emptyCardTypes.at(-1)?.textContent.trim() === 'Диалог',
+    emptyCardTypes.map((item) => item.textContent.trim()).join('|'),
+  );
+
+  emptyCardTypes[0]?.click();
+  await tick();
+  check(
+    'карточка: выбор «Карточки» на пустом слайде добавляет фрагмент card',
+    cardCalls.add.length === 1 &&
+      cardCalls.add[0].slideId === 'slide-card' &&
+      cardCalls.add[0].type === 'card',
+    JSON.stringify(cardCalls.add),
+  );
+
+  emptyCardRoot.unmount();
+  await tick();
+
+  // --- Слайд с карточкой: правка, reorder, автосохранение, удаление ---
+  cardCalls.add.length = 0;
+  useContentStore.setState({ slides: [cardSlide] });
+  await tick();
+
+  const cardHost = document.createElement('div');
+  document.body.appendChild(cardHost);
+  const cardRoot = createRoot(cardHost);
+  cardRoot.render(
+    createElement(TheoryBlock, { block: { id: 'block-card', type: 'theory', title: 'Теория', contentCount: 1 } }),
+  );
+  await waitFor(() => Boolean(cardHost.querySelector('[data-content-id="c-card"] .card-block__head .tiptap')));
+
+  const cardNode = () => cardHost.querySelector('[data-content-id="c-card"]');
+  const cardBlock = () => cardHost.querySelector('[data-content-id="c-card"] .card-block');
+  const nestedOf = (id) => cardHost.querySelector(`.card-block__body [data-content-id="${id}"]`);
+  // Сохранения карточки (updateContent): порядок вложений из data.contents
+  const savedIds = (save) => (save?.patch?.data?.contents ?? []).map((item) => item.id).join('|');
+
+  check(
+    'карточка: в правке — контейнер с шапкой-названием и своей сеткой тела',
+    cardNode()?.classList.contains('content-card--card') &&
+      Boolean(cardHost.querySelector('[data-content-id="c-card"] .card-block__head .card-block__title .tiptap')) &&
+      Boolean(cardHost.querySelector('[data-content-id="c-card"] .card-block__body .slide-grid')) &&
+      cardHost.querySelectorAll('[data-content-id="c-card"] .card-block__body .slide-row').length === 2 &&
+      Boolean(nestedOf('cf-1')) &&
+      Boolean(nestedOf('cf-2')) &&
+      Boolean(nestedOf('cf-audio')?.querySelector('.audio-dropzone')),
+    JSON.stringify({
+      rows: cardHost.querySelectorAll('[data-content-id="c-card"] .card-block__body .slide-row').length,
+      nested: ['cf-1', 'cf-2', 'cf-audio'].filter((id) => Boolean(nestedOf(id))).join('|'),
+    }),
+  );
+
+  // --- Добавление карточки из «плюсика» слайда ---
+  const topGrid = cardHost.querySelector('.slide-grid');
+  const topAdder = [...(topGrid?.children ?? [])].find((node) => node.classList.contains('content-plus--row'));
+  topAdder?.querySelector('.content-plus__trigger')?.click();
+  await tick();
+  const topTypes = [...(topAdder?.querySelectorAll('.content-types__item') ?? [])].map((item) => item.textContent.trim());
+  check(
+    'карточка: «плюсик» слайда предлагает «Карточку» последним пунктом',
+    topTypes.length === 10 && topTypes[0] === 'Текст' && topTypes.at(-1) === 'Карточка',
+    topTypes.join('|'),
+  );
+
+  [...(topAdder?.querySelectorAll('.content-types__item') ?? [])].at(-1)?.click();
+  await tick();
+  check(
+    'карточка: «Карточка» из «плюсика» слайда уходит в addContent',
+    cardCalls.add.length === 1 &&
+      cardCalls.add[0].slideId === 'slide-card' &&
+      cardCalls.add[0].type === 'card' &&
+      topAdder?.querySelector('.content-plus__panel')?.hidden === true,
+    JSON.stringify(cardCalls.add),
+  );
+
+  // --- Меню «Действия с карточкой» ---
+  const cardMenuTrigger = cardHost.querySelector('[data-content-id="c-card"] .card-block__head .menu__trigger');
+  const cardMenuList = cardHost.querySelector('[data-content-id="c-card"] .card-block__head .menu__list');
+  cardMenuTrigger?.click();
+  await tick();
+  const cardMenuItems = [...(cardMenuList?.querySelectorAll('.menu__item') ?? [])].map((item) => item.textContent.trim());
+  const cardMenuOpened = cardMenuList?.hidden === false;
+  cardMenuTrigger?.click();
+  await tick();
+  check(
+    'карточка: в меню «Действия с карточкой» есть «Добавить подкарточку» и «Свернуть»',
+    cardMenuItems.join('|') === 'Добавить подкарточку|Свернуть' && cardMenuOpened && cardMenuList?.hidden === true,
+    cardMenuItems.join('|'),
+  );
+
+  // --- reorder внутри: перетаскивание вложенного фрагмента ---
+  // Тянем текст (cf-2) на чек-лист (cf-1): порядок вложений меняется, и вся
+  // карточка уходит в автосохранение. dragend — как в браузере после drop.
+  const dragSource = nestedOf('cf-2');
+  const dropTarget = nestedOf('cf-1');
+  dragSource?.dispatchEvent(new dom.window.Event('dragstart', { bubbles: true }));
+  await tick();
+  const dragHighlighted = Boolean(dragSource?.classList.contains('is-dragging'));
+  dropTarget?.dispatchEvent(new dom.window.Event('dragover', { bubbles: true, cancelable: true }));
+  dropTarget?.dispatchEvent(new dom.window.Event('drop', { bubbles: true, cancelable: true }));
+  dragSource?.dispatchEvent(new dom.window.Event('dragend', { bubbles: true }));
+  await tick();
+  const dragCleared = !cardHost.querySelector('.content-card.is-dragging');
+  // Сохранение ищем по порядку вложений: у карточки бывает и фоновое
+  // автосохранение (вложенные редакторы отдают своё), поэтому последним
+  // записанным оно может и не быть
+  const reorderSaves = () => cardCalls.update.filter((save) => savedIds(save) === 'cf-2|cf-1');
+  await waitFor(() => reorderSaves().length > 0, 3000);
+
+  const reorderSave = reorderSaves().at(-1);
+  check(
+    'карточка: перетаскивание внутри карточки меняет порядок вложений',
+    dragHighlighted &&
+      dragCleared &&
+      reorderSave?.contentId === 'c-card' &&
+      savedIds(reorderSave) === 'cf-2|cf-1' &&
+      reorderSave?.patch?.data?.title === 'Меры безопасности' &&
+      reorderSave?.patch?.data?.contents?.[0]?.type === 'text' &&
+      reorderSave?.patch?.data?.contents?.[1]?.data?.title === 'Список',
+    JSON.stringify({ dragging: dragHighlighted, cleared: dragCleared, ids: savedIds(reorderSave) }),
+  );
+
+  // --- Автосохранение: настройки шапки и отступов (шестерёнка) ---
+  // Настройки считаем по данным сохранений, а не по их числу: автосохранений
+  // у карточки может быть несколько (вложенные редакторы тоже отдают свои).
+  const paddingSaves = () => cardCalls.update.filter((save) => save.patch?.data?.padding === 24);
+  const paddingCountBefore = paddingSaves().length;
+  cardHost
+    .querySelector('[data-content-id="c-card"] .card-block__head button[aria-label="Настройки карточки"]')
+    ?.click();
+  await tick();
+  const settingsPanel = cardHost.querySelector('[data-content-id="c-card"] .card-block__settings');
+  const paddingRange = settingsPanel?.querySelector('input.card-block__range');
+  check(
+    'карточка: шестерёнка открывает настройки шапки и отступов',
+    Boolean(settingsPanel) &&
+      settingsPanel?.querySelectorAll('select option').length === 7 &&
+      paddingRange?.getAttribute('min') === '8' &&
+      paddingRange?.getAttribute('max') === '32',
+    JSON.stringify({
+      icons: settingsPanel?.querySelectorAll('select option').length ?? 0,
+      range: `${paddingRange?.getAttribute('min') ?? '?'}–${paddingRange?.getAttribute('max') ?? '?'}`,
+    }),
+  );
+
+  typeInto(paddingRange, '24');
+  await tick();
+  check(
+    'карточка: правка настроек ждёт автосохранение (700 мс), а не пишет сразу',
+    paddingCountBefore === 0 && paddingSaves().length === 0,
+    `${paddingSaves().length} сохранений с отступом 24`,
+  );
+
+  await waitFor(() => paddingSaves().length === 1, 3000);
+  const paddingSave = paddingSaves().at(-1);
+  check(
+    'карточка: автосохранение отдаёт карточку целиком — отступ, название, шапка и порядок вложений',
+    paddingSaves().length === 1 &&
+      paddingSave?.contentId === 'c-card' &&
+      paddingSave?.patch?.data?.padding === 24 &&
+      paddingSave?.patch?.data?.title === 'Меры безопасности' &&
+      paddingSave?.patch?.data?.titleDoc?.type === 'doc' &&
+      paddingSave?.patch?.data?.header?.icon === 'book' &&
+      savedIds(paddingSave) === 'cf-2|cf-1',
+    JSON.stringify({
+      paddings: paddingSaves().map((save) => save.patch?.data?.padding),
+      ids: savedIds(paddingSave),
+    }),
+  );
+  check(
+    'карточка: тело карточки сразу перерисовывается с новым отступом',
+    String(cardBlock()?.querySelector('.card-block__body')?.getAttribute('style') ?? '').includes('padding: 24px'),
+    cardBlock()?.querySelector('.card-block__body')?.getAttribute('style') ?? 'тела нет',
+  );
+
+  // --- Черновик аудио внутри карточки ---
+  // normalizeAudio на сервере строгий: черновик без ссылки не уходит (иначе 400
+  // на всю карточку), но остаётся в форме — зона загрузки на месте
+  const draftSave = paddingSave;
+  check(
+    'карточка: черновик аудио без ссылки остаётся в форме и не уходит на сервер',
+    !(draftSave?.patch?.data?.contents ?? []).some((item) => item.type === 'audio') &&
+      Boolean(cardHost.querySelector('.card-block__body [data-content-id="cf-audio"] .audio-dropzone')),
+    JSON.stringify((draftSave?.patch?.data?.contents ?? []).map((item) => item.type)),
+  );
+
+  // --- Заливка шапки карточки — общей кнопкой «Заливка» (подзадача 1 ТЗ) ---
+  // Своей панели цветов у карточки нет: шапка — такое же место кнопки
+  // «Заливка», как заголовок слайда, памятки или термина. Клик по шапке
+  // (название, иконка, стрелка) делает её местом заливки: заливка (цвет,
+  // градиент, прозрачность) пишется в header.fill — тем же форматом, что
+  // data.fill фрагмента, — а текст шапки всегда по контрасту (header.color
+  // пуст). Без заливки (header.fill пустая) шапка снова цвета темы. Вся
+  // карточка (data.fill) остаётся отдельным местом той же кнопки — клик по её
+  // телу.
+  // Стиль шапки читаем по свойствам: jsdom отдаёт цвета в rgb(...), а цвет
+  // темы остаётся CSS-переменной — сравниваем с тем же видом значения
+  const cardHeadEl = () => cardHost.querySelector('[data-content-id="c-card"] .card-block__head');
+  const cardHeadStyle = () => String(cardHeadEl()?.getAttribute('style') ?? '');
+  const cardHeadCss = (name) => cardHeadEl()?.style?.getPropertyValue(name) ?? '';
+  const cssRgb = (hex) => {
+    const value = String(hex).replace('#', '');
+    const full = value.length === 3 ? [...value].map((ch) => ch + ch).join('') : value;
+    const channel = (from) => parseInt(full.slice(from, from + 2), 16);
+    return `rgb(${channel(0)}, ${channel(2)}, ${channel(4)})`;
+  };
+  const cardSettingsPanel = () => cardHost.querySelector('[data-content-id="c-card"] .card-block__settings');
+  // Правки до этого блока тоже сохраняют карточку целиком, а в ней уже лежит
+  // header с пустыми полями — поэтому считаем только новые записи
+  const headerSaveBase = cardCalls.update.length;
+  const sameHeaderFill = (a, b) =>
+    a.color === b.color &&
+    a.color2 === b.color2 &&
+    a.direction === b.direction &&
+    a.opacity === b.opacity;
+  const headerSaves = (header) =>
+    cardCalls.update
+      .slice(headerSaveBase)
+      .filter((save) =>
+        Object.entries(header).every(([key, value]) => (
+          key === 'fill'
+            ? sameHeaderFill(save.patch?.data?.header?.fill ?? {}, value)
+            : save.patch?.data?.header?.[key] === value
+        )),
+      );
+
+  check(
+    'карточка: шапка по умолчанию залита цветом темы, текст — по контрасту',
+    cardHeadCss('background') === 'var(--color-primary)'
+      && cardHeadCss('color') === 'var(--color-primary-text)',
+    cardHeadStyle() || 'шапки нет',
+  );
+  check(
+    'карточка: в настройках нет палитры шапки — цвета красит общая «Заливка»',
+    Boolean(cardSettingsPanel()) &&
+      !cardSettingsPanel()?.querySelector('input[type="color"]') &&
+      !cardSettingsPanel()?.querySelector('.card-block__color, .card-block__reset') &&
+      !cardSettingsPanel()?.textContent.includes('Заливка шапки'),
+    cardSettingsPanel()?.textContent.trim() ?? 'настроек нет',
+  );
+
+  // Клик по шапке (иконка, отступы, название) — место заливки «шапка карточки»
+  useFillStore.setState({ target: null });
+  cardHeadEl()?.dispatchEvent(new dom.window.MouseEvent('pointerdown', { bubbles: true }));
+  await tick();
+  check(
+    'карточка: клик по шапке — место заливки «шапка карточки» (header.fill)',
+    useFillStore.getState().target?.id === 'card-head:c-card' &&
+      useFillStore.getState().target?.kind === 'card-header' &&
+      useFillStore.getState().target?.fill?.color === '' &&
+      useFillStore.getState().target?.fill?.color2 === '',
+    JSON.stringify({
+      id: useFillStore.getState().target?.id,
+      kind: useFillStore.getState().target?.kind,
+      color: useFillStore.getState().target?.fill?.color ?? null,
+    }),
+  );
+
+  // Выбор цвета в общей палитре: «Заливка» пишет заливку шапки в header.fill
+  // (тот же формат, что data.fill фрагмента), старый одиночный цвет
+  // header.background гасится, а текст шапки остаётся по контрасту
+  // (header.color = ''); сохранение — то же самое, карточкой целиком, через
+  // автосохранение (700 мс)
+  const solidHeaderFill = { color: '#2F71C8', color2: '', direction: 'down', opacity: 100 };
+  useFillStore.getState().applyFill({ color: '#2f71c8' });
+  await waitFor(() => headerSaves({ fill: solidHeaderFill }).length > 0, 3000);
+  await tick();
+  check(
+    'карточка: «Заливка» пишет цвет шапки в header.fill, текст — по контрасту',
+    headerSaves({ fill: solidHeaderFill, background: '', color: '' }).length === 1 &&
+      useFillStore.getState().target?.fill?.color === '#2F71C8' &&
+      cardHeadCss('background') === cssRgb('#2F71C8') &&
+      cardHeadCss('color') === cssRgb(contrastText('#2F71C8')),
+    cardHeadStyle(),
+  );
+
+  // Градиент шапки (подзадача 1 ТЗ): второй цвет и направление едут в
+  // header.fill, фон шапки — linear-gradient, текст — по контрасту к среднему
+  // цвету градиента (как у заливки фрагмента)
+  const gradientHeaderFill = { color: '#2F71C8', color2: '#FFEECC', direction: 'right', opacity: 100 };
+  useFillStore.getState().applyFill({ color: '#2f71c8', color2: '#ffeecc', direction: 'right' });
+  await waitFor(() => headerSaves({ fill: gradientHeaderFill }).length > 0, 3000);
+  await tick();
+  check(
+    'карточка: градиент шапки пишется в header.fill и красит шапку linear-gradient',
+    headerSaves({ fill: gradientHeaderFill, background: '', color: '' }).length === 1 &&
+      useFillStore.getState().target?.fill?.color2 === '#FFEECC' &&
+      cardHeadCss('background').startsWith('linear-gradient(') &&
+      cardHeadCss('background').includes(cssRgb('#2F71C8')) &&
+      cardHeadCss('background').includes(cssRgb('#FFEECC')) &&
+      cardHeadCss('color') === cssRgb(contrastText(mixHex('#2F71C8', '#FFEECC', 0.5))),
+    cardHeadStyle(),
+  );
+
+  // «Без заливки» снимает заливку шапки: header.fill пустая — снова цвет темы
+  const emptyHeaderFill = { color: '', color2: '', direction: 'down', opacity: 100 };
+  useFillStore.getState().applyFill({ color: '' });
+  await waitFor(() => headerSaves({ fill: emptyHeaderFill }).length > 0, 3000);
+  await tick();
+  check(
+    'карточка: «Без заливки» возвращает шапке цвет темы и текст по контрасту',
+    headerSaves({ fill: emptyHeaderFill, background: '', color: '' }).length === 1 &&
+      cardHeadCss('background') === 'var(--color-primary)' &&
+      cardHeadCss('color') === 'var(--color-primary-text)',
+    cardHeadStyle(),
+  );
+
+  // Клик по телу карточки — прежнее место «Заливки» фрагмента: красится вся
+  // карточка (data.fill), шапка тогда прозрачная
+  cardBlock()
+    ?.querySelector('.card-block__body')
+    ?.dispatchEvent(new dom.window.MouseEvent('pointerdown', { bubbles: true }));
+  await tick();
+  check(
+    'карточка: клик по телу — место заливки «фрагмент» (залита вся карточка)',
+    useFillStore.getState().target?.id === 'fragment:c-card' &&
+      useFillStore.getState().target?.kind === 'fragment',
+    JSON.stringify({
+      id: useFillStore.getState().target?.id,
+      kind: useFillStore.getState().target?.kind,
+    }),
+  );
+  useFillStore.setState({ target: null });
+
+  // --- Подкарточка: «плюсик» тела карточки ---
+  const bodyAdder = cardBlock()?.querySelector('.card-block__body > .slide-grid > .content-plus--row');
+  bodyAdder?.querySelector('.content-plus__trigger')?.click();
+  await tick();
+  const bodyTypes = [...(bodyAdder?.querySelectorAll('.content-types__item') ?? [])].map((item) => item.textContent.trim());
+  check(
+    'карточка: «плюсик» тела предлагает «Подкарточку» вместо «Карточки»',
+    bodyTypes.length === 10 && bodyTypes.at(-1) === 'Подкарточка' && !bodyTypes.includes('Карточка'),
+    bodyTypes.join('|'),
+  );
+
+  [...(bodyAdder?.querySelectorAll('.content-types__item') ?? [])].at(-1)?.click();
+  await tick();
+
+  // Ждём автосохранение с новой подкарточкой в конце тела
+  const subcardSaves = () =>
+    cardCalls.update.filter((save) => {
+      const items = save.patch?.data?.contents ?? [];
+      return items.length === 3 && items.at(-1)?.type === 'card';
+    });
+  await waitFor(() => subcardSaves().length > 0, 3000);
+
+  const subcardSave = subcardSaves().at(-1);
+  const subcardItems = subcardSave?.patch?.data?.contents ?? [];
+  const subcardItem = subcardItems.at(-1);
+  const subcardId = subcardItem?.id;
+  check(
+    'карточка: «Подкарточка» встаёт в конец тела во всю ширину и сохраняется вместе с карточкой',
+    !subcardItems.some((item) => item.type === 'audio') &&
+      subcardItems.map((item) => item.id).slice(0, 2).join('|') === 'cf-2|cf-1' &&
+      subcardItem?.type === 'card' &&
+      subcardItem?.width === 100 &&
+      Array.isArray(subcardItem?.data?.contents) &&
+      subcardItem.data.contents.length === 0 &&
+      subcardItem?.data?.title === '',
+    JSON.stringify({ id: subcardId ?? null, width: subcardItem?.width ?? null, title: subcardItem?.data?.title ?? null }),
+  );
+
+  // Третий уровень запрещён (п. 2 ТЗ): в теле подкарточки «Карточки» и
+  // «Подкарточки» нет
+  const subBlock = subcardId ? cardHost.querySelector(`.card-block__body [data-content-id="${subcardId}"] .card-block`) : null;
+  const subBlockTypes = [...(subBlock?.querySelectorAll('.slide-empty .content-types__item') ?? [])].map((item) =>
+    item.textContent.trim(),
+  );
+  check(
+    'карточка: в теле подкарточки «Карточки» и «Подкарточки» нет (третий уровень запрещён)',
+    Boolean(subBlock) &&
+      subBlockTypes.length === 9 &&
+      !subBlockTypes.includes('Карточка') &&
+      !subBlockTypes.includes('Подкарточка'),
+    subBlockTypes.join('|'),
+  );
+
+  // --- Удаление с подтверждением (п. 4.1 ТЗ) ---
+  // Карточка с фрагментами спрашивает подтверждение (фрагменты пропадут вместе
+  // с ней), пустая и вложенный фрагмент удаляются сразу.
+  const cardTrash = () =>
+    cardHost.querySelector('[data-content-id="c-card"] .content-card__head button[aria-label="Удалить фрагмент"]');
+  cardTrash()?.click();
+  await tick();
+  const modalTitle = document.querySelector('.modal-overlay .modal__title')?.textContent ?? '';
+  const modalText = document.querySelector('.modal-overlay .modal__text')?.textContent ?? '';
+  // Счёт в подтверждении — по сохранённым фрагментам карточки (data из стора):
+  // черновик аудио в сохранённые не входит, поэтому трое, а не четверо
+  check(
+    'карточка: удаление карточки с фрагментами спрашивает подтверждение',
+    modalTitle === 'Удалить карточку?' &&
+      modalText.includes('Карточка «Меры безопасности»') &&
+      modalText.includes('фрагментами (3)') &&
+      cardCalls.del.length === 0,
+    `${modalTitle} | ${modalText}`,
+  );
+
+  document.querySelector('.modal-overlay .modal__footer button')?.click();
+  await tick();
+  check(
+    'карточка: «Отмена» в подтверждении оставляет карточку на месте',
+    !document.querySelector('.modal-overlay') && cardCalls.del.length === 0,
+    `${cardCalls.del.length} удалений`,
+  );
+
+  cardTrash()?.click();
+  await tick();
+  [...document.querySelectorAll('.modal-overlay .modal__footer button')].at(-1)?.click();
+  await tick();
+  check(
+    'карточка: «Удалить» в подтверждении удаляет карточку (deleteContent)',
+    cardCalls.del.length === 1 &&
+      cardCalls.del[0].slideId === 'slide-card' &&
+      cardCalls.del[0].contentId === 'c-card' &&
+      !document.querySelector('.modal-overlay'),
+    JSON.stringify(cardCalls.del),
+  );
+
+  // Вложенный фрагмент удаляется без подтверждения, но карточка сохраняется
+  cardHost
+    .querySelector('.card-block__body [data-content-id="cf-1"] .content-card__head button[aria-label="Удалить фрагмент"]')
+    ?.click();
+  await tick();
+  const confirmShown = Boolean(document.querySelector('.modal-overlay'));
+  const deletedSaves = () => cardCalls.update.filter((save) => savedIds(save) === `cf-2|${subcardId}`);
+  await waitFor(() => deletedSaves().length > 0, 3000);
+  check(
+    'карточка: вложенный фрагмент удаляется без подтверждения и карточка сохраняется',
+    !confirmShown && deletedSaves().length > 0,
+    JSON.stringify({ confirm: confirmShown, ids: deletedSaves().at(-1) ? savedIds(deletedSaves().at(-1)) : null }),
+  );
+
+  cardRoot.unmount();
+  await tick();
+
+  // --- Перенос фрагмента из карточки в карточку (ТЗ «Карточка», п. 4.1) ---
+  // На слайде три карточки: чек-лист cf-1 тянут из первой и бросают на текст
+  // cf-9 во второй — он встаёт перед ним и исчезает из первой. Проверяется вся
+  // цепочка на настоящих карточках: dragstart/dragover/drop → contentDragStore
+  // → черновики CardEditor → автосохранение обеих карточек. Правила приёма
+  // (цикл, третий уровень, лимит 50 вложений) — прямо по реестру сеток.
+  const { gridAccepts, useContentDragStore } = await vite.ssrLoadModule('/src/store/contentDragStore.js');
+  const crossCalls = { update: [] };
+  const audioDraft = { fileId: null, url: '', title: '', duration: 0, mimeType: '', size: 0, align: 'center' };
+  const crossCards = [
+    {
+      id: 'c-one',
+      data: normalizeCard(
+        {
+          titleDoc: cardTitleDoc,
+          header: { icon: 'book', showToggle: true },
+          padding: 16,
+          contents: [
+            {
+              id: 'cf-1',
+              type: 'checklist',
+              width: 50,
+              data: { title: 'Список', columns: 1, items: [{ id: '1', text: 'Пункт', checked: false }] },
+            },
+            { id: 'cf-2', type: 'text', width: 50, data: cardTextDoc },
+            // Пустая подкарточка: её тело — отдельная сетка приёма (.../cf-sub)
+            { id: 'cf-sub', type: 'card', width: 100, data: normalizeCard({ title: 'Подкарточка' }, 2) },
+          ],
+        },
+        1,
+      ),
+    },
+    {
+      id: 'c-two',
+      data: normalizeCard(
+        {
+          titleDoc: cardTitleDoc,
+          header: { icon: 'book', showToggle: true },
+          contents: [{ id: 'cf-9', type: 'text', width: 100, data: cardTextDoc }],
+        },
+        1,
+      ),
+    },
+    {
+      // Полная карточка: 50 вложений — больше не примет (п. 2 ТЗ).
+      // Черновики аудио: форму без файла карточка не сохраняет, а для лимита
+      // вложений важен сам черновик
+      id: 'c-full',
+      data: normalizeCard(
+        {
+          titleDoc: cardTitleDoc,
+          contents: Array.from({ length: 50 }, (unused, index) => ({
+            id: `cf-full-${index + 1}`,
+            type: 'audio',
+            width: 100,
+            data: audioDraft,
+          })),
+        },
+        1,
+      ),
+    },
+  ];
+
+  useAuthStore.setState({ isEditor: true, isAuthenticated: true, user: { id: 'u1', login: 'admin', role: 'admin' } });
+  useUiStore.setState({ uiMode: 'edit' });
+  useContentStore.setState({
+    fetchSlides: async () => [],
+    blockId: 'block-cross',
+    activeSlideId: 'slide-cross',
+    loading: false,
+    loaded: true,
+    error: null,
+    slides: [
+      {
+        id: 'slide-cross',
+        blockId: 'block-cross',
+        title: 'Перенос',
+        titleBorder: null,
+        order: 0,
+        contentCount: crossCards.length,
+        contents: crossCards.map((card, index) => ({
+          id: card.id,
+          slideId: 'slide-cross',
+          type: 'card',
+          data: card.data,
+          dataVersion: 2,
+          width: 100,
+          order: index,
+        })),
+      },
+    ],
+    updateContent: async (slideId, contentId, patch) => {
+      crossCalls.update.push({ slideId, contentId, patch });
+
+      const state = useContentStore.getState();
+      useContentStore.setState({
+        slides: state.slides.map((slide) =>
+          slide.id === slideId
+            ? {
+              ...slide,
+              contents: slide.contents.map((item) => (item.id === contentId ? { ...item, ...patch } : item)),
+            }
+            : slide,
+        ),
+      });
+      return { ok: true };
+    },
+    addContent: async () => ({ ok: true, content: { id: 'c-new', type: 'card' } }),
+    deleteContent: async () => ({ ok: true }),
+    reorderContents: async () => ({ ok: true }),
+  });
+
+  const crossHost = document.createElement('div');
+  document.body.appendChild(crossHost);
+  const crossRoot = createRoot(crossHost);
+  crossRoot.render(
+    createElement(TheoryBlock, {
+      block: { id: 'block-cross', type: 'theory', title: 'Теория', contentCount: crossCards.length },
+    }),
+  );
+  await waitFor(() => Boolean(crossHost.querySelector('[data-content-id="cf-2"] .tiptap')));
+
+  const crossBody = (cardId) => crossHost.querySelector(`[data-content-id="${cardId}"] .card-block__body`);
+  const crossFragment = (cardId, id) => crossBody(cardId)?.querySelector(`[data-content-id="${id}"]`);
+  const crossSaves = (cardId) => crossCalls.update.filter((save) => save.contentId === cardId);
+  const crossIds = (save) => (save?.patch?.data?.contents ?? []).map((item) => item.id).join('|');
+
+  const crossSource = crossFragment('c-one', 'cf-1');
+  const crossTarget = crossFragment('c-two', 'cf-9');
+
+  crossSource?.dispatchEvent(new dom.window.Event('dragstart', { bubbles: true }));
+  await tick();
+  const startedDrag = useContentDragStore.getState().drag;
+  check(
+    'перенос между карточками: взятый фрагмент помнит свою карточку',
+    startedDrag?.gridId === 'slide/c-one' && startedDrag?.item?.id === 'cf-1',
+    JSON.stringify({ gridId: startedDrag?.gridId ?? null, item: startedDrag?.item?.id ?? null }),
+  );
+
+  const crossOverEvent = new dom.window.Event('dragover', { bubbles: true, cancelable: true });
+  crossTarget?.dispatchEvent(crossOverEvent);
+  await tick();
+  check(
+    'перенос между карточками: цель из другой карточки разрешает бросок и подсвечивается',
+    crossOverEvent.defaultPrevented &&
+      useContentDragStore.getState().over === 'cf-9' &&
+      crossTarget?.classList.contains('is-drop-target') === true,
+    JSON.stringify({
+      prevented: crossOverEvent.defaultPrevented,
+      over: useContentDragStore.getState().over ?? null,
+      target: crossTarget?.className ?? null,
+    }),
+  );
+
+  crossTarget?.dispatchEvent(new dom.window.Event('drop', { bubbles: true, cancelable: true }));
+  crossSource?.dispatchEvent(new dom.window.Event('dragend', { bubbles: true }));
+  await tick();
+
+  const movedTo = () => crossSaves('c-two').some((save) => crossIds(save) === 'cf-1|cf-9');
+  const movedFrom = () => crossSaves('c-one').some((save) => crossIds(save) === 'cf-2|cf-sub');
+  await waitFor(() => movedTo() && movedFrom(), 4000);
+  check(
+    'перенос между карточками: фрагмент встаёт перед указанным и исчезает из прежней карточки',
+    movedTo() &&
+      movedFrom() &&
+      Boolean(crossFragment('c-two', 'cf-1')) &&
+      !crossFragment('c-one', 'cf-1') &&
+      useContentDragStore.getState().drag === null,
+    JSON.stringify({
+      to: crossIds(crossSaves('c-two').at(-1)),
+      from: crossIds(crossSaves('c-one').at(-1)),
+      drag: useContentDragStore.getState().drag?.item?.id ?? null,
+    }),
+  );
+
+  // --- Правила приёма чужого фрагмента (реестр сеток, contentDragStore) ---
+  const storedContents = (cardId) =>
+    useContentStore
+      .getState()
+      .slides[0].contents.find((card) => card.id === cardId)?.data?.contents ?? [];
+  const crossSubcard = storedContents('c-one').find((item) => item.id === 'cf-sub');
+  const crossText = storedContents('c-two').find((item) => item.id === 'cf-9');
+  const acceptsFrom = (targetGrid, sourceGrid, item) => gridAccepts(targetGrid, { gridId: sourceGrid, item });
+
+  check(
+    'перенос между карточками: пустую подкарточку можно перенести в другую карточку',
+    Boolean(crossSubcard) && acceptsFrom('slide/c-two', 'slide/c-one', crossSubcard) === true,
+    JSON.stringify({
+      subcard: crossSubcard?.id ?? null,
+      accepts: acceptsFrom('slide/c-two', 'slide/c-one', crossSubcard),
+    }),
+  );
+
+  check(
+    'перенос между карточками: подкарточку не бросают в неё саму (цикл запрещён)',
+    acceptsFrom('slide/c-one/cf-sub', 'slide/c-one', crossSubcard) === false,
+    JSON.stringify({ accepts: acceptsFrom('slide/c-one/cf-sub', 'slide/c-one', crossSubcard) }),
+  );
+
+  const subcardWithContent = crossSubcard
+    ? { ...crossSubcard, data: { ...crossSubcard.data, contents: [{ ...crossText }] } }
+    : null;
+  check(
+    'перенос между карточками: третий уровень вложенности не принимается',
+    Boolean(subcardWithContent) &&
+      acceptsFrom('slide/c-one/cf-sub', 'slide/c-two', subcardWithContent) === false,
+    JSON.stringify({
+      accepts: subcardWithContent
+        ? acceptsFrom('slide/c-one/cf-sub', 'slide/c-two', subcardWithContent)
+        : null,
+    }),
+  );
+
+  check(
+    'перенос между карточками: карточка с 50 вложениями чужой фрагмент не принимает',
+    acceptsFrom('slide/c-full', 'slide/c-two', crossText) === false &&
+      acceptsFrom('slide/c-one', 'slide/c-two', crossText) === true,
+    JSON.stringify({
+      full: acceptsFrom('slide/c-full', 'slide/c-two', crossText),
+      room: acceptsFrom('slide/c-one', 'slide/c-two', crossText),
+    }),
+  );
+
+  crossRoot.unmount();
+  await tick();
+
+  // --- Лимит карточек на слайд (20, считая вложенные; п. 2 ТЗ) ---
+  // Мест не осталось — ни «Карточки» на слайде, ни «Подкарточки» в теле, ни
+  // пункта «Добавить подкарточку» в меню карточки.
+  const limitHost = document.createElement('div');
+  document.body.appendChild(limitHost);
+  const limitRoot = createRoot(limitHost);
+  limitRoot.render(
+    createElement(ContentGrid, {
+      contents: [
+        {
+          id: 'limit-card',
+          type: 'card',
+          width: 100,
+          data: normalizeCard({ title: 'Двадцатая карточка' }, 1),
+        },
+      ],
+      canEdit: true,
+      allowCard: true,
+      cardDepth: 1,
+      cardSlots: 0,
+      onAddContent: () => {},
+      onSaveContent: () => {},
+      onDeleteContent: () => {},
+      onWidthChange: () => {},
+      onReorder: () => {},
+    }),
+  );
+  await waitFor(() => Boolean(limitHost.querySelector('.card-block__head')));
+
+  const limitSlideTypes = [...limitHost.querySelectorAll('.content-plus--row .content-types__item')].map((item) =>
+    item.textContent.trim(),
+  );
+  const limitBodyTypes = [...limitHost.querySelectorAll('.slide-empty .content-types__item')].map((item) =>
+    item.textContent.trim(),
+  );
+  limitHost.querySelector('[aria-label="Действия с карточкой"]')?.click();
+  await tick();
+  const limitMenuItems = [...limitHost.querySelectorAll('.menu__item')].map((item) => item.textContent.trim());
+  check(
+    'карточка: при исчерпанном лимите (20) «Карточки» и «Подкарточки» в меню нет',
+    limitSlideTypes.length === 9 &&
+      !limitSlideTypes.includes('Карточка') &&
+      limitBodyTypes.length === 9 &&
+      !limitBodyTypes.includes('Подкарточка') &&
+      limitMenuItems.join('|') === 'Свернуть',
+    JSON.stringify({
+      slide: limitSlideTypes.at(-1) ?? null,
+      body: limitBodyTypes.at(-1) ?? null,
+      menu: limitMenuItems.join('|'),
+    }),
+  );
+
+  limitRoot.unmount();
+  await tick();
+
+  // ===== Дублирование фрагментов слайда (ТЗ «Дублирование фрагментов и карточек», п. 1–2, 8) =====
+  // Настоящий TheoryBlock: «Дублировать» есть в меню «⋮» у всех типов контента
+  // слайда, копия встаёт сразу после оригинала, порядок берётся из ответа
+  // сервера, а несохранённые правки фрагмента уходят до запроса копии.
+  const { normalizeContentData } = await vite.ssrLoadModule('/src/utils/helpers.js');
+
+  const dupDoc = (text) => ({
+    type: 'doc',
+    content: [{ type: 'paragraph', content: [{ type: 'text', text }] }],
+  });
+  const dupTypes = ['text', 'important', 'image', 'video', 'audio', 'table', 'checklist', 'code', 'replica', 'card'];
+  const dupContents = dupTypes.map((type, index) => ({
+    id: `dup-${type}`,
+    slideId: 'slide-dup',
+    type,
+    // Данные по умолчанию те же, что готовит normalizeContentData (utils/helpers.js)
+    data: normalizeContentData(type, type === 'text' || type === 'important' ? dupDoc(`Фрагмент ${type}`) : {}),
+    dataVersion: 2,
+    // Текст и «Важное» — в одном ряду (50 + 50): копия текста встаёт в тот же ряд
+    width: index < 2 ? 50 : 100,
+    order: index,
+  }));
+  const dupBaseSlide = {
+    id: 'slide-dup',
+    blockId: 'block-dup',
+    title: 'Дублирование',
+    order: 0,
+    contentCount: dupContents.length,
+    contents: dupContents,
+  };
+
+  const dupCalls = { update: [], duplicate: [] };
+  let dupSaveDelay = 0;
+  let dupSaveFail = false;
+  let dupLimit = false;
+
+  useContentStore.setState({
+    fetchSlides: async () => [],
+    blockId: 'block-dup',
+    activeSlideId: 'slide-dup',
+    loading: false,
+    loaded: true,
+    error: null,
+    slides: [dupBaseSlide],
+    // Сохранение фрагмента: пишет в стор, может «тормозить» и «падать»
+    updateContent: async (slideId, contentId, patch) => {
+      const call = { slideId, contentId, patch, at: Date.now(), done: null };
+      dupCalls.update.push(call);
+      if (dupSaveDelay) await new Promise((resolve) => setTimeout(resolve, dupSaveDelay));
+      call.done = Date.now();
+      if (dupSaveFail) return { ok: false, message: 'Не удалось сохранить контент' };
+
+      const state = useContentStore.getState();
+      useContentStore.setState({
+        slides: state.slides.map((slide) =>
+          slide.id === slideId
+            ? {
+              ...slide,
+              contents: slide.contents.map((item) =>
+                item.id === contentId ? { ...item, data: patch.data } : item,
+              ),
+            }
+            : slide,
+        ),
+      });
+      return { ok: true };
+    },
+    // Ответ сервера на копию: копия уже стоит в contents сразу после оригинала
+    // (п. 8 ТЗ) — стор обязан взять порядок из ответа, свои номера не считает
+    duplicateContent: async (slideId, contentId) => {
+      dupCalls.duplicate.push({ slideId, contentId, at: Date.now() });
+      if (dupLimit) return { ok: false, message: 'Карточка: не более 50 фрагментов' };
+
+      const state = useContentStore.getState();
+      const slide = state.slides.find((item) => item.id === slideId);
+      const source = slide?.contents.find((item) => item.id === contentId);
+      if (!source) return { ok: false, message: 'Фрагмент не найден' };
+
+      const copy = { ...source, id: `${contentId}-copy`, order: source.order + 1 };
+      const next = [...slide.contents];
+      next.splice(next.findIndex((item) => item.id === contentId) + 1, 0, copy);
+      const ordered = next.map((item, order) => ({ ...item, order }));
+
+      useContentStore.setState({
+        slides: state.slides.map((item) =>
+          item.id === slideId ? { ...item, contents: ordered, contentCount: ordered.length } : item,
+        ),
+      });
+      return { ok: true, content: copy, contents: ordered, cards: [] };
+    },
+  });
+
+  const dupHost = document.createElement('div');
+  document.body.appendChild(dupHost);
+  const dupRoot = createRoot(dupHost);
+  dupRoot.render(
+    createElement(TheoryBlock, {
+      block: { id: 'block-dup', type: 'theory', title: 'Теория', contentCount: dupContents.length },
+    }),
+  );
+  await waitFor(
+    () =>
+      dupHost.querySelectorAll('.slide-grid > .slide-row > .content-card .content-card__head').length ===
+      dupContents.length,
+  );
+
+  const dupCardNode = (id) => dupHost.querySelector(`[data-content-id="${id}"]`);
+  const dupGridIds = () =>
+    [...dupHost.querySelectorAll('.slide-grid > .slide-row > .content-card')]
+      .map((node) => node.dataset.contentId)
+      .join('|');
+  const dupMenuTrigger = (id) =>
+    dupCardNode(id)?.querySelector('.content-card__actions .menu__trigger') ?? null;
+  const dupMenuItems = (id) => [
+    ...(dupCardNode(id)?.querySelectorAll('.content-card__actions .menu__item') ?? []),
+  ];
+
+  const dupMenuLabels = [...dupHost.querySelectorAll('.content-card__actions .menu__trigger')].map(
+    (node) => node.getAttribute('aria-label'),
+  );
+  check(
+    'дублирование: меню «⋮» с пунктом «Дублировать» есть у всех 10 типов контента',
+    dupMenuLabels.length === 10 &&
+      dupMenuLabels.every((label) => label?.startsWith('Действия с фрагментом «')) &&
+      dupTypes.every(
+        (type) => dupMenuItems(`dup-${type}`).map((item) => item.textContent.trim()).join('|') === 'Дублировать',
+      ),
+    dupMenuLabels.join('|'),
+  );
+
+  dupMenuTrigger('dup-text')?.click();
+  await tick();
+  const dupTextMenu = dupMenuItems('dup-text');
+  check(
+    'дублирование: «⋮» фрагмента открывает меню с пунктом «Дублировать»',
+    dupTextMenu.length === 1 &&
+      dupTextMenu[0].textContent.trim() === 'Дублировать' &&
+      dupCardNode('dup-text')
+        ?.querySelector('.content-card__actions .menu')
+        ?.classList.contains('menu--open') === true,
+    dupTextMenu.map((item) => item.textContent.trim()).join('|'),
+  );
+
+  dupTextMenu[0]?.click();
+  await waitFor(() => dupCalls.duplicate.length === 1);
+  await waitFor(() => Boolean(dupCardNode('dup-text-copy')));
+  await tick();
+
+  const dupTextContents = useContentStore.getState().slides[0]?.contents ?? [];
+  const dupTextRow = [...dupHost.querySelectorAll('.slide-grid > .slide-row')][0];
+  check(
+    'дублирование: копия «Текста» встаёт сразу после оригинала, в том же ряду',
+    dupCalls.duplicate.length === 1 &&
+      dupCalls.duplicate[0].slideId === 'slide-dup' &&
+      dupCalls.duplicate[0].contentId === 'dup-text' &&
+      dupGridIds() ===
+        dupTypes
+          .flatMap((type) => (type === 'text' ? ['dup-text', 'dup-text-copy'] : [`dup-${type}`]))
+          .join('|') &&
+      dupTextRow?.querySelectorAll('.content-card').length === 2 &&
+      dupTextRow?.querySelector('[data-content-id="dup-text-copy"]')?.previousElementSibling?.getAttribute(
+        'data-content-id',
+      ) === 'dup-text',
+    JSON.stringify({ ids: dupGridIds(), calls: dupCalls.duplicate }),
+  );
+  check(
+    'дублирование: порядок и счётчик фрагментов взяты из ответа сервера (п. 8)',
+    dupTextContents.map((item) => item.id).join('|') === dupGridIds() &&
+      dupTextContents.map((item) => item.order).join(',') ===
+        dupTextContents.map((_, index) => index).join(',') &&
+      useContentStore.getState().slides[0]?.contentCount === dupContents.length + 1,
+    JSON.stringify({
+      orders: dupTextContents.map((item) => item.order),
+      count: useContentStore.getState().slides[0]?.contentCount,
+    }),
+  );
+
+  // Несохранённые правки фрагмента: «Дублировать» сначала отправляет их на
+  // сервер (иначе копия повторила бы старые данные), и только потом просит копию
+  useContentStore.setState({ slides: [dupBaseSlide] });
+  dupCalls.update.length = 0;
+  dupCalls.duplicate.length = 0;
+  dupSaveDelay = 120;
+  await waitFor(() => !dupCardNode('dup-text-copy'));
+
+  dupCardNode('dup-checklist')?.querySelector('input[aria-label="Отметить пункт 1"]')?.click();
+  await tick();
+  dupMenuTrigger('dup-checklist')?.click();
+  await tick();
+  const dupChecklistMenu = dupMenuItems('dup-checklist');
+  dupChecklistMenu[0]?.click();
+  await waitFor(() => dupCalls.duplicate.length === 1);
+  await waitFor(() => Boolean(dupCardNode('dup-checklist-copy')));
+  await tick();
+
+  // Сохранения соседних «Текста» и «Важного» (Tiptap отдаёт документ при
+  // монтировании) к правке чек-листа отношения не имеют — считаем только его
+  const dupChecklistUpdates = dupCalls.update.filter((call) => call.contentId === 'dup-checklist');
+  const dupFlushSave = dupChecklistUpdates[0];
+  const dupFlushCopy = dupCalls.duplicate[0];
+  check(
+    'дублирование: несохранённые правки фрагмента уходят на сервер до запроса копии',
+    dupChecklistUpdates.length === 1 &&
+      dupFlushSave?.patch?.data?.items?.[0]?.checked === true &&
+      Boolean(dupFlushCopy) &&
+      dupFlushCopy.at >= dupFlushSave.done &&
+      useContentStore
+        .getState()
+        .slides[0]?.contents.find((item) => item.id === 'dup-checklist-copy')?.data?.items?.[0]?.checked === true,
+    JSON.stringify({
+      updates: dupChecklistUpdates.map((call) => ({
+        checked: call.patch?.data?.items?.[0]?.checked ?? null,
+        at: call.at,
+        done: call.done,
+      })),
+      duplicate: dupFlushCopy ?? null,
+      copy: (useContentStore.getState().slides[0]?.contents ?? [])
+        .filter((item) => item.id.startsWith('dup-checklist'))
+        .map((item) => ({ id: item.id, checked: item.data?.items?.[0]?.checked ?? null })),
+    }),
+  );
+
+  // Сохранение не удалось — копию не запрашиваем (иначе копия отстала бы от текста)
+  useContentStore.setState({ slides: [dupBaseSlide] });
+  dupCalls.update.length = 0;
+  dupCalls.duplicate.length = 0;
+  dupSaveDelay = 0;
+  dupSaveFail = true;
+  await waitFor(() => !dupCardNode('dup-checklist-copy'));
+
+  dupCardNode('dup-checklist')?.querySelector('input[aria-label="Отметить пункт 1"]')?.click();
+  await tick();
+  dupMenuTrigger('dup-checklist')?.click();
+  await tick();
+  dupMenuItems('dup-checklist')[0]?.click();
+  await tick();
+  await tick();
+  dupSaveFail = false;
+  check(
+    'дублирование: при ошибке сохранения правок копия не запрашивается',
+    dupCalls.update.length === 1 && dupCalls.duplicate.length === 0,
+    JSON.stringify({ update: dupCalls.update.length, duplicate: dupCalls.duplicate.length }),
+  );
+
+  // Отказ сервера (лимит, 400): сообщение показываем плашкой, копия не появляется
+  dupCalls.update.length = 0;
+  dupCalls.duplicate.length = 0;
+  dupLimit = true;
+  dupMenuTrigger('dup-card')?.click();
+  await tick();
+  dupMenuItems('dup-card')[0]?.click();
+  await waitFor(() => Boolean(dupHost.querySelector('.alert--error .alert__text')));
+  dupLimit = false;
+  check(
+    'дублирование: отказ сервера (лимит) показан понятной плашкой',
+    [...dupHost.querySelectorAll('.alert--error .alert__text')].some(
+      (node) => node.textContent.trim() === 'Карточка: не более 50 фрагментов',
+    ) && !dupCardNode('dup-card-copy'),
+    [...dupHost.querySelectorAll('.alert--error .alert__text')].map((node) => node.textContent.trim()).join('|'),
+  );
+
+  dupRoot.unmount();
+  await tick();
+
+  // ===== Дублирование внутри карточки: фрагменты и подкарточки (подзадача 3) =====
+  // Сетка тела карточки получает onDuplicateContent (CardEditor): копия встаёт
+  // сразу после оригинала в data.contents, id у копии и всех её вложений новые,
+  // а сохраняется карточка целиком — новых фрагментов слайда не появляется.
+  const ndTitleDoc = {
+    type: 'doc',
+    content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Подкарточка' }] }],
+  };
+  const ndSubTextDoc = {
+    type: 'doc',
+    content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Текст подкарточки' }] }],
+  };
+  const ndCardData = normalizeCard(
+    {
+      titleDoc: cardTitleDoc,
+      header: { icon: 'book', showToggle: true },
+      padding: 16,
+      contents: [
+        {
+          id: 'nd-check',
+          type: 'checklist',
+          width: 50,
+          data: { title: 'Список', columns: 1, items: [{ id: '1', text: 'Пункт', checked: true }] },
+        },
+        { id: 'nd-text', type: 'text', width: 50, data: cardTextDoc },
+        // Подкарточка свёрнута: копия должна прийти раскрытой (п. 3 ТЗ)
+        {
+          id: 'nd-sub',
+          type: 'card',
+          width: 100,
+          data: normalizeCard(
+            {
+              titleDoc: ndTitleDoc,
+              collapsed: true,
+              contents: [{ id: 'nd-sub-text', type: 'text', width: 100, data: ndSubTextDoc }],
+            },
+            2,
+          ),
+        },
+      ],
+    },
+    1,
+  );
+
+  const ndCalls = { update: [], add: [] };
+  const ndSlide = {
+    id: 'slide-nd',
+    blockId: 'block-nd',
+    title: 'Карточка',
+    titleBorder: null,
+    order: 0,
+    contentCount: 1,
+    contents: [
+      { id: 'nd-card', slideId: 'slide-nd', type: 'card', data: ndCardData, dataVersion: 2, width: 100, order: 0 },
+    ],
+  };
+
+  useContentStore.setState({
+    fetchSlides: async () => [],
+    blockId: 'block-nd',
+    activeSlideId: 'slide-nd',
+    loading: false,
+    loaded: true,
+    error: null,
+    slides: [ndSlide],
+    // Сохранение карточки: CardEditor отдаёт data целиком, как и на сервере
+    updateContent: async (slideId, contentId, patch) => {
+      ndCalls.update.push({ slideId, contentId, patch, at: Date.now() });
+
+      const state = useContentStore.getState();
+      useContentStore.setState({
+        slides: state.slides.map((slide) =>
+          slide.id === slideId
+            ? {
+              ...slide,
+              contents: slide.contents.map((item) => (item.id === contentId ? { ...item, ...patch } : item)),
+            }
+            : slide,
+        ),
+      });
+      return { ok: true };
+    },
+    // «Дублировать» в карточке — правка её черновика: фрагмент слайда не добавляется
+    addContent: async (slideId, type) => {
+      ndCalls.add.push({ slideId, type });
+      return { ok: true };
+    },
+  });
+
+  const ndHost = document.createElement('div');
+  document.body.appendChild(ndHost);
+  const ndRoot = createRoot(ndHost);
+  ndRoot.render(
+    createElement(TheoryBlock, { block: { id: 'block-nd', type: 'theory', title: 'Теория', contentCount: 1 } }),
+  );
+  await waitFor(() => Boolean(ndHost.querySelector('[data-content-id="nd-card"] .card-block__body .slide-grid')));
+
+  /** Вложенный фрагмент (сетка тела карточки) и его меню «⋮». */
+  const ndNested = (id, host = ndHost) => host.querySelector(`.card-block__body [data-content-id="${id}"]`);
+  const ndMenu = (id, host = ndHost) => [
+    ...(ndNested(id, host)?.querySelectorAll('.content-card__actions .menu__item') ?? []),
+  ];
+  // Автосохранение карточки отложено на 700 мс: перед действием ждём, пока
+  // осядут фоновые сохранения (Tiptap отдаёт документ при монтировании)
+  const ndSettle = async () => {
+    await new Promise((resolve) => setTimeout(resolve, 900));
+    await tick();
+  };
+  const ndClickDuplicate = async (id, host = ndHost) => {
+    ndNested(id, host)?.querySelector('.content-card__actions .menu__trigger')?.click();
+    await tick();
+    ndMenu(id, host)[0]?.click();
+    await tick();
+  };
+  // «Дублировать» у вложенного фрагмента: копия остаётся в черновике карточки,
+  // на сервер уходит вся карточка — ждём именно новое сохранение
+  const ndDuplicate = async (id, host = ndHost) => {
+    const before = ndCalls.update.length;
+    await ndClickDuplicate(id, host);
+    await waitFor(() => ndCalls.update.length > before, 4000);
+    await tick();
+  };
+  // Сохранённая карточка — data.contents последнего сохранения
+  const ndSaved = () => ndCalls.update.at(-1)?.patch?.data?.contents ?? [];
+  const ndGridIds = (host = ndHost) => [
+    ...host.querySelectorAll('.card-block__body > .slide-grid > .slide-row > .content-card'),
+  ]
+    .map((node) => node.dataset.contentId)
+    .join('|');
+
+  check(
+    'дублирование в карточке: «⋮» с пунктом «Дублировать» есть у вложенных фрагментов и подкарточки',
+    ['nd-check', 'nd-text', 'nd-sub'].every(
+      (id) =>
+        ndNested(id)?.querySelectorAll('.content-card__actions .menu__trigger').length === 1 &&
+        ndMenu(id).map((item) => item.textContent.trim()).join('|') === 'Дублировать',
+    ),
+    ['nd-check', 'nd-text', 'nd-sub']
+      .map((id) => `${id}:${ndMenu(id).map((item) => item.textContent.trim()).join('|')}`)
+      .join(' '),
+  );
+
+  await ndSettle();
+  await ndDuplicate('nd-check');
+  const ndCheckIds = ndSaved().map((item) => item.id);
+  const ndCheckCopy = ndSaved()[1];
+  check(
+    'дублирование в карточке: копия фрагмента встаёт после оригинала, с новым id и тем же data',
+    ndCalls.update.at(-1)?.contentId === 'nd-card' &&
+      ndCheckIds.join('|') === `nd-check|${ndCheckCopy?.id}|nd-text|nd-sub` &&
+      ndCheckCopy?.id !== 'nd-check' &&
+      /^cf-[A-Za-z0-9-]+$/.test(ndCheckCopy?.id ?? '') &&
+      ndCheckCopy?.type === 'checklist' &&
+      ndCheckCopy?.width === 50 &&
+      ndCheckCopy?.data?.title === 'Список' &&
+      ndCheckCopy?.data?.items?.[0]?.checked === true &&
+      ndCheckCopy?.data !== ndSaved()[0].data &&
+      ndSaved()[0]?.id === 'nd-check' &&
+      ndGridIds() === `nd-check|${ndCheckCopy?.id}|nd-text|nd-sub` &&
+      ndCalls.add.length === 0,
+    JSON.stringify({ ids: ndCheckIds, dom: ndGridIds(), add: ndCalls.add.length }),
+  );
+
+  await ndDuplicate('nd-sub');
+  const ndSubIds = ndSaved().map((item) => item.id);
+  const ndSubCopy = ndSaved()[4];
+  const ndSubChild = ndSubCopy?.data?.contents?.[0];
+  check(
+    'дублирование в карточке: копия подкарточки раскрыта, без « (копия) », с новыми id вложений',
+    ndSubIds.length === 5 &&
+      ndSubIds[3] === 'nd-sub' &&
+      ndSubCopy?.id !== 'nd-sub' &&
+      ndSubCopy?.type === 'card' &&
+      ndSubCopy?.width === 100 &&
+      ndSubCopy?.data?.collapsed === false &&
+      ndSubCopy?.data?.title === 'Подкарточка' &&
+      ndSubCopy?.data?.title?.endsWith('(копия)') === false &&
+      ndSubChild?.id !== 'nd-sub-text' &&
+      /^cf-[A-Za-z0-9-]+$/.test(ndSubChild?.id ?? '') &&
+      ndSubChild?.type === 'text' &&
+      // оригинал подкарточки не изменился
+      ndSaved()[3]?.data?.collapsed === true &&
+      ndSaved()[3]?.data?.contents?.[0]?.id === 'nd-sub-text' &&
+      // копия встала в сетку тела карточки, фрагментов слайда не прибавилось
+      ndCalls.add.length === 0 &&
+      Boolean(
+        ndHost.querySelector(`.card-block__body [data-content-id="${ndSubCopy?.id}"] .card-block__body .slide-grid`),
+      ),
+    JSON.stringify({
+      ids: ndSubIds,
+      collapsed: ndSubCopy?.data?.collapsed,
+      title: ndSubCopy?.data?.title,
+      child: ndSubChild?.id ?? null,
+    }),
+  );
+
+  ndRoot.unmount();
+  await tick();
+
+  // Лимит 50 фрагментов в карточке (п. 7 ТЗ): «Дублировать» копию не создаёт,
+  // а показывает понятный отказ под телом карточки
+  const ndFullData = normalizeCard(
+    {
+      titleDoc: cardTitleDoc,
+      contents: Array.from({ length: 50 }, (_, index) => ({
+        id: `nd-full-${index + 1}`,
+        type: 'checklist',
+        width: 100,
+        data: { title: `Пункт ${index + 1}`, columns: 1, items: [{ id: '1', text: '', checked: false }] },
+      })),
+    },
+    1,
+  );
+  // Отдельный id карточки: «хвосты» автосохранений размонтированной карточки
+  // (cf-… и nd-card) не должны попасть в этот слайд
+  useContentStore.setState({
+    slides: [
+      { ...ndSlide, contents: [{ ...ndSlide.contents[0], id: 'nd-full-card', data: ndFullData }] },
+    ],
+  });
+
+  const ndLimitHost = document.createElement('div');
+  document.body.appendChild(ndLimitHost);
+  const ndLimitRoot = createRoot(ndLimitHost);
+  ndLimitRoot.render(
+    createElement(TheoryBlock, { block: { id: 'block-nd', type: 'theory', title: 'Теория', contentCount: 1 } }),
+  );
+  const ndLimitCards = () =>
+    ndLimitHost.querySelectorAll('.card-block__body > .slide-grid > .slide-row > .content-card').length;
+  await waitFor(() => ndLimitCards() === 50, 15000);
+
+  await ndSettle();
+  const ndBeforeLimit = ndCalls.update.length;
+  await ndClickDuplicate('nd-full-1', ndLimitHost);
+  await tick();
+  const ndLimitAlert = ndLimitHost.querySelector('.card-block__limit--alert');
+  check(
+    'дублирование в карточке: при 50 фрагментах копия не создаётся, показан понятный отказ',
+    ndLimitCards() === 50 &&
+      ndCalls.update.length === ndBeforeLimit &&
+      ndLimitAlert?.getAttribute('role') === 'alert' &&
+      ndLimitAlert?.textContent.trim() === 'В карточке уже 50 фрагментов — дублировать больше нельзя.',
+    JSON.stringify({
+      cards: ndLimitCards(),
+      updates: ndCalls.update.length - ndBeforeLimit,
+      alert: ndLimitAlert?.textContent.trim() ?? null,
+    }),
+  );
+
+  ndLimitRoot.unmount();
   await tick();
 
 } finally {

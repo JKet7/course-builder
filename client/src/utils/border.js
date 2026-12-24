@@ -63,8 +63,13 @@ export const BORDER_MARK_TYPE = 'border';
  * фрагмента в data.cardBorder: обводит карточку целиком (шапку и тело),
  * независимо от рамки тела фрагмента (data.border). Её ставит та же кнопка
  * «Рамка», когда местом выбрана карточка — шапка или отступы (ContentCard).
+ *
+ * Карточка-контейнер (ТЗ «Карточка», п. 2): своей панели style у неё нет
+ * (решение заказчика), поэтому рамка карточки — та же data.border, что у
+ * остальных фрагментов: обводит тело карточки (между шапкой и низом), а
+ * data.cardBorder — рамку карточки фрагмента на слайде.
  */
-export const BORDER_FRAGMENT_TYPES = ['text', 'important', 'checklist', 'code', 'table', 'image', 'video', 'audio'];
+export const BORDER_FRAGMENT_TYPES = ['text', 'important', 'checklist', 'code', 'table', 'image', 'video', 'audio', 'card'];
 
 /** Затемнение рамки в тёмной теме (отрицательное — к чёрному). */
 export const BORDER_DARK_SHADE = -0.45;

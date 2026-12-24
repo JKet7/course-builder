@@ -154,6 +154,37 @@ export const useContentStore = create((set, get) => ({
     }
   },
 
+  /**
+   * POST /contents/:id/duplicate — копия фрагмента сразу после оригинала
+   * (ТЗ «Дублирование фрагментов и карточек», п. 6). fragmentId — для
+   * вложенного фрагмента или подкарточки: тогда :id — id карточки слайда.
+   * Порядок берём из ответа (п. 8): contents — фрагменты слайда по порядку,
+   * cards — его карточки; свой порядок по локальному состоянию не считаем.
+   */
+  duplicateContent: async (slideId, contentId, fragmentId = null) => {
+    try {
+      const body = fragmentId ? { fragmentId } : {};
+      const { data } = await api.post(`/contents/${contentId}/duplicate`, body);
+      const contents = data.contents ?? null;
+
+      set({
+        slides: patchSlide(get().slides, slideId, (slide) => ({
+          ...slide,
+          contents: contents ?? slide.contents,
+          contentCount: contents ? contents.length : slide.contentCount,
+        })),
+      });
+
+      return { ok: true, content: data.content, contents, cards: data.cards ?? [] };
+    } catch (error) {
+      return {
+        ok: false,
+        message: getErrorMessage(error, 'Не удалось дублировать фрагмент'),
+        fieldErrors: error?.response?.data?.errors ?? null,
+      };
+    }
+  },
+
   /** PUT /contents/:id — data и/или width */
   updateContent: async (slideId, contentId, patch) => {
     try {
