@@ -47,7 +47,6 @@ export function getContentSearchFields(content) {
 
   switch (type) {
     case 'text':
-    case 'important':
       return [{ label, text: docToText(data) }];
 
     case 'table':
@@ -247,27 +246,6 @@ export function searchSlides(slides, query, { limit = SEARCH_LIMIT } = {}) {
         });
       }
     };
-
-    if ((slide.cards ?? []).length > 0) {
-      // Памятка: карточка — отдельный результат, затем её фрагменты.
-      for (const [cardIndex, card] of slide.cards.entries()) {
-        // Не cardTitle: так называется общий хелпер названия карточки «Теории»
-        const memoTitle = card.title?.trim() || `Карточка ${cardIndex + 1}`;
-
-        if (normalizeSearchText(memoTitle).includes(needle)) {
-          push({
-            contentId: card.id,
-            contentType: 'memoCard',
-            contentLabel: 'Карточка',
-            snippet: makeSnippet(memoTitle, needle),
-          });
-        }
-
-        scanContents(card.contents);
-      }
-
-      return;
-    }
 
     scanContents(slide.contents);
   });

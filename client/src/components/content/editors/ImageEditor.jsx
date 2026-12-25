@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import EditorField, { EditorActions } from './EditorField.jsx';
 import RichInput from './RichInput.jsx';
+import ColorCustomRow from '../../ui/ColorCustomRow.jsx';
 import Icon from '../../ui/Icon.jsx';
 import Modal from '../../ui/Modal.jsx';
+import RecentColors from '../../ui/RecentColors.jsx';
 import { ImageShape } from '../ImageShapes.jsx';
 import { IMAGE_MIME_TYPES, uploadImage } from '../../../api/files.js';
 import { useThemeStore } from '../../../store/themeStore.js';
@@ -16,6 +18,7 @@ import {
 } from '../../../utils/notes.js';
 import { DEFAULT_THEME_COLORS } from '../../../utils/themes.js';
 import {
+  IMAGE_MARKER_SYSTEM_COLORS,
   IMAGE_MARKERS_LIMIT,
   IMAGE_SHAPE_DEFAULT_COLOR,
   IMAGE_SHAPE_FILL_MAX,
@@ -39,10 +42,12 @@ import {
   imageFrameRatio,
   normalizeAspect,
   normalizeCrop,
+  normalizeMarkerColor,
   normalizeShape,
   rectFromPoints,
   removeImageMarker,
   removeImageShape,
+  setImageMarkerColor,
   setImageMarkerText,
   shapeTitle,
   updateImageShape,
@@ -71,16 +76,20 @@ const ALIGN_ICONS = { left: 'alignLeft', center: 'alignCenter', right: 'alignRig
  * не влияет на вид, поэтому редактор об этом подсказывает.
  *
  * Маркеры — интерактивные точки: клик по картинке создаёт маркер в точке клика,
- * клик по маркеру открывает окно «Маркер №X» с текстом и кнопками «Сохранить»
- * и «✕ Удалить». Под превью — список маркеров (первые 50 символов, крестик для
+ * клик по маркеру открывает окно «Маркер №X» с текстом, цветом и кнопками
+ * «Сохранить» и «✕ Удалить». Цвет маркера — «Последние» (общий список
+ * приложения), «Цвета темы», «Цвета системы» и «Свой цвет» (пикер + HEX +
+ * пипетка); без выбора — бирюзовый, как маркер выглядел раньше. Под превью —
+ * список маркеров (номер цветом маркера, первые 50 символов, крестик для
  * удаления, «Добавить маркер» — точка в центре картинки).
  *
  * Рамки выделения (часть 2) — цветные фигуры поверх картинки. «Добавить рамку»
  * открывает меню фигур (прямоугольник, круг, треугольник, стрелка): после выбора
  * фигура рисуется мышью прямо на картинке. Рамка выделяется кликом, тянется за
  * центр, меняет размер за углы и поворачивается за кружок над верхней стороной;
- * Delete удаляет выбранную рамку, Esc отменяет рисование. Цвет — палитры «Цвета
- * темы» и «Цвета системы», заливка 0–100 %, контур 0–4 px.
+ * Delete удаляет выбранную рамку, Esc отменяет рисование. Цвет — «Последние»
+ * (общий список приложения), «Цвета темы», «Цвета системы» и «Свой цвет»
+ * (пикер + HEX + пипетка), заливка 0–100 %, контур 0–4 px.
  *
  * В данных маркер — примечание data.notes с field = 'marker' и координатами x/y,
  * поэтому номера сквозные по слайду, а справка о блоке показывает маркеры
@@ -228,8 +237,11 @@ export default function ImageEditor({ content, onChange, noteOffset = 0 }) {
     window.addEventListener('pointermove', handleMove);
     window.addEventListener('pointerup', handleUp);
   };
-  // Маркеры: клик по картинке — новая точка, клик по точке — правка текста
+  // Маркеры: клик по картинке — новая точка, клик по точке — правка текста и цвета
   const openMarker = (marker) => setMarkerDraft({ ...marker });
+
+  /** Цвет маркера в окне правки (ТЗ «Последние цвета и пипетка», п. 10). */
+  const changeMarkerColor = (color) => setMarkerDraft((current) => (current ? { ...current, color } : current));
 
   const addMarkerAt = (x, y) => {
     if (markers.length >= IMAGE_MARKERS_LIMIT) return;
@@ -268,10 +280,18 @@ export default function ImageEditor({ content, onChange, noteOffset = 0 }) {
       return;
     }
 
+    // Цвет пишется вместе с текстом (ТЗ «Последние цвета и пипетка», п. 10):
+    // «Отмена» в окне отменяет и цвет — маркер остаётся прежним
+    const color = normalizeMarkerColor(marker.color);
+
     update({
       notes: isNew
-        ? addImageMarker(dataRef.current.notes, { ...marker, text })
-        : setImageMarkerText(dataRef.current.notes, markerDraft.id, text),
+        ? addImageMarker(dataRef.current.notes, { ...marker, text, color })
+        : setImageMarkerText(
+            setImageMarkerColor(dataRef.current.notes, markerDraft.id, color),
+            markerDraft.id,
+            text,
+          ),
     });
     setMarkerDraft(null);
   };
@@ -547,12 +567,14 @@ export default function ImageEditor({ content, onChange, noteOffset = 0 }) {
                       }}
                     />
 
+                    {/* Маркеры: цвет — в --marker-color, кружок и номер красятся теми же
+                        правилами, что в просмотре и печати */}
                     {markers.map((marker) => (
                       <button
                         key={marker.id}
                         type="button"
                         className="content-image__marker"
-                        style={{ left: `${marker.x}%`, top: `${marker.y}%` }}
+                        style={{ left: `${marker.x}%`, top: `${marker.y}%`, '--marker-color': marker.color }}
                         aria-label={`Маркер ${numberById.get(marker.id) ?? ''}: ${marker.text}`}
                         onPointerDown={(event) => event.stopPropagation()}
                         onClick={(event) => {
@@ -730,7 +752,12 @@ export default function ImageEditor({ content, onChange, noteOffset = 0 }) {
               <ul className="image-markers__list">
                 {markers.map((marker) => (
                   <li key={marker.id} className="image-markers__item">
-                    <button type="button" className="image-markers__row" onClick={() => openMarker(marker)}>
+                    <button
+                      type="button"
+                      className="image-markers__row"
+                      style={{ '--marker-color': marker.color }}
+                      onClick={() => openMarker(marker)}
+                    >
                       <span className="image-markers__number">{numberById.get(marker.id)}</span>
                       <span className="image-markers__text">{marker.text.slice(0, 50)}</span>
                     </button>
@@ -831,13 +858,24 @@ export default function ImageEditor({ content, onChange, noteOffset = 0 }) {
 
             {selectedShape && (
               <div className="image-shapes__settings">
-                <span className="image-shapes__legend">Цвета темы</span>
-                <div className="image-shapes__swatches">
+                {/* «Последние» — общий список приложения (ТЗ «Последние цвета и пипетка»,
+                    п. 2, 4): пока он пуст, блока нет. Ручной выбор (пипетка, HEX, пикер)
+                    пишется в него сам, «Цвета темы» и «Цвета системы» — нет (п. 3 ТЗ) */}
+                <RecentColors
+                  titleClassName="image-palette__legend"
+                  ariaPrefix="Цвет рамки"
+                  ariaLabel="Последние цвета рамки выделения"
+                  activeColor={selectedShape.color}
+                  onPick={(color) => changeShape({ color })}
+                />
+
+                <span className="image-palette__legend">Цвета темы</span>
+                <div className="image-palette__swatches">
                   {palette.map((color) => (
                     <button
                       key={`theme-${color}`}
                       type="button"
-                      className={`image-shapes__swatch${
+                      className={`image-palette__swatch${
                         selectedShape.color === String(color).toUpperCase() ? ' is-active' : ''
                       }`}
                       style={{ background: color }}
@@ -848,13 +886,13 @@ export default function ImageEditor({ content, onChange, noteOffset = 0 }) {
                   ))}
                 </div>
 
-                <span className="image-shapes__legend">Цвета системы</span>
-                <div className="image-shapes__swatches">
+                <span className="image-palette__legend">Цвета системы</span>
+                <div className="image-palette__swatches">
                   {IMAGE_SHAPE_SYSTEM_COLORS.map((item) => (
                     <button
                       key={`system-${item.value}`}
                       type="button"
-                      className={`image-shapes__swatch${
+                      className={`image-palette__swatch${
                         selectedShape.color === item.value ? ' is-active' : ''
                       }`}
                       style={{ background: item.value }}
@@ -865,6 +903,19 @@ export default function ImageEditor({ content, onChange, noteOffset = 0 }) {
                     />
                   ))}
                 </div>
+
+                {/* Свой цвет: квадрат пикера, HEX и пипетка — общая строка приложения
+                    (ui/ColorCustomRow.jsx), та же, что в «Заливке» и «Рамке». Ручной
+                    выбор уходит в «Последние», пипетка работает как в «Заливке» */}
+                <span className="image-palette__legend">Свой цвет</span>
+                <ColorCustomRow
+                  color={selectedShape.color}
+                  shown={selectedShape.color}
+                  onPick={(hex) => changeShape({ color: hex })}
+                  colorLabel="Свой цвет рамки выделения"
+                  hexLabel="HEX-код рамки выделения"
+                  pipetteLabel="Взять цвет рамки выделения пипеткой"
+                />
 
                 <label className="image-shapes__range">
                   <span>Заливка</span>
@@ -993,6 +1044,73 @@ export default function ImageEditor({ content, onChange, noteOffset = 0 }) {
               autoFocus
               onChange={(event) => setMarkerDraft((current) => ({ ...current, text: event.target.value }))}
             />
+          </EditorField>
+
+          {/* Цвет маркера (ТЗ «Последние цвета и пипетка», п. 10): тот же порядок, что
+              в «Заливке», «Рамке» и у рамок выделения — «Последние», «Цвета темы»,
+              «Цвета системы», «Свой цвет» с пипеткой. Цвет применяется к маркеру по
+              «Сохранить» — вместе с текстом, «Отмена» оставляет маркер прежним */}
+          <EditorField label="Цвет маркера" hint="Кружок и номер на картинке; по умолчанию — бирюзовый">
+            <div className="image-markers__color">
+              <RecentColors
+                titleClassName="image-palette__legend"
+                ariaPrefix="Цвет маркера"
+                ariaLabel="Последние цвета маркера"
+                activeColor={markerDraft.color}
+                onPick={changeMarkerColor}
+              />
+
+              <span className="image-palette__legend">Цвета темы</span>
+              <div className="image-palette__swatches">
+                {palette.map((color) => {
+                  const active = markerDraft.color === String(color).toUpperCase();
+
+                  return (
+                    <button
+                      key={`marker-theme-${color}`}
+                      type="button"
+                      className={`image-palette__swatch${active ? ' is-active' : ''}`}
+                      style={{ background: color }}
+                      aria-label={`Цвет маркера ${color}`}
+                      aria-pressed={active}
+                      onClick={() => changeMarkerColor(color)}
+                    />
+                  );
+                })}
+              </div>
+
+              <span className="image-palette__legend">Цвета системы</span>
+              <div className="image-palette__swatches">
+                {IMAGE_MARKER_SYSTEM_COLORS.map((item) => {
+                  const active = markerDraft.color === item.value;
+
+                  return (
+                    <button
+                      key={`marker-system-${item.value}`}
+                      type="button"
+                      className={`image-palette__swatch${active ? ' is-active' : ''}`}
+                      style={{ background: item.value }}
+                      title={item.name}
+                      aria-label={`Цвет маркера: ${item.name}`}
+                      aria-pressed={active}
+                      onClick={() => changeMarkerColor(item.value)}
+                    />
+                  );
+                })}
+              </div>
+
+              {/* Свой цвет: квадрат пикера, HEX и пипетка — общая строка приложения
+                  (ui/ColorCustomRow.jsx), та же, что в «Заливке» и «Рамке» */}
+              <span className="image-palette__legend">Свой цвет</span>
+              <ColorCustomRow
+                color={markerDraft.color}
+                shown={markerDraft.color}
+                onPick={changeMarkerColor}
+                colorLabel="Свой цвет маркера"
+                hexLabel="HEX-код маркера"
+                pipetteLabel="Взять цвет маркера пипеткой"
+              />
+            </div>
           </EditorField>
         </Modal>
       )}

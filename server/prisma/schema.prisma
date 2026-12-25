@@ -46,7 +46,7 @@ model Course {
 model Block {
   id          String   @id @default(cuid())
   courseId    String
-  type        String // theory | test | memo | glossary
+  type        String // theory | test | glossary
   title       String
   description String?
   coverImage  String?
@@ -60,8 +60,6 @@ model Block {
   questions    TestQuestion[]
   sections     TestSection[]
   testSettings TestSettings?
-  memoSlides   MemoSlide[]
-  memoCells  MemoCell[]
   glossarySections GlossarySection[]
   terms      GlossaryTerm[]
   progress  Progress[]
@@ -199,45 +197,6 @@ model TestPair {
   question TestQuestion @relation(fields: [questionId], references: [id], onDelete: Cascade)
 
   @@index([questionId])
-}
-
-// ---------------------------------------------------------------- Памятка
-// Слайд памятки — верхний уровень: заголовок и порядок. Карточки слайда
-// (MemoCell) лежат в собственной сетке, как раньше; несколько слайдов
-// показываются по одному через содержание.
-model MemoSlide {
-  id          String @id @default(cuid())
-  blockId     String
-  title       String
-  titleFill   Json? // заливка заголовка слайда памятки (ТЗ «Заливка», подзадача 9)
-  titleBorder Json? // рамка заголовка слайда памятки (ТЗ «Рамка», подзадача 9)
-  order       Int    @default(0)
-
-  block Block      @relation(fields: [blockId], references: [id], onDelete: Cascade)
-  cells MemoCell[]
-
-  @@index([blockId])
-  @@index([blockId, order])
-}
-
-model MemoCell {
-  id          String @id @default(cuid())
-  blockId     String
-  slideId     String
-  title       String // простой текст заголовка — для поиска и старых записей
-  titleDoc    Json? // Tiptap JSON форматированного заголовка (ссылки, курсив, выравнивание)
-  titleFill   Json? // заливка заголовка карточки (ТЗ «Заливка», подзадача 9)
-  titleBorder Json? // рамка заголовка карточки (ТЗ «Рамка», подзадача 9)
-  border      Json? // рамка карточки памятки (ТЗ «Рамка», подзадача 9)
-  body        Json // Tiptap JSON или { version: 2, contents: [...] }
-  order       Int    @default(0)
-
-  block Block     @relation(fields: [blockId], references: [id], onDelete: Cascade)
-  slide MemoSlide @relation(fields: [slideId], references: [id], onDelete: Cascade)
-
-  @@index([blockId])
-  @@index([slideId])
-  @@index([slideId, order])
 }
 
 // ---------------------------------------------------------------- Глоссарий

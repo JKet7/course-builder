@@ -10,8 +10,8 @@ import { docToText, getContentTypeLabel, normalizeContentData } from './helpers.
  * поиск по документу (`DocumentSearch`) и справка — поэтому правило имени
  * живёт в одном месте, а не повторяется в каждом компоненте.
  *
- * У «Текста» и «Важного» подпись — начало документа (Tiptap-документ —
- * это не текст, а дерево), у остальных типов — своё поле: alt картинки,
+ * У «Текста» подпись — начало документа (Tiptap-документ — это не текст,
+ * а дерево), у остальных типов — своё поле: alt картинки,
  * подпись видео, заголовок чек-листа, имя файла кода, персонаж диалога.
  * Если поля пустые — название типа («Текст», «Картинка»…).
  */
@@ -22,7 +22,6 @@ export const CONTENT_LABEL_LENGTH = 42;
 /** Подпись по умолчанию, когда у фрагмента нет своего текста. */
 const CONTENT_LABEL_FALLBACKS = {
   text: 'Текст',
-  important: 'Важное',
   image: 'Картинка',
   video: 'Видео',
   table: 'Таблица',
@@ -55,7 +54,6 @@ export function contentLabel(content) {
 
   switch (type) {
     case 'text':
-    case 'important':
       return truncateContentLabel(docToText(data)) || fallback;
 
     case 'image':

@@ -87,18 +87,6 @@ export const COURSE_EXPORT_SELECT = {
           pairs: { orderBy: { order: 'asc' }, select: { left: true, right: true } },
         },
       },
-      memoSlides: {
-        orderBy: [{ order: 'asc' }, { id: 'asc' }],
-        select: {
-          title: true,
-          titleFill: true,
-          titleBorder: true,
-          cells: {
-            orderBy: [{ order: 'asc' }, { id: 'asc' }],
-            select: { title: true, titleDoc: true, titleFill: true, titleBorder: true, border: true, body: true },
-          },
-        },
-      },
       terms: { select: { term: true, definition: true } },
       // Глоссарий с разделами: раздел → термины (со связями и форматированным заголовком).
       glossarySections: {
@@ -143,7 +131,7 @@ export function forEachContent(contents, visit) {
 
 /**
  * Ссылки на файлы в курсе: id файлов и пути /uploads/... (контент, обложки,
- * аудио в телах карточек памятки и глоссария). Контроллер по ним достаёт
+ * аудио в телах терминов глоссария). Контроллер по ним достаёт
  * записи File из БД.
  */
 export function collectFileRefs(course) {
@@ -157,7 +145,7 @@ export function collectFileRefs(course) {
     if (isUploadPath(url)) paths.add(url);
   };
 
-  /** Аудиофрагменты тела карточки (памятка, глоссарий). */
+  /** Аудиофрагменты тела термина (глоссарий). */
   const addBodyFiles = (body) => {
     for (const fragment of body?.contents ?? []) {
       if (fragment?.type === 'audio') addImage(fragment.data);
@@ -174,11 +162,7 @@ export function collectFileRefs(course) {
       });
     }
 
-    // Аудио в телах карточек: запись тоже едет в архив (ТЗ «Аудио», п. 8.1).
-    for (const slide of block.memoSlides ?? []) {
-      for (const cell of slide.cells ?? []) addBodyFiles(cell?.body);
-    }
-
+    // Аудио в телах терминов: запись тоже едет в архив (ТЗ «Аудио», п. 8.1).
     for (const section of block.glossarySections ?? []) {
       for (const term of section.terms ?? []) addBodyFiles(term?.definition);
     }
@@ -199,7 +183,7 @@ export function collectFileRefs(course) {
 }
 
 /**
- * Сколько в курсе аудиофрагментов: слайды теории, карточки памятки, термины
+ * Сколько в курсе аудиофрагментов: слайды теории, термины
  * глоссария. Один и тот же счётчик нужен экспорту (лимит и `stats.audio`) и
  * импорту (ответ клиенту), поэтому функция живёт здесь.
  */
@@ -216,10 +200,6 @@ export function countAudioFragments(blocks = []) {
       });
     }
 
-    for (const slide of block.memoSlides ?? []) {
-      for (const cell of slide.cells ?? []) count += fromBody(cell?.body);
-    }
-
     // У глоссария термины лежат в разделах; плоский список — старые данные.
     const terms = (block.glossarySections ?? []).flatMap((section) => section.terms ?? []);
     for (const term of terms.length > 0 ? terms : block.terms ?? []) count += fromBody(term?.definition);
@@ -229,7 +209,7 @@ export function countAudioFragments(blocks = []) {
 }
 
 /**
- * Тело карточки (памятка, глоссарий): аудиофрагменты получают ссылки на файлы
+ * Тело термина (глоссарий): аудиофрагменты получают ссылки на файлы
  * архива, остальные фрагменты едут как есть.
  */
 function resolveBodyAudio(body, resolveFile) {
@@ -454,22 +434,6 @@ export function buildBlockManifest(block, resolveFile) {
 
       return item;
     });
-  }
-
-  if (block.type === 'memo') {
-    result.memoSlides = block.memoSlides.map((slide) => ({
-      title: slide.title,
-      ...(slide.titleFill ? { titleFill: slide.titleFill } : {}),
-      ...(slide.titleBorder ? { titleBorder: slide.titleBorder } : {}),
-      cells: slide.cells.map((cell) => ({
-        title: cell.title,
-        ...(cell.titleDoc ? { titleDoc: cell.titleDoc } : {}),
-        ...(cell.titleFill ? { titleFill: cell.titleFill } : {}),
-        ...(cell.titleBorder ? { titleBorder: cell.titleBorder } : {}),
-        ...(cell.border ? { border: cell.border } : {}),
-        body: resolveBodyAudio(cell.body, resolveFile),
-      })),
-    }));
   }
 
   if (block.type === 'glossary') {

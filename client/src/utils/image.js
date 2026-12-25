@@ -6,20 +6,32 @@
  * Поэтому маркеры нумеруются вместе с остальными примечаниями слайда
  * (сквозняком), показывают ту же подсказку, что примечания текста, и попадают
  * в «Справку о блоке» — отдельного хранилища и отдельной нумерации не нужно.
+ * Цвет маркера — то же примечание, поле color (ТЗ «Последние цвета и пипетка»,
+ * п. 10): HEX #RRGGBB, по умолчанию «бирюзовый» (так маркер выглядел раньше).
  *
  * Обрезка хранится как доли исходной картинки: { x, y, w, h } в диапазоне 0–1.
  * Свободные пропорции — отношение высоты к ширине (null — натуральные), чтобы
  * картинка одинаково выглядела и в колонке, и в печати.
  */
 
-import { IMAGE_MARKER_FIELD, collectPlainNotes, createNoteId, normalizeNoteText } from './notes.js';
+import {
+  IMAGE_MARKER_DEFAULT_COLOR,
+  IMAGE_MARKER_FIELD,
+  collectPlainNotes,
+  createNoteId,
+  normalizeMarkerColor,
+  normalizeNoteText,
+} from './notes.js';
 import { SYSTEM_COLORS } from './palette.js';
 import { normalizeHex } from './themes.js';
 
-export { IMAGE_MARKER_FIELD };
+export { IMAGE_MARKER_DEFAULT_COLOR, IMAGE_MARKER_FIELD, normalizeMarkerColor };
 
 /** Предел числа маркеров у одной картинки. */
 export const IMAGE_MARKERS_LIMIT = 30;
+
+/** «Цвета системы» для маркера: тот же набор с названиями, что у рамок выделения. */
+export const IMAGE_MARKER_SYSTEM_COLORS = SYSTEM_COLORS;
 
 /** Ширина картинки в колонке, %: от 10 до 100. */
 export const IMAGE_WIDTH_MIN = 10;
@@ -110,8 +122,8 @@ export function collectImageMarkers(data) {
   return collectPlainNotes(data).filter((note) => note.field === IMAGE_MARKER_FIELD);
 }
 
-/** Новый маркер в точке (x, y) — проценты от картинки. */
-export function createImageMarker({ x = 50, y = 50, text = '' } = {}) {
+/** Новый маркер в точке (x, y) — проценты от картинки; цвет по умолчанию бирюзовый. */
+export function createImageMarker({ x = 50, y = 50, text = '', color = IMAGE_MARKER_DEFAULT_COLOR } = {}) {
   return {
     id: createNoteId(),
     text: normalizeNoteText(text),
@@ -122,6 +134,7 @@ export function createImageMarker({ x = 50, y = 50, text = '' } = {}) {
     word: '',
     x: clampMarkerPoint(x),
     y: clampMarkerPoint(y),
+    color: normalizeMarkerColor(color),
   };
 }
 
@@ -141,6 +154,16 @@ export function setImageMarkerText(notes, markerId, rawText) {
   const text = normalizeNoteText(rawText);
   if (!text) return list.filter((note) => note.id !== markerId);
   return list.map((note) => (note.id === markerId ? { ...note, text } : note));
+}
+
+/**
+ * Цвет маркера (ТЗ «Последние цвета и пипетка», п. 10): HEX из «Последних»,
+ * «Цветов темы», «Цветов системы» или «Своего цвета» с пипеткой; без цвета —
+ * бирюзовый по умолчанию (как у маркеров, созданных до выбора цвета).
+ */
+export function setImageMarkerColor(notes, markerId, rawColor) {
+  const color = normalizeMarkerColor(rawColor);
+  return (notes ?? []).map((note) => (note.id === markerId ? { ...note, color } : note));
 }
 
 /** Переместить маркер: координаты в процентах, с ограничением по краям. */

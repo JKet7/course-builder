@@ -117,8 +117,6 @@ const gridColumns = [
   ['глоссарий: термины, термин и содержание в одну колонку', tablet, '.glossary-layout'],
   ['курсы: карточки в одну колонку', phone, '.course-grid'],
   ['курс: список блоков и превью в одну колонку', tablet, '.course-layout'],
-  ['памятка: слайд и содержание в одну колонку', tablet, '.memo-layout'],
-  ['памятка: карточки слайда в одну колонку', phone, '.memo-grid'],
 ];
 
 /** Одна колонка: `1fr` или `minmax(0, 1fr)`, но не `repeat(...)`. */
@@ -135,12 +133,6 @@ for (const [name, scope, selector] of gridColumns) {
     body === null ? `правило ${selector} не найдено` : `grid-template-columns: ${valueOf(body, 'grid-template-columns')}`,
   );
 }
-
-check(
-  'памятка: на планшете содержание уходит под слайд',
-  has(rule(tablet, '.memo__side'), 'position', 'static'),
-  rule(tablet, '.memo__side'),
-);
 
 check(
   'чек-лист: две колонки складываются в одну',
@@ -342,8 +334,7 @@ check(
   'внутренние переходы: цель не прячется под шапкой и тулбаром',
   headerMargins.length >= 1 &&
     globals.includes('[data-content-id],') &&
-    globals.includes('[data-term-id],') &&
-    globals.includes('[data-memo-id]'),
+    globals.includes('[data-term-id]'),
   `scroll-margin-top с var(--app-header-h) и var(--toolbar-h): ${headerMargins.length}`,
 );
 
@@ -571,7 +562,6 @@ const blockPreviewSource = read('src/components/block/BlockPreview.jsx');
 const blockColors = [
   ['blue', '--color-block-theory'],
   ['green', '--color-block-test'],
-  ['orange', '--color-block-memo'],
   ['purple', '--color-block-glossary'],
 ];
 
@@ -723,7 +713,7 @@ check(
 );
 
 // Карточка тоже точка «Содержания» (ТЗ «Карточка», п. 4.3): цвет — из темы
-const contentTypes = ['text', 'important', 'image', 'video', 'table', 'checklist', 'code', 'replica', 'audio', 'card'];
+const contentTypes = ['text', 'image', 'video', 'table', 'checklist', 'code', 'replica', 'audio', 'card'];
 
 check(
   'содержание слайда: цвет точки — по типу фрагмента, из переменных темы',

@@ -1,5 +1,5 @@
 // Проверки типа контента «Аудио» (ТЗ «Аудио»): нормализация data, белый список
-// MIME, черновик без ссылки, тело карточки «Глоссарий»/«Памятка» и то, что тест
+// MIME, черновик без ссылки, тело термина «Глоссарий» и то, что тест
 // аудио не принимает. Чистые функции server/src/utils — сервер и БД не нужны.
 //
 // Запуск: node scripts/check-audio.mjs
@@ -43,8 +43,8 @@ const MP3 = {
 
 check('audio: есть в списке типов контента', CONTENT_TYPES.includes('audio'), CONTENT_TYPES.join(', '));
 check(
-  'audio: фрагменты контента живут в теории, памятке и глоссарии',
-  CONTENT_BLOCK_TYPES.join(',') === 'theory,memo,glossary',
+  'audio: фрагменты контента живут в теории и глоссарии',
+  CONTENT_BLOCK_TYPES.join(',') === 'theory,glossary',
   CONTENT_BLOCK_TYPES.join(','),
 );
 check('audio: в тесте фрагментов контента нет (аудио туда не добавить)', !CONTENT_BLOCK_TYPES.includes('test'));
@@ -124,7 +124,6 @@ const extra = okData({
   links: [{ id: 'l1', href: 'https://example.com', field: 'title' }],
   caption: 'старое поле',
   width: 50,
-  important: { radius: 10 },
 });
 check(
   'audio: лишние поля отбрасываются (notes, links, caption, width)',
@@ -217,7 +216,7 @@ for (const align of ['top', 'justify', '', 'LEFT']) {
 const badAlign = normalize({ url: '/uploads/a.mp3', align: 'top' });
 check('audio: текст ошибки выравнивания понятен', /Выравнивание/.test(badAlign.message ?? ''), badAlign.message);
 
-// --- Глоссарий и памятка: тело карточки (contentBody v2) ---------------------
+// --- Глоссарий: тело термина (contentBody v2) --------------------------------
 
 const body = normalizeContentBody({
   version: 2,
@@ -232,7 +231,7 @@ const body = normalizeContentBody({
   ],
 });
 check(
-  'audio: глоссарий/памятка принимают фрагмент аудио',
+  'audio: глоссарий принимает фрагмент аудио',
   body.ok && body.body.contents.length === 2,
   body.message ?? JSON.stringify(body.body?.contents?.length),
 );

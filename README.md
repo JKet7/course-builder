@@ -141,13 +141,14 @@ cd client && npm run check:search      # поиск по документу: п�
 cd client && npm run check:audio       # аудио: волна, форматы, длительность, зеркало helpers (без браузера)
 cd client && npm run check:fill        # заливка: кнопка, палитра, фрагменты, таблица, заголовки, печать (jsdom)
 cd client && npm run check:border      # рамка: кнопка, палитра, выделенный текст, чтение, тёмная тема, печать (jsdom)
+cd client && npm run check:recent      # «Последние цвета» и пипетка во всех 14 палитрах (jsdom)
 cd client && npm run build
 ```
 
 ## Структура
 
 - `server/src` — Express: `app.js` (сборка приложения), `index.js` (запуск), `controllers/`, `routes/`, `middleware/`, `utils/`.
-- `client/src` — React: `api/axios.js`, `api/files.js` (загрузка картинок, видео и аудио), `store/` (auth, ui, editor, note, link, help, course, block, content, test, memo, glossary, theme, print, fill), `pages/`, `utils/` (helpers, csv, table, image, audio, audioPlayer, testDraft, themes, search, listNumbering, notes, links, plainText, code, dialog, router, fill, palette, contentLabel, card), `components/ui/` (Button, Input, Icon, Menu, Modal, ConfirmModal), `components/course/` (CourseCard, CourseGrid, CourseModal, AddCourseCard), `components/block/` (BlockCard, BlockList, BlockPreview, BlockSettingsModal, BlockPlaceholder, HelpModal), `components/editor/` (TheoryBlock, DocumentSearch, SlideOutline, useActiveContent, TestBlock, MemoBlock, GlossaryBlock, SlideGrid, Navigation, TiptapEditor, `extensions/` — многоуровневые списки, примечания и ссылки, `toolbar/` — в том числе `LinksGroup.jsx` и `LinkDialog.jsx`), `components/layout/` (Header, ModeToggle, BackLink), `components/test/`, `components/memo/`, `components/glossary/`, `components/theme/` (ThemeCard, ThemeEditor, ColorField, ThemePreview), `components/content/` (ContentRenderer, ContentEditor, AudioBubble, DialogView, CodeSurface, RichText, NoteTip, useAutoSave, useInternalLink, `editors/` — Image, Video, Audio, Table, CellEditor, Checklist, Code, Dialog, RichInput, Card), `styles/`.
+- `client/src` — React: `api/axios.js`, `api/files.js` (загрузка картинок, видео и аудио), `store/` (auth, ui, editor, note, link, help, course, block, content, test, memo, glossary, theme, print, fill, recentColors), `pages/`, `utils/` (helpers, csv, table, image, audio, audioPlayer, testDraft, themes, search, listNumbering, notes, links, plainText, code, dialog, router, fill, palette, contentLabel, card, recentColors, eyeDropper), `components/ui/` (Button, Input, Icon, Menu, Modal, ConfirmModal, RecentColors, ColorPipette, ColorCustomRow), `components/course/` (CourseCard, CourseGrid, CourseModal, AddCourseCard), `components/block/` (BlockCard, BlockList, BlockPreview, BlockSettingsModal, BlockPlaceholder, HelpModal), `components/editor/` (TheoryBlock, DocumentSearch, SlideOutline, useActiveContent, TestBlock, MemoBlock, GlossaryBlock, SlideGrid, Navigation, TiptapEditor, `extensions/` — многоуровневые списки, примечания и ссылки, `toolbar/` — в том числе `LinksGroup.jsx` и `LinkDialog.jsx`), `components/layout/` (Header, ModeToggle, BackLink), `components/test/`, `components/memo/`, `components/glossary/`, `components/theme/` (ThemeCard, ThemeEditor, ColorField, ThemePreview), `components/content/` (ContentRenderer, ContentEditor, AudioBubble, DialogView, CodeSurface, RichText, NoteTip, useAutoSave, useInternalLink, `editors/` — Image, Video, Audio, Table, CellEditor, Checklist, Code, Dialog, RichInput, Card), `styles/`.
 
 ## Модалки
 
@@ -1662,9 +1663,10 @@ CSS — `styles/globals.css`: `.block-item--view { border-width: 2px }`, цве�
 `components/editor/toolbar/FillGroup.jsx` — одна кнопка с ведром и каплей, полоска цвета
 под ведром и подсказка (`Заливка: #RRGGBB`, `Заливка: #FFFFFF → #000000`,
 `Заливка: без заливки`, `Заливка: по умолчанию` для неактивной кнопки). Палитра:
-«Цвета темы» (10 цветов активной темы), «Цвета системы» (8), «Без заливки», свой цвет
-(пипетка и HEX-поле), градиент (второй цвет и четыре направления), ползунок прозрачности
-0–100 %. Клавиатура: стрелки, Tab не уводит из палитры, Esc закрывает и возвращает фокус
+«Последние» (общий список, см. «Последние цвета и пипетка»), «Цвета темы» (10 цветов
+активной темы), «Цвета системы» (8), «Без заливки», свой цвет (пипетка и HEX-поле),
+градиент (второй цвет и четыре направления), ползунок прозрачности 0–100 %. Клавиатура:
+стрелки, Tab не уводит из палитры, Esc закрывает и возвращает фокус
 на кнопку. Последний выбранный цвет помнит `store/fillStore.js`
 (`localStorage` — `course-builder:fill:last`).
 
@@ -1808,10 +1810,11 @@ apply })`); клик мимо снимает цель (`clearTarget`). Виды 
 места неактивна (п. 1.4, 1.5 ТЗ). Место без рамки показывает последние
 толщину, скругление и тип линии из `last`, а цвет — пустым.
 
-`BorderPalette.jsx` — «Цвета темы» (10 цветов активной темы), «Цвета системы»
-(8), свой цвет (пипетка и HEX-поле: битый HEX подсвечивается `is-invalid` и не
-уходит в место), толщина 1–2 px, скругление 8–12 px, тип линии (сплошная /
-пунктир / точка) и «Без рамки» — снимает рамку и закрывает панель. Фон в
+`BorderPalette.jsx` — «Последние» (общий список, см. «Последние цвета и пипетка»),
+«Цвета темы» (10 цветов активной темы), «Цвета системы» (8), свой цвет (пипетка и
+HEX-поле: битый HEX подсвечивается `is-invalid` и не уходит в место), толщина 1–2 px,
+скругление 8–12 px, тип линии (сплошная / пунктир / точка) и «Без рамки» — снимает
+рамку и закрывает панель. Фон в
 палитре не настраивается (п. 2.2 ТЗ) — им занимается «Заливка». Выбор из
 палитры применяется сразу и запоминается; «Без рамки» не стирает последние
 цвет и настройки. Клавиатура — как у остальных панелей `ToolbarDropdown`
@@ -2077,5 +2080,181 @@ props: `withFreshOutlineTitles(draft, fresh)` берёт `outlineTitle` свое
   подкарточка, `flattenSlideCards`.
 - `server/scripts/check-duplicate.mjs` — « (копия)» у своего имени пункта и
   пустое имя копии.
+
+## Последние цвета и пипетка
+
+ТЗ «Последние цвета и пипетка»: в любом месте, где выбирают цвет, сверху идёт блок
+«Последние» (до 10 цветов, которые пользователь выбрал сам), а рядом с полем HEX —
+кнопка-пипетка. Список один на всё приложение и один на пользователя в этом браузере:
+цвет, взятый пипеткой в «Заливке», виден и в «Цвете текста», и в «Рамке», и в темах
+оформления, и у маркеров картинки. Всего 14 мест (п. 5 ТЗ) — они перечислены ниже.
+
+### Список и хранение
+
+`client/src/utils/recentColors.js` — модуль без React: сам читает и пишет `localStorage`,
+поэтому список переживает перезагрузку страницы (п. 11 ТЗ). Ключ хранения один на
+приложение — `course-builder:recent-colors`; на сервер «Последние» не переносятся
+(п. 7, 9 ТЗ). Лимит `RECENT_LIMIT = 10` жёсткий, не настраивается (п. 4 ТЗ).
+
+Функции: `normalizeRecentColor` (только `#RRGGBB`; короткая запись `#abc` раскрывается в
+`#AABBCC` через `normalizeHex` из `utils/themes.js`, мусор отбрасывается),
+`normalizeRecentColors` (без мусора, без повторов, не длиннее 10), `readRecentColors` /
+`writeRecentColors` и `addRecentColors` (несколько цветов сразу — стопы градиента) с
+обёрткой `addRecentColor`.
+
+Правила списка (п. 4 ТЗ): последний выбранный — первый в ряду; повтор не создаёт
+дубликат, а поднимает цвет на первое место; 11-й цвет вытесняет самый старый. Битый
+JSON, не-список или пустое хранилище — пустой список, приложение не падает (п. 7 ТЗ).
+
+### Стор и общие компоненты
+
+- `client/src/store/recentColorsStore.js` — zustand: `colors`, `addColor`, `addColors`,
+  `reload` (перечитать `localStorage`). Хранение остаётся в утилите, стор только держит
+  список в React и не перерисовывает палитры, если список не изменился.
+- `client/src/utils/eyeDropper.js` — обёртка `EyeDropper API`: `supportsEyeDropper()` и
+  `pickScreenColor()` → `{ ok, color, message }`. Отмена пипетки (Esc, `AbortError`)
+  проходит молча, браузер без поддержки получает `EYE_DROPPER_UNSUPPORTED` («Браузер не
+  поддерживает пипетку. Введите HEX-код вручную.»), сбой — `EYE_DROPPER_FAILED`.
+- `client/src/components/ui/RecentColors.jsx` — блок «Последние»: пока список пуст, блока
+  нет вовсе (пустых квадратиков не бывает), кнопки «Очистить» нет. Клик по цвету
+  применяет его и поднимает на первое место; активный цвет помечен `is-active` и
+  `aria-pressed`. Подписи и классы переопределяются (`label`, `ariaLabel`, `ariaPrefix`,
+  `activeColor`, `titleClassName`, `gridClassName`, `className`), поэтому в «Заливке»
+  заголовок блока — `.tool-fill__label`, в темах — `.color-field__recent`, а в окне
+  маркера — свой отступ.
+- `client/src/components/ui/ColorPipette.jsx` — кнопка `.tool-pipette` со значком
+  `eyedropper` (`Pipette` из lucide-react, `components/ui/Icon.jsx`). Без поддержки
+  пипетки кнопка не скрывается (п. 6 ТЗ): при клике под строкой появляется сообщение
+  `.tool-pipette__message` (`role="status"`), а ввод HEX рядом остаётся запасным
+  вариантом.
+- `client/src/components/ui/ColorCustomRow.jsx` — строка «Свой цвет»: квадрат нативного
+  пикера, поле HEX и кнопка-пипетка. Ручной выбор (пикер, HEX, пипетка) сразу уходит в
+  «Последние»; `onRemember` позволяет палитре решить самой (градиент пишет оба стопа),
+  `remember={false}` отключает запись. Недописанный HEX в поле не остаётся, короткая
+  запись `#abc` запоминается при уходе из поля, а простой Tab через поле цвет не пишет —
+  ref `edited` помнит, правил ли человек поле руками.
+- Стили (`styles/globals.css`): `.tool-recent`, `.tool-recent__grid`,
+  `.tool-recent__swatch` (`is-active`), `.tool-pipette` (`:disabled`, `:focus-visible`),
+  `.tool-pipette__message` и общая строка `.tool-colors__row` / `__color` / `__hex`
+  (`is-invalid`) вместо прежних `.tool-fill__row` и `.tool-border__row` — ради неё строка
+  «Свой цвет» в «Заливке» и «Рамке» выглядит одинаково. Ещё в теме: `.color-field__row`,
+  `.color-field__recent`, `.color-field__pipette`, `.color-field__swatch-item`,
+  `.theme-editor__recent`, `.image-markers__color` и общие классы палитры картинки
+  `.image-palette__legend` / `__swatches` / `__swatch` (`is-active`, вместо
+  `.image-shapes__*`).
+
+### Что попадает в «Последние»
+
+Попадает только выбор самого пользователя (п. 3 ТЗ): пипетка, HEX, набранный целиком
+(`#RRGGBB` — сразу, короткая запись — при уходе из поля), квадрат пикера, клик по
+«Последним» и стопы градиента. В «Заливке» при включённом градиенте выбор основного
+цвета пишет оба стопа (`[hex, color2 || '#FFFFFF']`), а второго — `[color, hex]`
+(п. 3, 8 ТЗ).
+
+Не попадает: выбор из «Цветов темы» и «Цветов системы», «Без заливки» / «Без рамки»,
+сброс на цвет по умолчанию и цвета активной темы оформления. Прозрачность в «Последние»
+не входит — только сам цвет (п. 8 ТЗ).
+
+### 14 мест (п. 5 ТЗ)
+
+| № | Место | Компонент |
+|---|---|---|
+| 1 | Цвет текста (тулбар) | `FormatGroup.jsx` — «Последние» и «Свой цвет» |
+| 2 | Выделение цветом (тулбар) | `FormatGroup.jsx` — та же палитра, метка `highlight` |
+| 3 | «Важное» — фон | «Заливка», `FillPalette.jsx` |
+| 4 | «Важное» — рамка | «Рамка», `BorderPalette.jsx` |
+| 5 | Заливка фрагмента (и медиа, таблицы, заголовков) | `FillPalette.jsx` |
+| 6 | Рамка фрагмента (и медиа, таблицы, заголовков) | `BorderPalette.jsx` |
+| 7 | Рамка карточки (`data.cardBorder`) | `BorderPalette.jsx` |
+| 8 | Темы оформления: 6 ролей цвета | `ColorField.jsx` |
+| 9 | Темы оформления: 10 цветов палитры «Цвета темы» | `ColorField.jsx compact` в `ThemeEditor.jsx` |
+| 10 | Маркеры на картинке | `ImageEditor.jsx`, окно «Маркер №X» |
+| 11 | Рамки выделения на картинке — цвет фигуры | `ImageEditor.jsx`, панель «Рамки выделения» |
+| 12 | Реплика диалога — облачко | `FillPalette.jsx` |
+| 13 | Реплика диалога — рамка | `BorderPalette.jsx` |
+| 14 | Текст и ячейка в таблице | `FormatGroup.jsx` (текст), `FillPalette.jsx` (ячейка) |
+
+### «Заливка», «Рамка» и тулбар
+
+`FillPalette.jsx`: «Последние» — первым блоком, выше «Цветов темы»; клик по цвету
+применяет его к месту через `onPick`, как и любой другой выбор, поэтому Ctrl+Z и «Без
+заливки» сразу видны в самой палитре. Строка «Свой цвет» — общая `ColorCustomRow` с
+`onRemember={rememberColor}`.
+
+`BorderPalette.jsx` — то же самое: «Последние» сверху, «Цвета темы», «Цвета системы»,
+«Свой цвет» (`ColorCustomRow`), ниже толщина, скругление, тип линии и «Без рамки». Выбор
+темы, системы и «Без рамки» в «Последние» не пишут.
+
+`FormatGroup.jsx`: палитры «Цвет текста» и «Выделение цветом» собраны из тех же общих
+блоков — «Последние», «Цвета темы» (10 цветов активной темы), «Цвета системы» (8),
+«Свой цвет» (`ColorCustomRow`); выбранный цвет помечен `is-active`. Та же панель
+работает и когда курсор стоит в ячейке таблицы, поэтому цвет текста в ячейке попадает в
+«Последние» так же, как в обычном тексте.
+
+### Темы оформления: 16 полей
+
+`ColorField.jsx` получил кнопку-пипетку у каждого поля (6 ролей и 10 свотчей палитры —
+всего 16) и блок «Последние», но показывает его только у того поля, которое правят
+сейчас (`active` + `onActivate`; `ThemeEditor.jsx` следит за `activeField`). В форме
+темы 16 одинаковых списков были бы нечитаемы, поэтому список один: у активной роли он
+под полем (`.color-field__recent`), у свотча палитры — один на всю палитру
+(`.theme-editor__recent`, активный свотч выбирается по `activePaletteIndex`).
+
+Ручной ввод HEX запоминается, когда набраны все 7 знаков или при уходе из поля; Tab через
+поле ничего не пишет. Клик по «Последним» пишет цвет в черновик формы (`onChange`), а на
+первое место его поднимает сам `RecentColors`; «Сохранить» отправляет уже этот цвет.
+
+### Картинка: маркеры и рамки выделения
+
+Палитра рамок выделения (`ImageEditor.jsx`, панель «Рамки выделения») — та же, что в
+«Заливке»: «Последние», «Цвета темы», «Цвета системы», «Свой цвет» (`ColorCustomRow`:
+пипетка и HEX). Выбор из «Цветов темы» и «Цветов системы» в «Последние» не пишет,
+пипетка, HEX и клик по «Последним» — пишут.
+
+Маркеры (п. 10 ТЗ): у маркера картинки появился цвет — это всё то же примечание
+`data.notes[]` с `field = 'marker'`, поле `color` (`#RRGGBB`).
+
+- `client/src/utils/notes.js`: `IMAGE_MARKER_DEFAULT_COLOR = '#0D9488'` (бирюзовый — так
+  маркер выглядел раньше), `normalizeMarkerColor` (короткая запись раскрывается, мусор и
+  пустое значение — бирюзовый), `normalizePlainNote` добавляет `color` только маркеру — у
+  примечаний текста, подписи и ячейки цвета нет.
+- `client/src/utils/image.js`: `createImageMarker({ x, y, text, color })`,
+  `setImageMarkerColor(notes, markerId, rawColor)`, `IMAGE_MARKER_SYSTEM_COLORS =
+  SYSTEM_COLORS`.
+- `server/src/utils/content.js` повторяет правила: `IMAGE_MARKER_DEFAULT_COLOR`,
+  `normalizeMarkerColor`, `color` в `normalizeNotes` у маркеров (у остальных примечаний
+  цвета нет).
+- Окно «Маркер №X»: текст до 300 символов и палитра «Последние», «Цвета темы», «Цвета
+  системы», «Свой цвет» (`ColorCustomRow`). Цвет применяется к черновику окна:
+  «Сохранить» пишет его в `data.notes[].color` (`addImageMarker` / `setImageMarkerColor`),
+  «Отмена» маркер не меняет — но выбранный цвет остаётся в «Последних».
+- Чтение и печать: `.content-image__marker` получает `--marker-color` из `marker.color`
+  (`ImageEditor.jsx`, `ContentRenderer.jsx`), поэтому кружок и номер в чтении того же
+  цвета, что в редакторе; в списке маркеров под превью номер тоже цветом маркера
+  (`.image-markers__number`). В `styles/print.css` у `.content-image__marker` и
+  `.content-image__marker-number` стоит `print-color-adjust: exact`, а жёсткий `#111` из
+  печати убран — маркер печатается своим цветом.
+- «Справка о блоке» (`server/src/utils/help.js`) по-прежнему показывает текст и место
+  маркера (слайд, номер) — цвет ей не мешает.
+
+### Проверки «Последних цветов» и пипетки
+
+- `client/scripts/recent-check.mjs` (`npm run check:recent`) — 128 проверок в jsdom:
+  утилиты (лимит, порядок, повторы, вытеснение, битый `localStorage`), обёртка пипетки
+  (нет API, Esc, сбой, мусор), стор, блок «Последние» (пустой — не рисуется, порядок,
+  `is-active`, клик), кнопка-пипетка (подпись, сообщение, отмена, `disabled`), строка «Свой
+  цвет» (HEX, короткая запись, Tab, `onRemember` / `remember={false}`), «Заливка»
+  (порядок блоков, оба стопа градиента, «Без заливки»), «Рамка», 16 полей темы (6 ролей и
+  10 свотчей, один блок «Последних»), окно маркера и панель рамок картинки. Отдельно —
+  аудит исходников: ключ хранилища встречается только в `utils/recentColors.js`,
+  `addColor*` зовут только общие компоненты, «Заливка» и роли темы, места 1–14 не
+  дублируют пипетку — она только в общих компонентах, стили `.tool-recent*` и
+  `.tool-pipette*` на месте.
+- `server/scripts/check-image.mjs` — 41 проверка, в том числе цвет маркера: сохранение,
+  короткая запись, без цвета и мусор — бирюзовый, у примечания подписи цвета нет, справка
+  показывает маркер как раньше.
+- Прогон после подзадач 1–11: `check:recent` — 128/128, `check:fill` — 179/179,
+  `check:border` — 82/82, `check:theme` — 26/26, `check:render` — 677/677, `check:editor` —
+  294/294, `check-image` — 41/41, `npm run build` — успешно.
 
 

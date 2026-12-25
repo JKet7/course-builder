@@ -45,7 +45,7 @@ const course = courseRes.body?.course;
 check('POST /courses для блоков -> 201', courseRes.status === 201 && Boolean(course?.id), courseRes);
 
 // ===== создание блоков всех типов =====
-const types = ['theory', 'test', 'memo', 'glossary'];
+const types = ['theory', 'test', 'glossary'];
 const blocks = [];
 
 for (const [index, type] of types.entries()) {
@@ -69,6 +69,14 @@ const badType = await req('/api/blocks', {
 });
 check('POST /blocks с типом video -> 400 + errors.type', badType.status === 400 && Boolean(badType.body?.errors?.type), badType);
 
+// Блок «Памятка» удалён из продукта — тип memo отклоняется
+const memoType = await req('/api/blocks', {
+  method: 'POST',
+  token,
+  body: { courseId: course.id, type: 'memo', title: 'Памятка' },
+});
+check('POST /blocks с типом memo -> 400 + errors.type', memoType.status === 400 && Boolean(memoType.body?.errors?.type), memoType);
+
 const badTitle = await req('/api/blocks', {
   method: 'POST',
   token,
@@ -86,9 +94,9 @@ check('POST /blocks в неизвестный курс -> 404', badCourse.status
 // ===== чтение =====
 const list = await req(`/api/blocks?courseId=${course.id}`, { token });
 check(
-  'GET /blocks?courseId -> 4 блока по порядку',
+  'GET /blocks?courseId -> 3 блока по порядку',
   list.status === 200 &&
-    list.body?.blocks?.length === 4 &&
+    list.body?.blocks?.length === 3 &&
     list.body.blocks.map((b) => b.type).join(',') === types.join(','),
   list.body?.blocks?.map((b) => ({ type: b.type, order: b.order })),
 );
@@ -130,7 +138,7 @@ check('PUT /blocks/:id без полей -> 400', emptyUpdate.status === 400, em
 
 // тип занятого блока менять нельзя
 await prisma.theorySlide.create({ data: { blockId: blocks[0].id, title: 'Слайд', order: 0 } });
-const lockedType = await req(`/api/blocks/${blocks[0].id}`, { method: 'PUT', token, body: { type: 'memo' } });
+const lockedType = await req(`/api/blocks/${blocks[0].id}`, { method: 'PUT', token, body: { type: 'test' } });
 check(
   'PUT /blocks/:id смена типа с контентом -> 400 + errors.type',
   lockedType.status === 400 && Boolean(lockedType.body?.errors?.type),
@@ -175,7 +183,7 @@ const removed = await req(`/api/blocks/${blocks[1].id}`, { method: 'DELETE', tok
 check('DELETE /blocks/:id -> 200', removed.status === 200 && removed.body?.ok === true, removed);
 
 const afterDelete = await req(`/api/blocks?courseId=${course.id}`, { token });
-check('после удаления осталось 3 блока', afterDelete.body?.blocks?.length === 3, afterDelete.body?.blocks?.length);
+check('после удаления осталось 2 блока', afterDelete.body?.blocks?.length === 2, afterDelete.body?.blocks?.length);
 
 check(
   'DELETE /blocks/:id повторно -> 404',
@@ -189,8 +197,8 @@ const auditRows = await prisma.auditLog.findMany({
   select: { action: true, entityId: true, userId: true },
 });
 check(
-  'audit: 4 create + 1 delete по блокам',
-  auditRows.filter((row) => row.action === 'create').length === 4 &&
+  'audit: 3 create + 1 delete по блокам',
+  auditRows.filter((row) => row.action === 'create').length === 3 &&
     auditRows.filter((row) => row.action === 'delete').length === 1,
   auditRows.map((row) => row.action),
 );

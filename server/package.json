@@ -11,6 +11,7 @@
     "db:seed": "prisma db seed",
     "db:check": "node scripts/check-db.js",
     "migrate:cards": "node scripts/migrate-cards.mjs",
+    "migrate:drop-important": "node scripts/migrate-drop-important.mjs",
     "check:table": "node scripts/check-table.mjs",
     "check:image": "node scripts/check-image.mjs",
     "check:audio": "node scripts/check-audio.mjs",

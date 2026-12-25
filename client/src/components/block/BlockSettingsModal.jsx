@@ -15,7 +15,6 @@ const COVER_MAX = 500;
 const TYPE_HINTS = {
   theory: 'Слайды: текст, картинки, видео, таблицы',
   test: 'Вопросы: один/несколько ответов, соответствие, карточки',
-  memo: 'Слайды-памятки для повторения',
   glossary: 'Термины и определения с поиском',
 };
 
@@ -43,7 +42,7 @@ function validateBlock(values) {
   return errors;
 }
 
-/** Выбор типа блока — четыре плитки вместо выпадающего списка. */
+/** Выбор типа блока — три плитки вместо выпадающего списка. */
 function TypePicker({ value, onChange, disabled, error }) {
   return (
     <div className="field">

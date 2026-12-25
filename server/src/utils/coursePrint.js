@@ -6,7 +6,7 @@ import { QUESTION_SELECT } from './questions.js';
  * Это read-model: тот же порядок, что у CRUD-эндпоинтов (массивы вместо `order`),
  * без `_count`, а у блока — только содержимое его типа. Клиент рендерит документ
  * целиком, поэтому содержимое всех блоков приходит одним запросом — без N+1
- * на слайды, вопросы, памятку и глоссарий.
+ * на слайды, вопросы и глоссарий.
  */
 
 /** Только то, что реально печатается: тип, ширина и данные фрагмента. */
@@ -28,29 +28,6 @@ const PRINT_SLIDE_SELECT = {
   contents: {
     orderBy: [{ order: 'asc' }, { createdAt: 'asc' }],
     select: PRINT_CONTENT_SELECT,
-  },
-};
-
-const PRINT_MEMO_CELL_SELECT = {
-  id: true,
-  title: true,
-  titleDoc: true,
-  titleFill: true,
-  titleBorder: true,
-  border: true,
-  body: true,
-  order: true,
-};
-
-const PRINT_MEMO_SLIDE_SELECT = {
-  id: true,
-  title: true,
-  titleFill: true,
-  titleBorder: true,
-  order: true,
-  cells: {
-    orderBy: [{ order: 'asc' }, { id: 'asc' }],
-    select: PRINT_MEMO_CELL_SELECT,
   },
 };
 
@@ -87,7 +64,6 @@ const PRINT_BLOCK_SELECT = {
   order: true,
   slides: { orderBy: [{ order: 'asc' }, { id: 'asc' }], select: PRINT_SLIDE_SELECT },
   questions: { orderBy: [{ order: 'asc' }], select: QUESTION_SELECT },
-  memoSlides: { orderBy: [{ order: 'asc' }, { id: 'asc' }], select: PRINT_MEMO_SLIDE_SELECT },
   glossarySections: {
     orderBy: [{ order: 'asc' }, { id: 'asc' }],
     select: PRINT_GLOSSARY_SECTION_SELECT,
@@ -179,18 +155,6 @@ function toPrintBlock(block) {
       };
     case 'test':
       return { ...base, questions: block.questions ?? [] };
-    case 'memo':
-      return {
-        ...base,
-        memoSlides: (block.memoSlides ?? []).map((slide) => ({
-          id: slide.id,
-          title: slide.title,
-          titleFill: slide.titleFill ?? null,
-          titleBorder: slide.titleBorder ?? null,
-          order: slide.order,
-          cells: slide.cells ?? [],
-        })),
-      };
     case 'glossary':
       return {
         ...base,

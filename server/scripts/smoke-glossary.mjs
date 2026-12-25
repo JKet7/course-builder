@@ -158,17 +158,17 @@ function legacyArchive(manifest) {
   return zip.toBuffer();
 }
 
-// ===== подготовка: курс, два глоссария, памятка и чужой курс =====
+// ===== подготовка: курс, два глоссария, блок теории и чужой курс =====
 const course = await createCourse(`${TEST_PREFIX} основной`);
 const block = await createBlock(course.id, 'glossary', 'Глоссарий');
 const freshBlock = await createBlock(course.id, 'glossary', 'Глоссарий без разделов');
-const memoBlock = await createBlock(course.id, 'memo', 'Памятка');
+const theoryBlock = await createBlock(course.id, 'theory', 'Теория');
 const otherCourse = await createCourse(`${TEST_PREFIX} чужой`);
 const otherBlock = await createBlock(otherCourse.id, 'glossary', 'Чужой глоссарий');
 check(
   'созданы курсы и блоки',
-  Boolean(course?.id && block?.id && freshBlock?.id && memoBlock?.id && otherBlock?.id),
-  { course, block, freshBlock, memoBlock, otherBlock },
+  Boolean(course?.id && block?.id && freshBlock?.id && theoryBlock?.id && otherBlock?.id),
+  { course, block, freshBlock, theoryBlock, otherBlock },
 );
 
 // ===== разделы глоссария =====
@@ -186,8 +186,8 @@ check(
   emptySections.body,
 );
 
-const memoGuard = await listSections(memoBlock.id);
-check('разделы в блоке «Памятка» → 400', memoGuard.status === 400, memoGuard.body);
+const theoryGuard = await listSections(theoryBlock.id);
+check('разделы в блоке «Теория» → 400', theoryGuard.status === 400, theoryGuard.body);
 
 const created1 = await createSection({ blockId: block.id });
 const created2 = await createSection({ blockId: block.id });
@@ -227,8 +227,8 @@ const readerSection = await req('/api/glossary-sections', {
 });
 check('создание раздела читателем → 403', readerSection.status === 403, readerSection.status);
 
-const memoCreate = await createSection({ blockId: memoBlock.id });
-check('раздел в блоке «Памятка» → 400', memoCreate.status === 400, memoCreate.body);
+const theoryCreate = await createSection({ blockId: theoryBlock.id });
+check('раздел в блоке «Теория» → 400', theoryCreate.status === 400, theoryCreate.body);
 
 const renamed = await updateSection(r4.id, { title: '  Финансы  ' });
 check('переименование раздела', renamed.status === 200 && renamed.body?.section?.title === 'Финансы', renamed.body);
@@ -286,8 +286,8 @@ check('созданы чужие раздел и термин', Boolean(foreignS
 const termNoBlock = await createTerm({ term: 'Без блока', definition: 'x' });
 check('термин без blockId → 400', termNoBlock.status === 400, termNoBlock.body);
 
-const termMemo = await createTerm({ blockId: memoBlock.id, term: 'Не тут', definition: 'x' });
-check('термин в блоке «Памятка» → 400', termMemo.status === 400, termMemo.body);
+const termTheory = await createTerm({ blockId: theoryBlock.id, term: 'Не тут', definition: 'x' });
+check('термин в блоке «Теория» → 400', termTheory.status === 400, termTheory.body);
 
 const termNoTitle = await createTerm({ blockId: block.id, definition: 'Без заголовка' });
 check(

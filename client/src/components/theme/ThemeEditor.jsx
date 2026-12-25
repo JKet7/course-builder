@@ -2,6 +2,7 @@ import { useState } from 'react';
 import Button from '../ui/Button.jsx';
 import Icon from '../ui/Icon.jsx';
 import { Input } from '../ui/Input.jsx';
+import RecentColors from '../ui/RecentColors.jsx';
 import ColorField from './ColorField.jsx';
 import ThemePreview from './ThemePreview.jsx';
 import {
@@ -14,6 +15,10 @@ import {
 /**
  * Форма темы: название, 6 ролей цвета, палитра «Цвета темы» и живой предпросмотр.
  * Клиентская проверка повторяет правила сервера (utils/theme.js).
+ *
+ * В каждом цветовом поле есть пипетка, а блок «Последние» (общий список
+ * приложения) показывается у того поля, которое правят сейчас, — в форме 16
+ * цветовых полей, и 16 одинаковых списков на одном экране были бы нечитаемы.
  */
 export default function ThemeEditor({
   mode = 'create',
@@ -28,9 +33,16 @@ export default function ThemeEditor({
   const [colors, setColors] = useState(initial?.colors ?? {});
   const [isGlobal, setIsGlobal] = useState(Boolean(initial?.isGlobal) && canToggleGlobal);
   const [errors, setErrors] = useState({});
+  // Цветовое поле, которое правят сейчас: по умолчанию — первая роль («Акцент»)
+  const [activeField, setActiveField] = useState(THEME_FIELDS[0]?.key ?? '');
 
   const fieldErrors = { ...(serverErrors ?? {}), ...errors };
   const palette = Array.isArray(colors.themeColors) ? colors.themeColors : [];
+  // Номер свотча палитры «Цвета темы», который правят сейчас (-1 — ни один):
+  // к нему относится блок «Последние» под палитрой (п. 5 ТЗ, место 9)
+  const activePaletteIndex = activeField.startsWith('palette-')
+    ? Number(activeField.slice('palette-'.length)) - 1
+    : -1;
 
   // Ошибки сервера, не привязанные к полю (например, лимит личных тем)
   const extraErrors = Object.entries(serverErrors ?? {})
@@ -94,6 +106,8 @@ export default function ThemeEditor({
                 hint={field.hint}
                 value={colors[field.key] ?? ''}
                 error={fieldErrors[`colors.${field.key}`]}
+                active={activeField === field.key}
+                onActivate={() => setActiveField(field.key)}
                 onChange={(value) => setColor(field.key, value)}
               />
             ))}
@@ -122,6 +136,8 @@ export default function ThemeEditor({
                   label={`Цвет ${index + 1}`}
                   value={palette[index] ?? ''}
                   error={fieldErrors[`colors.themeColors.${index}`]}
+                  active={activePaletteIndex === index}
+                  onActivate={() => setActiveField(`palette-${index + 1}`)}
                   onChange={(value) => setPaletteColor(index, value)}
                 />
               ))}
@@ -129,6 +145,19 @@ export default function ThemeEditor({
 
             {fieldErrors['colors.themeColors'] && (
               <span className="field__error">{fieldErrors['colors.themeColors']}</span>
+            )}
+
+            {/* «Последние» для свотча, который правят сейчас (п. 5 ТЗ, место 9):
+                список общий с тулбаром и «Заливкой» */}
+            {activePaletteIndex >= 0 && (
+              <RecentColors
+                className="theme-editor__recent"
+                label={`Последние — Цвет ${activePaletteIndex + 1}`}
+                ariaLabel={`Последние цвета для поля «Цвет ${activePaletteIndex + 1}»`}
+                ariaPrefix={`Цвет ${activePaletteIndex + 1}`}
+                activeColor={palette[activePaletteIndex] ?? ''}
+                onPick={(hex) => setPaletteColor(activePaletteIndex, hex)}
+              />
             )}
           </fieldset>
 

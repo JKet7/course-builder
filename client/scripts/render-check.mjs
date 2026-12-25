@@ -68,7 +68,7 @@ try {
     {
       id: 'course-1',
       title: 'Охрана труда',
-      description: 'Базовый курс для новых сотрудников: теория, тесты и памятки.',
+      description: 'Базовый курс для новых сотрудников: теория и тесты.',
       blocksCount: 3,
       updatedAt: '2026-11-10T12:00:00.000Z',
     },
@@ -387,8 +387,9 @@ try {
   const blockCreateHtml = render(App, '/course/course-1');
   check('modal: окно создания блока', blockCreateHtml.includes('Новый блок'));
   check(
-    'modal: четыре типа блока',
-    ['Теория', 'Тест', 'Памятка', 'Глоссарий'].every((label) => blockCreateHtml.includes(label)),
+    'modal: три типа блока',
+    ['Теория', 'Тест', 'Глоссарий'].every((label) => blockCreateHtml.includes(label)) &&
+      !blockCreateHtml.includes('Памятка'),
   );
   check('modal: кнопка создания блока', blockCreateHtml.includes('Создать блок'));
 
@@ -435,29 +436,19 @@ try {
       order: 1,
     },
     {
-      id: 'tb-3',
-      courseId: 'course-1',
-      type: 'memo',
-      title: 'Третий блок',
-      description: '',
-      coverImage: null,
-      contentCount: 1,
-      order: 2,
-    },
-    {
       id: 'tb-4',
       courseId: 'course-1',
       type: 'glossary',
-      title: 'Четвёртый блок',
-      description: 'Описание четвёртого блока',
+      title: 'Третий блок',
+      description: 'Описание третьего блока',
       coverImage: null,
       contentCount: 7,
-      order: 3,
+      order: 2,
     },
   ];
 
   seed(useCourseStore, {
-    currentCourse: { ...sampleCourse, blocksCount: 4 },
+    currentCourse: { ...sampleCourse, blocksCount: 3 },
     courseLoading: false,
     courseError: null,
     courseNotFound: false,
@@ -470,30 +461,30 @@ try {
   const viewTypesHtml = render(App, '/course/course-1');
 
   check(
-    'course (view): цветная рамка по типу у всех четырёх типов',
-    ['blue', 'green', 'orange', 'purple'].every((color) =>
+    'course (view): цветная рамка по типу у всех трёх типов',
+    ['blue', 'green', 'purple'].every((color) =>
       viewTypesHtml.includes(`block-item--view block-item--${color}`),
     ),
   );
   check(
     'course (view): aria-label с типом у каждого блока',
-    ['теория', 'тест', 'памятка', 'глоссарий'].every((label) =>
+    ['теория', 'тест', 'глоссарий'].every((label) =>
       viewTypesHtml.includes(`aria-label="Блок: ${label}"`),
     ),
   );
   check(
-    'course (view): название и описание (пустое описание не рисуется)',
-    ['Первый блок', 'Второй блок', 'Третий блок', 'Четвёртый блок'].every((title) => viewTypesHtml.includes(title)) &&
+    'course (view): название и описание',
+    ['Первый блок', 'Второй блок', 'Третий блок'].every((title) => viewTypesHtml.includes(title)) &&
       viewTypesHtml.includes('Описание первого блока') &&
       (viewTypesHtml.match(/class="block-item__description"/g) ?? []).length === 3,
   );
   check(
     'course (view): кнопка перехода у каждого блока',
-    (viewTypesHtml.match(/class="block-item__action"/g) ?? []).length === 4 && viewTypesHtml.includes('>Начать'),
+    (viewTypesHtml.match(/class="block-item__action"/g) ?? []).length === 3 && viewTypesHtml.includes('>Начать'),
   );
   check(
     'course (view): нет бейджа типа, счётчика и меню ⋮',
-    ['Теория', 'Тест', 'Памятка', 'Глоссарий'].every((label) => !viewTypesHtml.includes(label)) &&
+    ['Теория', 'Тест', 'Глоссарий'].every((label) => !viewTypesHtml.includes(label)) &&
       !viewTypesHtml.includes('badge badge--') &&
       !viewTypesHtml.includes('block-item__count') &&
       !viewTypesHtml.includes('title="Действия с блоком"'),
@@ -512,15 +503,14 @@ try {
   const editTypesHtml = render(App, '/course/course-1');
 
   check(
-    'course (edit): бейджи типов у всех четырёх типов',
-    ['blue', 'green', 'orange', 'purple'].every((color) => editTypesHtml.includes(`badge badge--${color}`)) &&
-      ['Теория', 'Тест', 'Памятка', 'Глоссарий'].every((label) => editTypesHtml.includes(label)),
+    'course (edit): бейджи типов у всех трёх типов',
+    ['blue', 'green', 'purple'].every((color) => editTypesHtml.includes(`badge badge--${color}`)) &&
+      ['Теория', 'Тест', 'Глоссарий'].every((label) => editTypesHtml.includes(label)),
   );
   check(
-    'course (edit): счётчики содержимого у всех четырёх типов',
+    'course (edit): счётчики содержимого у всех трёх типов',
     editTypesHtml.includes('2 слайда') &&
       editTypesHtml.includes('4 вопроса') &&
-      editTypesHtml.includes('1 слайд') &&
       editTypesHtml.includes('7 терминов'),
   );
   check(
@@ -529,7 +519,7 @@ try {
   );
   check(
     'course (edit): меню ⋮ у каждого блока',
-    (editTypesHtml.match(/title="Действия с блоком"/g) ?? []).length === 4,
+    (editTypesHtml.match(/title="Действия с блоком"/g) ?? []).length === 3,
   );
   check(
     'course (edit): в превью бейдж и счётчик',
@@ -556,13 +546,8 @@ try {
     {
       id: 'content-2',
       slideId: 'slide-1',
-      type: 'important',
-      // Оформление блока: цвет фона и рамки, толщина и скругление (utils/important.js).
-      // borderColor не задан — рамка считается на 18 % темнее фона.
-      data: {
-        ...docWith('Важное правило'),
-        important: { background: '#FEF3C7', borderColor: '', borderWidth: 2, radius: 8 },
-      },
+      type: 'text',
+      data: docWith('Второй текст'),
       dataVersion: 1,
       width: 50,
       order: 1,
@@ -726,10 +711,10 @@ try {
   );
   check(
     'содержание слайда: у пунктов тип, точка-маркер и подпись',
-    ['text', 'important', 'checklist'].every((type) => theoryHtml.includes(`data-content-type="${type}"`)) &&
+    ['text', 'checklist'].every((type) => theoryHtml.includes(`data-content-type="${type}"`)) &&
       (theoryHtml.match(/class="slide-outline__dot"/g) ?? []).length === 3 &&
       theoryHtml.includes('slide-outline__label">Текст теории<') &&
-      theoryHtml.includes('slide-outline__label">Важное правило<') &&
+      theoryHtml.includes('slide-outline__label">Второй текст<') &&
       theoryHtml.includes('slide-outline__label">Чек-лист<'),
   );
 
@@ -746,12 +731,11 @@ try {
     outlineToggleHtml,
   );
 
-  // Подписи всех девяти типов фрагментов (ТЗ, п. 3.2): та же таблица, что у
+  // Подписи всех восьми типов фрагментов (ТЗ, п. 3.2): та же таблица, что у
   // поиска и справки, — общий хелпер contentLabel.
   const { default: SlideOutline } = await vite.ssrLoadModule('/src/components/editor/SlideOutline.jsx');
   const outlineContents = [
     { id: 'outline-text', type: 'text', data: docWith('Правила охраны труда') },
-    { id: 'outline-important', type: 'important', data: docWith('Важное правило') },
     { id: 'outline-image', type: 'image', data: { alt: 'Схема эвакуации', url: '/uploads/a.png' } },
     { id: 'outline-video', type: 'video', data: { url: 'https://youtu.be/abc', caption: 'Инструктаж по ёмкостям' } },
     {
@@ -782,7 +766,6 @@ try {
   ];
   const outlineLabels = [
     'Правила охраны труда',
-    'Важное правило',
     'Схема эвакуации',
     'Инструктаж по ёмкостям',
     'Срок',
@@ -795,13 +778,13 @@ try {
   const missingLabels = outlineLabels.filter((label) => !outlineAll.includes(`slide-outline__label">${label}<`));
 
   check(
-    'содержание слайда: подписи всех девяти типов фрагментов',
+    'содержание слайда: подписи всех восьми типов фрагментов',
     missingLabels.length === 0 &&
       outlineContents.every((content) => outlineAll.includes(`data-content-type="${content.type}"`)) &&
-      (outlineAll.match(/class="slide-outline__btn/g) ?? []).length === 9,
+      (outlineAll.match(/class="slide-outline__btn/g) ?? []).length === 8,
     missingLabels.join(', ') || 'все на месте',
   );
-  check('содержание слайда: счётчик совпадает с числом фрагментов', outlineAll.includes('slide-outline__count">9<'));
+  check('содержание слайда: счётчик совпадает с числом фрагментов', outlineAll.includes('slide-outline__count">8<'));
   check(
     'содержание слайда: активный пункт — по activeId, у пункта подсказка типа',
     (outlineAll.match(/aria-current="true"/g) ?? []).length === 1 &&
@@ -810,7 +793,7 @@ try {
   );
 
   const outlineSingle = render(SlideOutline, '/', {
-    contents: [outlineContents[3]],
+    contents: [outlineContents[2]],
     activeId: 'outline-video',
   });
   check(
@@ -902,7 +885,7 @@ try {
   const searchPanel = render(DocumentSearch, '/block/block-1', {
     slides: sampleSlides,
     activeSlideId: 'slide-1',
-    initialQuery: 'правило',
+    initialQuery: 'второй',
     onSelect: () => {},
     onClose: () => {},
   });
@@ -910,7 +893,7 @@ try {
     'search: результат с подсветкой',
     searchPanel.includes('doc-search__item') && searchPanel.includes('doc-search__match'),
   );
-  check('search: слайд и тип фрагмента', searchPanel.includes('Слайд 1') && searchPanel.includes('Важное'));
+  check('search: слайд и фрагмент', searchPanel.includes('Слайд 1') && searchPanel.includes('Второй текст'));
 
   const emptySearch = render(DocumentSearch, '/block/block-1', {
     slides: sampleSlides,
@@ -926,7 +909,7 @@ try {
   seed(useUiStore, { uiMode: 'view' });
   const readerTheory = render(TheoryBlock, '/block/block-1', { block: theoryBlock });
   check('theory (view): тулбар скрыт', !readerTheory.includes('Добавить контент'));
-  check('theory (view): текст и «важное»', readerTheory.includes('Текст теории') && readerTheory.includes('Важное правило'));
+  check('theory (view): текст', readerTheory.includes('Текст теории') && readerTheory.includes('Второй текст'));
   check('theory (view): чек-лист отрисован', readerTheory.includes('content-checklist') && readerTheory.includes('Пункт'));
   check(
     'theory (view): «Содержание слайда» на месте, тулбара нет',
@@ -944,109 +927,6 @@ try {
     'theory (view): бесшовные карточки',
     (readerTheory.match(/content-card--view/g) ?? []).length === 3,
   );
-  // «Важное» — цветной блок с рамкой, как alert, но без иконки-маркера и
-  // кнопки закрытия: внутри только текст. Фон блока — общая «Заливка»
-  // (ТЗ «Заливка», п. 2, 6.2): у старых записей это data.important.background,
-  // он показывается как заливка; рамка по умолчанию на 18 % темнее фона.
-  const importantStart = readerTheory.indexOf('class="content-important"');
-  const importantSlice = readerTheory.slice(importantStart, importantStart + 500);
-  check(
-    'theory (view): «Важное» — блок с рамкой и скруглением',
-    importantStart > -1 &&
-      importantSlice.includes('background:rgba(254, 243, 199, 1)') &&
-      importantSlice.includes('border-color:#D0C7A3') &&
-      importantSlice.includes('border-width:2px') &&
-      importantSlice.includes('border-radius:8px') &&
-      importantSlice.includes('color:#1B1B16'),
-    importantSlice,
-  );
-  check(
-    'theory (view): «Важное» без подписи, иконки и крестика',
-    !readerTheory.includes('content-important__label') &&
-      importantSlice.includes('Важное правило') &&
-      !/<svg|<button|Закрыть/.test(importantSlice),
-    importantSlice,
-  );
-
-  const {
-    importantBlockStyle,
-    importantBorderColor,
-    normalizeImportantStyle,
-    withImportantStyle,
-  } = await vite.ssrLoadModule('/src/utils/important.js');
-
-  check(
-    'important: рамка, толщина и скругление нормализуются',
-    normalizeImportantStyle({ background: '#fef3c7', borderWidth: 9, radius: 40 }).background === '#FEF3C7' &&
-      normalizeImportantStyle({ borderWidth: 9, radius: 40 }).borderWidth === 2 &&
-      normalizeImportantStyle({ borderWidth: 9, radius: 40 }).radius === 12 &&
-      normalizeImportantStyle(null).borderWidth === 1 &&
-      normalizeImportantStyle({ background: 'red' }).background === '',
-  );
-  check(
-    'important: рамка на 18 % темнее фона',
-    importantBorderColor({ background: '#FFFFFF' }) === '#D1D1D1' &&
-      importantBorderColor({ background: '#FEF3C7' }) === '#D0C7A3' &&
-      importantBorderColor({ background: '#FEF3C7', borderColor: '#123456' }) === '#123456' &&
-      importantBorderColor({}, { color: '#FEF3C7' }) === '#D0C7A3',
-  );
-  check(
-    'important: фон и цвет текста — из общей заливки',
-    importantBlockStyle({ important: { background: '#DBEAFE' } }).color === '#1B1B16' &&
-      importantBlockStyle({ important: { background: '#4A1D3A' } }).color === '#FFFFFF' &&
-      importantBlockStyle({ fill: { color: '#000000', color2: '#FFFFFF', direction: 'right' } }).background ===
-        'linear-gradient(to right, rgba(0, 0, 0, 1), rgba(255, 255, 255, 1))' &&
-      importantBlockStyle({}).background === undefined &&
-      importantBlockStyle({}).borderColor === undefined &&
-      importantBlockStyle({}).borderWidth === '1px' &&
-      importantBlockStyle({}).borderRadius === '10px',
-  );
-
-  const styledDoc = withImportantStyle(docWith('Текст'), { important: { background: '#DBEAFE', radius: 12 } });
-  check(
-    'important: оформление переживает сохранение текста',
-    styledDoc.type === 'doc' &&
-      styledDoc.content[0].content[0].text === 'Текст' &&
-      styledDoc.important.background === '#DBEAFE' &&
-      styledDoc.important.radius === 12 &&
-      withImportantStyle(null, { important: { borderWidth: 2 } }).content.length === 1,
-  );
-
-  // Сервер нормализует оформление так же, как клиент: документ остаётся
-  // валидным (data.type === 'doc'), а мусор в цветах и пределах не сохраняется.
-  const { normalizeContentData: normalizeServerData } = await import(
-    new URL('../../server/src/utils/content.js', import.meta.url)
-  );
-  const serverImportant = normalizeServerData('important', {
-    ...docWith('Текст'),
-    important: { background: '#fef3c7', borderWidth: 5, radius: 99 },
-  });
-  check(
-    'server: оформление «Важного» нормализуется',
-    serverImportant.ok &&
-      serverImportant.data.type === 'doc' &&
-      serverImportant.data.important.background === '#FEF3C7' &&
-      serverImportant.data.important.borderWidth === 2 &&
-      serverImportant.data.important.radius === 12,
-  );
-
-  const importantGlobalsCss = await readFile(new URL('../src/styles/globals.css', import.meta.url), 'utf8');
-  const importantThemesCss = await readFile(new URL('../src/styles/themes.css', import.meta.url), 'utf8');
-  const importantPrintCss = await readFile(new URL('../src/styles/print.css', import.meta.url), 'utf8');
-  check(
-    'css: «Важное» — рамка и скругление, старые палитры убраны',
-    /\.content-important\s*\{[^}]*border:\s*1px solid var\(--color-important-border\)/s.test(importantGlobalsCss) &&
-      /\.content-important\s*\{[^}]*border-radius:\s*10px/s.test(importantGlobalsCss) &&
-      !importantGlobalsCss.includes('.content-important__label') &&
-      !importantGlobalsCss.includes('.content-card--important') &&
-      !importantGlobalsCss.includes('.important-palette') &&
-      importantGlobalsCss.includes('.content-fill') &&
-      importantThemesCss.includes('--color-important-border: #cfbec7') &&
-      importantThemesCss.includes('--color-important-border: #3d1830') &&
-      /\.print-doc \.content-important[^{]*\{[^}]*print-color-adjust:\s*exact/s.test(importantPrintCss) &&
-      /\.print-doc \.content-fill[^{]*\{[^}]*print-color-adjust:\s*exact/s.test(importantPrintCss),
-  );
-
   // Правка 10: чек-лист читателя интерактивен, сохранённая отметка
   // восстанавливается при повторном открытии блока.
   check(
@@ -1295,7 +1175,7 @@ try {
     noteHtml.includes('>Пожарная</span>') && !noteHtml.includes('>Пожарная1<'),
   );
 
-  // Примечания заголовка карточки памятки идут первыми, тело продолжает нумерацию
+  // Примечания заголовка термина идут первыми, тело продолжает нумерацию
   const { collectSlideNotes } = await vite.ssrLoadModule('/src/utils/notes.js');
   const offsetNotes = collectSlideNotes([{ id: 'offset-content', type: 'text', data: noteDoc }], 2);
   check(
@@ -1695,9 +1575,9 @@ try {
       {
         blockId: 'block-3',
         blockTitle: 'Ключевые термины',
-        blockType: 'memo',
-        place: 'ячейка 3',
-        href: '/block/block-3?memo=c-3',
+        blockType: 'glossary',
+        place: 'термин «Охрана труда»',
+        href: '/block/block-3?term=t-3',
       },
     ],
     totals: { notes: 2, mentions: 2 },
@@ -1724,7 +1604,7 @@ try {
   check(
     'help: упоминания с типом блока и местом',
     helpHtml.includes('Блок «Настройка системы» (слайд 2)') &&
-      helpHtml.includes('Памятка «Ключевые термины» (ячейка 3)'),
+      helpHtml.includes('Глоссарий «Ключевые термины» (термин «Охрана труда»)'),
   );
 
   seed(useUiStore, { uiMode: 'view' });
@@ -2270,8 +2150,8 @@ try {
   // вместе с подписью — как заливка.
   const borderUtils = await vite.ssrLoadModule('/src/utils/border.js');
   check(
-    'border: рамка доступна у «Текста», «Важного», «Чек-листа», «Кода», таблицы и медиа',
-    ['text', 'important', 'checklist', 'code', 'table', 'image', 'video', 'audio'].every((type) =>
+    'border: рамка доступна у «Текста», «Чек-листа», «Кода», таблицы и медиа',
+    ['text', 'checklist', 'code', 'table', 'image', 'video', 'audio'].every((type) =>
       borderUtils.BORDER_FRAGMENT_TYPES.includes(type),
     ) &&
       !borderUtils.BORDER_FRAGMENT_TYPES.includes('replica'),
@@ -2826,10 +2706,8 @@ try {
       printCss.includes('print-color-adjust: exact;'),
   );
   const { default: TestBlock } = await vite.ssrLoadModule('/src/components/editor/TestBlock.jsx');
-  const { default: MemoBlock } = await vite.ssrLoadModule('/src/components/editor/MemoBlock.jsx');
   const { default: GlossaryBlock } = await vite.ssrLoadModule('/src/components/editor/GlossaryBlock.jsx');
   const { useTestStore } = await vite.ssrLoadModule('/src/store/testStore.js');
-  const { useMemoStore } = await vite.ssrLoadModule('/src/store/memoStore.js');
   const { useGlossaryStore } = await vite.ssrLoadModule('/src/store/glossaryStore.js');
   const { parseCsv, csvToQuestions, csvToTerms } = await vite.ssrLoadModule('/src/utils/csv.js');
   const { toDraft, toPayload, validateDraft, createQuestionPayload } = await vite.ssrLoadModule(
@@ -4787,88 +4665,8 @@ try {
       viteConfigSource.includes("'Retry-After': '2'"),
   );
 
-  const memoBlockData = {
-    id: 'block-memo',
-    courseId: 'course-1',
-    course: { id: 'course-1', title: 'Охрана труда' },
-    type: 'memo',
-    title: 'Памятка',
-    description: '',
-    contentCount: 2,
-  };
-
-  seed(useMemoStore, {
-    blockId: 'block-memo',
-    activeSlideId: 'ms-1',
-    slides: [
-      {
-        id: 'ms-1',
-        blockId: 'block-memo',
-        title: 'Введение',
-        order: 0,
-        cells: [
-          {
-            id: 'm-1',
-            blockId: 'block-memo',
-            slideId: 'ms-1',
-            title: 'Порядок действий',
-            titleDoc: {
-              type: 'doc',
-              content: [
-                {
-                  type: 'paragraph',
-                  attrs: { textAlign: 'right' },
-                  content: [{ type: 'text', marks: [{ type: 'bold' }], text: 'Порядок действий' }],
-                },
-              ],
-            },
-            body: docWith('Шаг 1. Надеть каску.'),
-            order: 0,
-          },
-        ],
-      },
-      {
-        id: 'ms-2',
-        blockId: 'block-memo',
-        title: 'Запреты',
-        order: 1,
-        cells: [{ id: 'm-2', blockId: 'block-memo', slideId: 'ms-2', title: 'Запрещено', body: docWith('Курить на объекте.'), order: 0 }],
-      },
-    ],
-    loading: false,
-    loaded: true,
-    error: null,
-  });
-
-  seed(useUiStore, { uiMode: 'edit' });
-  const memoEdit = render(MemoBlock, '/block/block-memo', { block: memoBlockData });
   check(
-    'memo (edit): один слайд и содержание из двух пунктов',
-    (memoEdit.match(/class="memo-slide"/g) ?? []).length === 1 &&
-      memoEdit.includes('data-memo-id="m-1"') &&
-      (memoEdit.match(/class="slide-list__btn"/g) ?? []).length === 2,
-  );
-  check(
-    'memo (edit): карточки слайда — в сетке',
-    memoEdit.includes('memo-grid') &&
-      memoEdit.includes('memo-card') &&
-      memoEdit.includes('memo-card__input') &&
-      memoEdit.includes('memo-card__divider'),
-  );
-  check(
-    'memo (edit): один ряд карточек одинаковой высоты, без второй рамки',
-    /\.memo-grid\s*\{[^}]*align-items:\s*stretch/.test(globalsCss) &&
-      /\.memo-card\s*\{[^}]*height:\s*100%/.test(globalsCss) &&
-      /\.memo-card \.content-card\s*\{[^}]*border:\s*0/.test(globalsCss),
-  );
-  check(
-    'memo: разделитель — 1px и светлая линия дизайн-системы',
-    /\.memo-card__divider\s*\{[^}]*margin:\s*4px 0[^}]*border-top:\s*1px solid var\(--color-border\)/.test(
-      globalsCss,
-    ),
-  );
-  check(
-    'memo: docToText не вставляет пробел между inline-узлами заголовка',
+    'docToText не вставляет пробел между inline-узлами заголовка',
     docToText({
       type: 'doc',
       content: [
@@ -4882,47 +4680,6 @@ try {
         { type: 'paragraph', content: [{ type: 'text', text: 'карточки' }] },
       ],
     }) === 'Заголовок карточки',
-  );
-  check('memo (edit): второй слайд скрыт до перехода', !memoEdit.includes('Курить на объекте'));
-  check('memo (edit): кнопка добавления слайда', memoEdit.includes('title="Добавить слайд"'));
-  check(
-    'memo (edit): разделитель между заголовком и содержимым',
-    memoEdit.includes('memo-slide__divider'),
-  );
-  check(
-    'memo (edit): панель инструментов у текста слайда',
-    memoEdit.includes('role="toolbar"') &&
-      memoEdit.includes('Жирный') &&
-      !memoEdit.includes('Добавить контент'),
-  );
-
-  seed(useUiStore, { uiMode: 'view' });
-  const memoView = render(MemoBlock, '/block/block-memo', { block: memoBlockData });
-  check(
-    'memo (view): текст без редактора',
-    memoView.includes('Порядок действий') &&
-      memoView.includes('Надеть каску') &&
-      memoView.includes('memo-slide') &&
-      memoView.includes('memo-slide__divider') &&
-      memoView.includes('memo-card__divider') &&
-      !memoView.includes('aria-label="Название слайда"') &&
-      !memoView.includes('Добавить слайд'),
-  );
-  check(
-    'memo (view): форматированный заголовок карточки',
-    memoView.includes('<strong>Порядок действий</strong>') && memoView.includes('text-align:right'),
-  );
-  check('memo (view): панели инструментов нет', !memoView.includes('role="toolbar"'));
-  // В просмотре сетка фрагментов лежит прямо в `.memo-card` (без `__body`),
-  // поэтому внутреннюю рамку снимает правило `.memo-card .slide-grid`.
-  const memoGridViewCss = globalsCss.slice(globalsCss.indexOf('.memo-card .slide-grid'));
-  const memoGridViewRule = memoGridViewCss.slice(0, memoGridViewCss.indexOf('}'));
-  check(
-    'memo (view): сетка фрагментов без второй рамки',
-    memoGridViewRule.includes('padding: 0') &&
-      memoGridViewRule.includes('border: 0') &&
-      memoGridViewRule.includes('box-shadow: none') &&
-      !memoView.includes('memo-card__body'),
   );
 
   const glossaryBlockData = {
@@ -5122,7 +4879,7 @@ try {
       termListManual.includes('draggable="true"'),
   );
 
-  // Глоссарий и памятка: тело карточки — все типы контента, как у слайда теории
+  // Глоссарий: тело термина — все типы контента, как у слайда теории
   const legacyBody = normalizeContentBody(docWith('Старое определение'), 'term-1');
   check(
     'contentBody: старый документ — один текстовый фрагмент',
@@ -5177,57 +4934,6 @@ try {
     ),
   );
   check('contentBody: битые фрагменты отбрасываются', contentBodyContents({ version: 2, contents: [{ type: 'unknown' }] }).length === 0);
-
-  seed(useMemoStore, {
-    blockId: 'block-memo',
-    activeSlideId: 'ms-rich',
-    slides: [
-      {
-        id: 'ms-rich',
-        blockId: 'block-memo',
-        title: 'Слайд 1',
-        order: 0,
-        cells: [{ id: 'm-rich', blockId: 'block-memo', slideId: 'ms-rich', title: 'Инструкция', body: richBody, order: 0 }],
-      },
-    ],
-    loading: false,
-    loaded: true,
-    error: null,
-  });
-
-  seed(useUiStore, { uiMode: 'edit' });
-  const memoRichEdit = render(MemoBlock, '/block/block-memo', { block: memoBlockData });
-  check(
-    'memo (edit): в карточке доступны все типы контента',
-    CONTENT_TYPES.every((item) => memoRichEdit.includes(`>${item.label}<`)) &&
-      memoRichEdit.includes('Добавить фрагмент в этот ряд') &&
-      memoRichEdit.includes('Добавить фрагмент в новый ряд'),
-  );
-  check(
-    'memo (edit): фрагменты карточки — с редакторами',
-    memoRichEdit.includes('content-card__head') &&
-      memoRichEdit.includes('Ширина колонки') &&
-      memoRichEdit.includes('Взять огнетушитель') &&
-      memoRichEdit.includes('audio-dropzone'),
-  );
-
-  seed(useUiStore, { uiMode: 'view' });
-  const memoRichView = render(MemoBlock, '/block/block-memo', { block: memoBlockData });
-  check(
-    'memo (view): фрагменты разных типов в чтении',
-    memoRichView.includes('Схема выхода') &&
-      memoRichView.includes('src="/uploads/plan.png"') &&
-      memoRichView.includes('Взять огнетушитель') &&
-      !memoRichView.includes('content-card__head'),
-  );
-  check(
-    'memo (view): аудио в карточке — пузырь плеера, а не редактор',
-    memoRichView.includes('audio-bubble') &&
-      memoRichView.includes('aria-label="Скачать аудио"') &&
-      memoRichView.includes('Озвучка инструкции') &&
-      memoRichView.includes('src="/uploads/plan-audio.mp3"') &&
-      !memoRichView.includes('audio-dropzone'),
-  );
 
   seed(useGlossaryStore, {
     blockId: 'block-glossary',
@@ -5293,11 +4999,11 @@ try {
 
   check('glossary (view): панели инструментов нет', !glossaryView.includes('role="toolbar"'));
 
-  // ===== Рамка памятки и глоссария (ТЗ «Рамка», п. 3.1, подзадача 9) =====
-  // Рамка заголовков (слайда теории, слайда и карточки памятки, термина) лежит
-  // в titleBorder, рамка карточки памятки и определения термина — в border.
+  // ===== Рамка глоссария (ТЗ «Рамка», п. 3.1, подзадача 9) =====
+  // Рамка заголовков (слайда теории и термина) лежит в titleBorder, рамка
+  // определения термина — в border.
   // В чтении и правке она рисуется инлайном по данным записи (utils/border.js),
-  // «без рамки» — пустая рамка: у карточки и термина остаётся рамка темы.
+  // «без рамки» — пустая рамка: у термина остаётся рамка темы.
   const borderFrame = { color: '#E03131', width: 2, radius: 12, style: 'dashed' };
   const borderTitleFrame = { color: '#2F71C8', width: 1, radius: 8, style: 'dotted' };
   const borderCssFrame = 'border:2px dashed #E03131;border-radius:12px';
@@ -5310,89 +5016,6 @@ try {
     const open = html.lastIndexOf(`<${tag}`, at);
     return html.slice(open, html.indexOf('>', at) + 1);
   };
-
-  seed(useMemoStore, {
-    blockId: 'block-memo',
-    activeSlideId: 'ms-border',
-    slides: [
-      {
-        id: 'ms-border',
-        blockId: 'block-memo',
-        title: 'Слайд с рамкой',
-        titleBorder: borderFrame,
-        order: 0,
-        cells: [
-          {
-            id: 'm-border',
-            blockId: 'block-memo',
-            slideId: 'ms-border',
-            title: 'Карточка с рамкой',
-            titleDoc: null,
-            titleBorder: borderTitleFrame,
-            border: borderFrame,
-            body: docWith('Текст карточки'),
-            order: 0,
-          },
-          {
-            id: 'm-plain',
-            blockId: 'block-memo',
-            slideId: 'ms-border',
-            title: 'Карточка без рамки',
-            titleDoc: null,
-            body: docWith('Обычная карточка'),
-            order: 1,
-          },
-        ],
-      },
-    ],
-    loading: false,
-    loaded: true,
-    error: null,
-  });
-
-  seed(useUiStore, { uiMode: 'view' });
-  const memoBorderView = render(MemoBlock, '/block/block-memo', { block: memoBlockData });
-  check(
-    'memo (border): в чтении рамка карточки из border',
-    tagByAttr(memoBorderView, 'data-memo-id', 'm-border').includes(`style="${borderCssFrame}"`),
-    tagByAttr(memoBorderView, 'data-memo-id', 'm-border') || 'карточки нет',
-  );
-  check(
-    'memo (border): в чтении рамка заголовка карточки из titleBorder',
-    memoBorderView.includes('memo-card__title memo-title--border') &&
-      memoBorderView.includes(`style="${borderTitleCssFrame}"`),
-    memoBorderView.slice(memoBorderView.indexOf('memo-card__title'), memoBorderView.indexOf('memo-card__title') + 220),
-  );
-  check(
-    'memo (border): в чтении рамка заголовка слайда памятки из titleBorder',
-    memoBorderView.includes(`<h2 class="slide-head__title" style="${borderCssFrame}">`),
-    memoBorderView.slice(memoBorderView.indexOf('slide-head__title'), memoBorderView.indexOf('slide-head__title') + 160),
-  );
-  check(
-    'memo (border): карточка без рамки — без инлайновой рамки и без класса рамки',
-    !tagByAttr(memoBorderView, 'data-memo-id', 'm-plain').includes('style=') &&
-      (memoBorderView.match(/memo-title--border/g) ?? []).length === 1,
-    tagByAttr(memoBorderView, 'data-memo-id', 'm-plain') || 'карточки нет',
-  );
-
-  seed(useUiStore, { uiMode: 'edit' });
-  const memoBorderEdit = render(MemoBlock, '/block/block-memo', { block: memoBlockData });
-  check(
-    'memo (border): в правке рамка карточки из border',
-    tagByAttr(memoBorderEdit, 'data-memo-id', 'm-border').includes(`style="${borderCssFrame}"`),
-    tagByAttr(memoBorderEdit, 'data-memo-id', 'm-border') || 'карточки нет',
-  );
-  const memoEditTitleBox = tagByAttr(memoBorderEdit, 'class', 'memo-card__input memo-card__input--border', 'div');
-  check(
-    'memo (border): в правке рамка заголовка карточки из titleBorder',
-    memoEditTitleBox.includes(`style="${borderTitleCssFrame}"`),
-    memoEditTitleBox || 'заголовка нет',
-  );
-  check(
-    'memo (border): в правке рамка заголовка слайда памятки из titleBorder',
-    tagByAttr(memoBorderEdit, 'aria-label', 'Название слайда', 'input').includes(`style="${borderCssFrame}"`),
-    tagByAttr(memoBorderEdit, 'aria-label', 'Название слайда', 'input') || 'заголовка нет',
-  );
 
   seed(useGlossaryStore, {
     blockId: 'block-glossary',
@@ -5423,11 +5046,11 @@ try {
   const glossaryBorderView = render(GlossaryBlock, '/block/block-glossary', { block: glossaryBlockData });
   check(
     'glossary (border): в чтении рамка заголовка термина из titleBorder',
-    glossaryBorderView.includes('term-card__title memo-title--border') &&
-      tagByAttr(glossaryBorderView, 'class', 'term-card__title memo-title--border', 'div').includes(
+    glossaryBorderView.includes('term-card__title doc-title--border') &&
+      tagByAttr(glossaryBorderView, 'class', 'term-card__title doc-title--border', 'div').includes(
         `style="${borderTitleCssFrame}"`,
       ),
-    tagByAttr(glossaryBorderView, 'class', 'term-card__title memo-title--border', 'div') || 'заголовка нет',
+    tagByAttr(glossaryBorderView, 'class', 'term-card__title doc-title--border', 'div') || 'заголовка нет',
   );
   check(
     'glossary (border): в чтении рамка определения термина из border',
@@ -5498,8 +5121,7 @@ try {
   // Стили: рамка заголовка и определения термина — плашка с отступами
   check(
     'border (css): отступы плашек заголовков и определения термина',
-    globalsCss.includes('.memo-title--border,') &&
-      globalsCss.includes('.memo-card__input--border,') &&
+    globalsCss.includes('.doc-title--border,') &&
       globalsCss.includes('.term-card__input--border {') &&
       globalsCss.includes('.term-card__body--border {'),
   );
@@ -5676,8 +5298,7 @@ try {
             title: 'Введение',
             order: 0,
             contents: [
-              { id: 'pb-c1', type: 'text', width: 66, dataVersion: 1, data: printDoc('Правила пожарной безопасности') },
-              { id: 'pb-c2', type: 'important', width: 33, dataVersion: 1, data: printDoc('Не оставляйте огонь без присмотра') },
+              { id: 'pb-c1', type: 'text', width: 100, dataVersion: 1, data: printDoc('Правила пожарной безопасности') },
               {
                 id: 'pb-c3',
                 type: 'video',
@@ -5745,47 +5366,6 @@ try {
         ],
       },
       {
-        id: 'pb-memo',
-        type: 'memo',
-        title: 'Памятка',
-        description: '',
-        coverImage: null,
-        memoSlides: [
-          {
-            id: 'pb-ms1',
-            title: 'Слайд 1',
-            cells: [
-              { id: 'pb-m1', title: 'Эвакуация', body: printDoc('Порядок действий') },
-              {
-                id: 'pb-m2',
-                title: 'Осмотр',
-                body: {
-                  version: 2,
-                  contents: [
-                    {
-                      id: 'pb-f1',
-                      type: 'checklist',
-                      width: 100,
-                      data: {
-                        title: 'Перед выходом',
-                        columns: 1,
-                        items: [{ id: '1', text: 'Проверить огнетушитель', checked: false }],
-                      },
-                    },
-                    {
-                      id: 'pb-f3',
-                      type: 'audio',
-                      width: 100,
-                      data: { url: 'https://example.org/signal.mp3', title: '', duration: 125, align: 'center' },
-                    },
-                  ],
-                },
-              },
-            ],
-          },
-        ],
-      },
-      {
         id: 'pb-glossary',
         type: 'glossary',
         title: 'Глоссарий',
@@ -5828,7 +5408,7 @@ try {
                   contents: [
                     {
                       id: 'pb-f2',
-                      type: 'important',
+                      type: 'text',
                       width: 100,
                       data: printDoc('Проводится раз в квартал'),
                     },
@@ -5866,7 +5446,7 @@ try {
     printHtml.includes('print-toolbar') && printHtml.includes('Печать / Сохранить в PDF'),
   );
   check('print: название и описание курса', printHtml.includes('Пожарная безопасность') && printHtml.includes('Печатная версия курса'));
-  check('print: метаданные документа', printHtml.includes('4 блока') && printHtml.includes('12.11.2026'));
+  check('print: метаданные документа', printHtml.includes('3 блока') && printHtml.includes('12.11.2026'));
   check('print: содержание по блокам', printHtml.includes('Содержание') && printHtml.includes('Теория') && printHtml.includes('Глоссарий'));
 
   check(
@@ -5874,10 +5454,8 @@ try {
     printHtml.includes('Введение') && printHtml.includes('Пустой слайд') && printHtml.includes('src="/uploads/pb-cover.png"'),
   );
   check(
-    'print: текст и «важное» из контента',
-    printHtml.includes('Правила пожарной безопасности') &&
-      printHtml.includes('Не оставляйте огонь без присмотра') &&
-      printHtml.includes('content-important'),
+    'print: текст из контента',
+    printHtml.includes('Правила пожарной безопасности') && !printHtml.includes('content-important'),
   );
   check('print: пустой слайд помечен', printHtml.includes('На слайде нет материалов.'));
   check(
@@ -5937,11 +5515,6 @@ try {
       printHtml.indexOf('>Огонь<') < printHtml.indexOf('>Вода<'),
   );
   check('print: карточка вопрос-ответ', printHtml.includes('Средство тушения'));
-  check('print: карточка памятки', printHtml.includes('Порядок действий'));
-  check(
-    'print: памятка — фрагменты карточки (чек-лист)',
-    printHtml.includes('Проверить огнетушитель') && printHtml.includes('Перед выходом'),
-  );
 
   const glossarySlice = printHtml.slice(printHtml.indexOf('print-glossary'));
   check(
@@ -5961,7 +5534,7 @@ try {
   );
   check(
     'print: глоссарий — определение из фрагментов',
-    glossarySlice.includes('Проводится раз в квартал') && glossarySlice.includes('content-important'),
+    glossarySlice.includes('Проводится раз в квартал'),
   );
 
   // Ответы выключены: без отметок, пояснений и обратной стороны карточки
@@ -6004,31 +5577,6 @@ try {
                   cardBorder: { color: '#0CA678', width: 1, radius: 8, style: 'dotted' },
                 },
                 width: 100,
-                order: 0,
-              },
-            ],
-          },
-        ],
-      },
-      {
-        id: 'pbr-memo',
-        type: 'memo',
-        title: 'Памятка',
-        description: '',
-        coverImage: null,
-        memoSlides: [
-          {
-            id: 'pbr-ms',
-            title: 'Слайд памятки',
-            titleBorder: { color: '#2F71C8', width: 1, radius: 8, style: 'dotted' },
-            order: 0,
-            cells: [
-              {
-                id: 'pbr-cell',
-                title: 'Карточка с рамкой',
-                titleBorder: { color: '#0CA678', width: 1, radius: 8, style: 'dotted' },
-                border: { color: '#E03131', width: 2, radius: 12, style: 'dashed' },
-                body: { version: 2, contents: [] },
                 order: 0,
               },
             ],

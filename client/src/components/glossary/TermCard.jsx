@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Icon from '../ui/Icon.jsx';
 import ContentGrid from '../content/ContentGrid.jsx';
 import RelatedTerms from './RelatedTerms.jsx';
-import MemoTitle, { memoTitleDoc } from '../memo/MemoTitle.jsx';
+import TitleDoc, { titleDocOf } from '../content/TitleDoc.jsx';
 import TiptapEditor from '../editor/TiptapEditor.jsx';
 import useAutoSave, { SAVE_STATUS_LABELS } from '../content/useAutoSave.js';
 import { useBorderDark } from '../../store/borderStore.js';
@@ -23,18 +23,17 @@ import {
 /**
  * Карточка термина: название и содержимое определения.
  *
- * Заголовок — такое же форматированное поле, как в карточке памятки: Tiptap
+ * Заголовок — такое же форматированное поле, как название в карточке: Tiptap
  * хранит разметку (жирный, курсив, ссылки, выравнивание) в titleDoc, а простой
  * текст дублируется в term — по нему строится список слева и поиск.
  *
  * Определение — не одно текстовое поле, а набор фрагментов (текст, картинка,
- * видео, таблица, важное, код, диалог, чек-лист): та же сетка, что у слайда
+ * видео, таблица, код, диалог, чек-лист): та же сетка, что у слайда
  * теории. Текст редактируется полным редактором, а общая панель инструментов
  * блока применяет команды к тому полю, где стоит курсор.
  *
- * Заливка заголовка термина (ТЗ «Заливка», подзадача 9) лежит в titleFill — как
- * у карточки памятки: клик по заголовку красит его фон, выделенные слова —
- * меткой fill.
+ * Заливка заголовка термина (ТЗ «Заливка», подзадача 9) лежит в titleFill:
+ * клик по заголовку красит его фон, выделенные слова — меткой fill.
  *
  * Рамка (ТЗ «Рамка», подзадача 9) — общей кнопкой «Рамка»: заголовок термина
  * в titleBorder, определение (тело карточки) в border. Обе рамки едут в каждом
@@ -56,7 +55,7 @@ export default function TermCard({
 }) {
   const [draft, setDraft] = useState(() => ({
     term: term.term ?? '',
-    titleDoc: memoTitleDoc(term.term, term.titleDoc),
+    titleDoc: titleDocOf(term.term, term.titleDoc),
     titleFill: term.titleFill ?? null,
     titleBorder: term.titleBorder ?? null,
     border: term.border ?? null,
@@ -312,7 +311,7 @@ export default function TermCard({
         className={`term-card term-card--view${highlighted ? ' is-link-target' : ''}`}
         data-term-id={term.id}
       >
-        <MemoTitle
+        <TitleDoc
           title={term.term}
           titleDoc={term.titleDoc}
           className="term-card__title"
@@ -391,7 +390,7 @@ export default function TermCard({
           canEdit
           checklistBlockId={checklistBlockId}
           emptyTitle="Определение пока пустое"
-          emptyHint="Добавьте текст, картинку, видео, аудио, таблицу, важное, код, диалог или чек-лист."
+          emptyHint="Добавьте текст, картинку, видео, аудио, таблицу, код, диалог или чек-лист."
           onAddContent={handleAddContent}
           onSaveContent={handleSaveContent}
           onDeleteContent={handleDeleteContent}

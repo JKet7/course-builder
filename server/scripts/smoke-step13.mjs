@@ -83,7 +83,7 @@ const textDoc = (text) => ({
 const AUDIO_BYTES = Buffer.concat([Buffer.from('ID3'), Buffer.alloc(1021, 5)]);
 const AUDIO_NAME = 'files/record.mp3';
 
-/** Манифест курса: теория с картинкой и аудио, тест, памятка и глоссарий. */
+/** Манифест курса: теория с картинкой и аудио, тест и глоссарий. */
 function buildManifest({ fileId, url, audioFileId, audioUrl, overrides = {} } = {}) {
   return {
     format: 'course-builder',
@@ -163,11 +163,6 @@ function buildManifest({ fileId, url, audioFileId, audioUrl, overrides = {} } = 
           },
           { type: 'card', data: { front: 'Вопрос', back: 'Ответ' } },
         ],
-      },
-      {
-        type: 'memo',
-        title: 'Памятка',
-        memoSlides: [{ title: 'Слайд 1', cells: [{ title: 'Карточка', body: textDoc('Не забыть') }] }],
       },
       {
         type: 'glossary',
@@ -305,6 +300,71 @@ const extraContent = await sendArchive(
 );
 check('чужое содержимое у блока -> 400', extraContent.status === 400, extraContent.body);
 
+// Блок «Памятка» удалён из продукта: архивы с ним не импортируются
+const memoBlockArchive = await sendArchive(
+  buildArchive(
+    manifestWithSource({
+      blocks: [
+        {
+          type: 'memo',
+          title: 'Памятка',
+          memoSlides: [{ title: 'Слайд', cells: [{ title: 'Карточка', body: textDoc('Текст') }] }],
+        },
+      ],
+    }),
+  ),
+  { token },
+);
+check(
+  'архив с блоком «Памятка» -> 400',
+  memoBlockArchive.status === 400 && memoBlockArchive.body?.message?.includes('blocks[0].type'),
+  memoBlockArchive.body,
+);
+
+const memoFieldsInTheory = await sendArchive(
+  buildArchive(
+    manifestWithSource({
+      blocks: [
+        {
+          type: 'theory',
+          title: 'Теория',
+          memoSlides: [{ title: 'Слайд', cells: [] }],
+          slides: [],
+        },
+      ],
+    }),
+  ),
+  { token },
+);
+check(
+  'поля памятки в блоке теории -> 400',
+  memoFieldsInTheory.status === 400 && /Памятка/.test(memoFieldsInTheory.body?.message ?? ''),
+  memoFieldsInTheory.body,
+);
+
+// Тип фрагмента «Важное» удалён: архив с ним отклоняется с путём до фрагмента
+const importantFragmentArchive = await sendArchive(
+  buildArchive(
+    manifestWithSource({
+      blocks: [
+        {
+          type: 'theory',
+          title: 'Теория',
+          slides: [{ title: 'Слайд', contents: [{ type: 'important', data: textDoc('Важное') }] }],
+        },
+      ],
+    }),
+  ),
+  { token },
+);
+check(
+  'архив с фрагментом «important» -> 400 с путём',
+  importantFragmentArchive.status === 400 &&
+    importantFragmentArchive.body?.message?.includes('blocks[0].slides[0].contents[0].type'),
+  importantFragmentArchive.body,
+);
+
+
 const missingFile = await sendArchive(
   buildArchive(manifestWithSource(), { withImage: false }),
   { token },
@@ -434,14 +494,12 @@ check(
   // `stats.contents` считает фрагменты верхнего уровня слайда: старые слайды
   // архива обёрнуты в одну карточку (п. 6 ТЗ «Карточка»), поэтому их по два —
   // по карточке на слайд.
-  'stats: 4 блока, 2 слайда, 2 фрагмента (карточки-обёртки), 1 группа, 3 вопроса, 1 карточка, 1 термин, 2 файла (1 аудио)',
-  stats?.blocks === 4 &&
+  'stats: 3 блока, 2 слайда, 2 фрагмента (карточки-обёртки), 1 группа, 3 вопроса, 1 карточка, 1 термин, 2 файла (1 аудио)',
+  stats?.blocks === 3 &&
     stats?.slides === 2 &&
     stats?.contents === 2 &&
     stats?.groups === 1 &&
     stats?.questions === 3 &&
-    stats?.memoSlides === 1 &&
-    stats?.memoCells === 1 &&
     stats?.terms === 1 &&
     stats?.files === 2 &&
     stats?.audio === 1,
@@ -453,7 +511,7 @@ const detail = await req(`/api/courses/${courseId}`, { token });
 const blocks = detail.body?.course?.blocks ?? [];
 check(
   'GET /courses/:id: блоки в порядке архива',
-  blocks.map((block) => block.type).join(',') === 'theory,test,memo,glossary',
+  blocks.map((block) => block.type).join(',') === 'theory,test,glossary',
   blocks.map((block) => block.type).join(','),
 );
 check(
@@ -621,7 +679,7 @@ check(
 );
 
 
-// ===== тест, памятка, глоссарий =====
+// ===== тест и глоссарий =====
 const testId = blocks.find((block) => block.type === 'test')?.id;
 const groups = await req(`/api/test-groups?blockId=${testId}`, { token });
 const questions = await req(`/api/questions?blockId=${testId}`, { token });
@@ -645,13 +703,6 @@ check('match: две пары', (match?.pairs ?? []).length === 2);
 
 const card = questionList.find((question) => question.type === 'card');
 check('card: без вариантов, стороны на месте', (card?.options ?? []).length === 0 && card?.data?.front === 'Вопрос');
-
-const memoId = blocks.find((block) => block.type === 'memo')?.id;
-const cells = await req(`/api/memo-cells?blockId=${memoId}`, { token });
-check(
-  'памятка: карточка с заголовком и текстом',
-  cells.body?.cells?.[0]?.title === 'Карточка' && Boolean(cells.body?.cells?.[0]?.body),
-);
 
 const glossaryId = blocks.find((block) => block.type === 'glossary')?.id;
 const terms = await req(`/api/terms?blockId=${glossaryId}`, { token });

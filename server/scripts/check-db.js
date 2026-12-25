@@ -22,8 +22,6 @@ const tables = [
   'TestQuestion',
   'TestOption',
   'TestPair',
-  'MemoSlide',
-  'MemoCell',
   'GlossarySection',
   'GlossaryTerm',
   'Theme',
@@ -48,11 +46,21 @@ for (const table of tables) {
     const allowed =
       (table === 'User' && fk.from === 'activeThemeId' && fk.on_delete === 'SET NULL') ||
       (table === 'TestQuestion' && fk.from === 'groupId' && fk.on_delete === 'SET NULL') ||
+      (table === 'TestQuestion' && fk.from === 'sectionId' && fk.on_delete === 'SET NULL') ||
       fk.on_delete === 'CASCADE';
     if (!allowed) {
       problems += 1;
       console.log(`  ! unexpected onDelete for ${table}.${fk.from}`);
     }
+  }
+}
+
+// Таблицы памятки удалены миграцией 20261225000000_drop_memo.
+for (const table of ['MemoSlide', 'MemoCell']) {
+  const legacy = db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?").get(table);
+  if (legacy) {
+    problems += 1;
+    console.log(`! legacy table ${table} still exists`);
   }
 }
 

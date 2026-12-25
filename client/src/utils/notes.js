@@ -23,16 +23,36 @@
  * У картинки есть ещё маркеры — те же примечания с field = 'marker', но привязанные
  * не к слову, а к точке изображения (x/y в процентах). Поэтому маркеры нумеруются
  * вместе с остальными примечаниями слайда и попадают в справку о блоке.
+ * У маркера есть свой цвет (color, HEX #RRGGBB; ТЗ «Последние цвета и пипетка»,
+ * п. 10): он живёт в том же примечании, поэтому чтение, печать и справка видят
+ * маркер целиком.
  */
 
 import { placeTextRanges, splitByRanges } from './plainText.js';
 import { normalizeTableData } from './table.js';
+import { normalizeHex } from './themes.js';
 
 /** Тип метки примечания в Tiptap JSON. */
 export const NOTE_MARK_TYPE = 'inlineNote';
 
 /** Поле примечания-маркера на картинке (координаты x/y в процентах, см. utils/image.js). */
 export const IMAGE_MARKER_FIELD = 'marker';
+
+/**
+ * Цвет маркера картинки по умолчанию — «бирюзовый» из набора «Цвета системы»:
+ * так маркер выглядел, пока цвета у него не было (ТЗ «Последние цвета и пипетка»,
+ * п. 10). Значение дублирует server/src/utils/content.js.
+ */
+export const IMAGE_MARKER_DEFAULT_COLOR = '#0D9488';
+
+/**
+ * Цвет маркера: HEX #RRGGBB (короткая запись #abc раскрывается), без цвета —
+ * бирюзовый по умолчанию. Цвет маркера — такой же HEX, как у заливки и рамок,
+ * поэтому пипетка, HEX-поле и палитры отдают его без переделки.
+ */
+export function normalizeMarkerColor(value) {
+  return normalizeHex(value) ?? IMAGE_MARKER_DEFAULT_COLOR;
+}
 
 /** Предел длины примечания: в интерфейсе ожидается короткое предложение. */
 export const NOTE_MAX_LENGTH = 300;
@@ -198,7 +218,7 @@ const PLAIN_NOTE_WORD_LIMIT = 300;
  * Примечание обычного текста: { id, text, field, ref, from, to, word }.
  * ref — координаты ячейки «строка-колонка» или id пункта чек-листа,
  * from/to — диапазон слова в тексте поля (нужен, чтобы подчеркнуть именно его).
- * У маркера картинки вместо диапазона — точка { x, y } в процентах.
+ * У маркера картинки вместо диапазона — точка { x, y } в процентах и цвет (color).
  */
 export function normalizePlainNote(note) {
   if (!note || typeof note !== 'object') return null;
@@ -225,7 +245,13 @@ export function normalizePlainNote(note) {
     to: Number.isFinite(to) && to > 0 ? to : 0,
     word,
     ...(field === IMAGE_MARKER_FIELD
-      ? { x: normalizeMarkerPoint(note.x), y: normalizeMarkerPoint(note.y) }
+      ? {
+          x: normalizeMarkerPoint(note.x),
+          y: normalizeMarkerPoint(note.y),
+          // Цвет маркера (ТЗ «Последние цвета и пипетка», п. 10): старые маркеры
+          // без цвета получают бирюзовый — так они и выглядели до выбора цвета
+          color: normalizeMarkerColor(note.color),
+        }
       : {}),
   };
 }
@@ -331,13 +357,13 @@ export function splitNoteText(value, notes = []) {
 
 /**
  * Примечания фрагмента контента в порядке появления: [{ noteId, text }].
- * Текст и «Важное» — метки Tiptap, таблица — метки в документах ячеек,
+ * Текст — метки Tiptap, таблица — метки в документах ячеек,
  * остальные типы — data.notes.
  */
 export function collectContentNotes(content) {
   if (!content) return [];
 
-  if (content.type === 'text' || content.type === 'important') {
+  if (content.type === 'text') {
     return collectNotes(content.data).map((note) => ({ noteId: note.noteId, text: note.text }));
   }
 
@@ -375,7 +401,7 @@ export function countContentNotes(content) {
 /**
  * Нумерация примечаний всего слайда (Правка 5): номера сквозные по фрагментам.
  * offset — сколько примечаний уже было до этого набора (например, в заголовке
- * карточки памятки). Возвращает { numberById, offsetById, total }: offsetById —
+ * термина). Возвращает { numberById, offsetById, total }: offsetById —
  * сколько примечаний было до фрагмента, его получают ContentRenderer
  * (просмотр/печать) и TiptapEditor.
  */

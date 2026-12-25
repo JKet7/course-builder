@@ -1,6 +1,6 @@
 // Проверки рамки (ТЗ «Рамка»): формат border, «без рамки», рамка фрагментов
-// (текст, важное, таблица, чек-лист, код, медиа, диалог), заголовков, карточки
-// памятки и определения термина, перенос в архиве и печать.
+// (текст, таблица, чек-лист, код, медиа, диалог), заголовков слайда и термина,
+// определения термина, перенос в архиве и печать.
 // Чистые функции server/src/utils/border.js и content.js — сервер и БД не нужны.
 //
 // Запуск: node scripts/check-border.mjs
@@ -73,21 +73,6 @@ const border = { color: '#e03131', width: 5, radius: 40, style: 'dashed' };
 const text = normalize('text', { ...doc, border: { color: '#2f71c8', style: 'dotted' } });
 check('border: рамка «Текста» сохраняется', text.border.color === '#2F71C8' && text.border.style === 'dotted' && text.type === 'doc');
 check('border: «Текст» без рамки — пустая рамка', normalize('text', doc).border.color === '');
-
-const important = normalize('important', { ...doc, important: { borderColor: '#e03131', borderWidth: 2, radius: 12 } });
-check(
-  'border: старая рамка «Важного» становится текущей, настройки сохраняются',
-  important.border.color === '#E03131' &&
-    important.border.width === 2 &&
-    important.border.radius === 12 &&
-    important.border.style === 'solid' &&
-    important.important.borderColor === '#E03131',
-  JSON.stringify({ border: important.border, important: important.important }),
-);
-check(
-  'border: рамка «Важного» из data.border сохраняется',
-  normalize('important', { ...doc, border, important: { borderColor: '#e03131' } }).border.color === '#E03131',
-);
 
 const table = normalize('table', { columns: 1, rows: 1, cells: [['Код']], border });
 check(
@@ -217,16 +202,10 @@ check(
   JSON.stringify(normalize('text', doc).cardBorder),
 );
 check(
-  'border: «Важное» — рамка карточки вместе со старой рамкой из панели',
-  normalize('important', { ...doc, important: { borderColor: '#e03131' }, cardBorder }).cardBorder.color === '#0CA678' &&
-    normalize('important', { ...doc, important: { borderColor: '#e03131' }, cardBorder }).border.color === '#E03131',
-  JSON.stringify(normalize('important', { ...doc, important: { borderColor: '#e03131' }, cardBorder })),
-);
-check(
   'border: рамка карточки есть у всех типов фрагментов',
-  ['text', 'important', 'table', 'checklist', 'code', 'image', 'video', 'audio', 'replica'].every((type) => {
+  ['text', 'table', 'checklist', 'code', 'image', 'video', 'audio', 'replica'].every((type) => {
     // Аудио — единственный тип, который проверяет ссылку строго: даём файл
-    const base = type === 'text' || type === 'important' ? doc : type === 'audio' ? { url: '/uploads/a.mp3' } : defaultContentData(type);
+    const base = type === 'text' ? doc : type === 'audio' ? { url: '/uploads/a.mp3' } : defaultContentData(type);
     return normalize(type, { ...base, cardBorder }).cardBorder.color === '#0CA678';
   }),
 );
@@ -399,10 +378,9 @@ check(
   JSON.stringify(oldArchive.ok ? oldArchiveFragments[0].data.cardBorder : oldArchive),
 );
 
-// Памятка и глоссарий (подзадача 9 ТЗ): рамка заголовка слайда теории, слайда
-// памятки, карточки и термина — titleBorder; рамка самой карточки памятки и
-// определения термина — border. В архиве те же поля, формат тот же, что у
-// data.border фрагмента; старые записи без полей — рамка по умолчанию (null).
+// Заголовки (подзадача 9 ТЗ): рамка заголовка слайда теории и термина —
+// titleBorder; рамка определения термина — border. В архиве те же поля, формат
+// тот же, что у data.border фрагмента; старые записи без полей — null.
 
 const titleArchive = buildBlockManifest(
   {
@@ -426,52 +404,6 @@ check(
     importedTitles.block.slides[1].titleBorder === null,
   JSON.stringify(
     importedTitles.ok ? importedTitles.block.slides.map((slide) => slide.titleBorder) : importedTitles,
-  ),
-);
-
-const memoBorderArchive = buildBlockManifest(
-  {
-    type: 'memo',
-    title: 'Памятка',
-    memoSlides: [
-      {
-        title: 'Слайд памятки',
-        titleBorder: border,
-        cells: [
-          {
-            title: 'Карточка',
-            titleBorder: { color: '#2f71c8', width: 1, radius: 8, style: 'dotted' },
-            border,
-            body: { version: 2, contents: [] },
-          },
-          { title: 'Обычная карточка', body: { version: 2, contents: [] } },
-        ],
-      },
-    ],
-  },
-  noFile,
-);
-const importedMemo = readBlockManifest(memoBorderArchive, new Set());
-const memoBorders = importedMemo.ok ? importedMemo.block.memoSlides[0] : null;
-check(
-  'border: архив переносит рамку заголовка слайда памятки, карточки и её заголовка',
-  importedMemo.ok &&
-    memoBorders.titleBorder.color === '#E03131' &&
-    memoBorders.titleBorder.style === 'dashed' &&
-    memoBorders.cells[0].titleBorder.color === '#2F71C8' &&
-    memoBorders.cells[0].titleBorder.style === 'dotted' &&
-    memoBorders.cells[0].border.color === '#E03131' &&
-    memoBorders.cells[0].border.width === 2 &&
-    memoBorders.cells[0].border.radius === 12 &&
-    memoBorders.cells[1].titleBorder === null &&
-    memoBorders.cells[1].border === null,
-  JSON.stringify(
-    importedMemo.ok
-      ? {
-          slide: memoBorders.titleBorder,
-          cells: memoBorders.cells.map((cell) => ({ title: cell.titleBorder, card: cell.border })),
-        }
-      : importedMemo,
   ),
 );
 
@@ -540,9 +472,9 @@ check(
 );
 
 // --- Печать (п. 5.2 ТЗ) ------------------------------------------------------
-// Печатная модель отдаёт те же поля: заголовки — titleBorder, карточка
-// памятки и определение термина — border. Лист белый, поэтому клиент печатает
-// рамку как выбрана (BorderDarkContext = false).
+// Печатная модель отдаёт те же поля: заголовки слайда и термина — titleBorder,
+// определение термина — border. Лист белый, поэтому клиент печатает рамку как
+// выбрана (BorderDarkContext = false).
 
 const printModel = toPrintCourse({
   id: 'course-border',
@@ -560,38 +492,12 @@ const printModel = toPrintCourse({
       slides: [{ id: 'pb-slide', title: 'Слайд', titleBorder: border, order: 0, contents: [] }],
     },
     {
-      id: 'pb-memo',
-      type: 'memo',
-      title: 'Памятка',
-      description: '',
-      coverImage: '',
-      order: 1,
-      memoSlides: [
-        {
-          id: 'pb-ms',
-          title: 'Слайд',
-          titleBorder: border,
-          order: 0,
-          cells: [
-            {
-              id: 'pb-cell',
-              title: 'Карточка',
-              titleBorder: border,
-              border,
-              body: { version: 2, contents: [] },
-              order: 0,
-            },
-          ],
-        },
-      ],
-    },
-    {
       id: 'pb-glossary',
       type: 'glossary',
       title: 'Глоссарий',
       description: '',
       coverImage: '',
-      order: 2,
+      order: 1,
       glossarySections: [
         {
           id: 'pb-gs',
@@ -614,17 +520,14 @@ const printModel = toPrintCourse({
   ],
 });
 check(
-  'border: печать получает рамку заголовков, карточки памятки и термина',
+  'border: печать получает рамку заголовков слайда и термина, определения термина',
   printModel.blocks[0].slides[0].titleBorder.color === '#e03131' &&
-    printModel.blocks[1].memoSlides[0].titleBorder.color === '#e03131' &&
-    printModel.blocks[1].memoSlides[0].cells[0].titleBorder.color === '#e03131' &&
-    printModel.blocks[1].memoSlides[0].cells[0].border.style === 'dashed' &&
-    printModel.blocks[2].glossarySections[0].terms[0].titleBorder.color === '#e03131' &&
-    printModel.blocks[2].glossarySections[0].terms[0].border.style === 'dashed',
+    printModel.blocks[1].glossarySections[0].terms[0].titleBorder.color === '#e03131' &&
+    printModel.blocks[1].glossarySections[0].terms[0].border.style === 'dashed',
   JSON.stringify(
     printModel.blocks.map((block) => ({
       type: block.type,
-      slide: block.slides?.[0]?.titleBorder ?? block.memoSlides?.[0]?.titleBorder ?? null,
+      slide: block.slides?.[0]?.titleBorder ?? null,
       term: block.glossarySections?.[0]?.terms?.[0]?.border ?? null,
     })),
   ),

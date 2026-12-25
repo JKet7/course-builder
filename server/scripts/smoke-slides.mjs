@@ -186,25 +186,30 @@ check(
   imageContent.body?.content,
 );
 
+// Тип «Важное» удалён из продукта — API его отклоняет
 const importantContent = await req('/api/contents', {
   method: 'POST',
   token,
   body: { slideId, type: 'important', data: emptyDoc, width: 50 },
 });
-check('POST /contents «important» с документом -> 201', importantContent.status === 201, importantContent.body);
+check(
+  'POST /contents «important» -> 400 + errors.type',
+  importantContent.status === 400 && Boolean(importantContent.body?.errors?.type),
+  importantContent.body,
+);
 
 const contentsList = await req(`/api/contents?slideId=${slideId}`, { token });
 check(
-  'GET /contents -> 3 фрагмента по order + dataVersion',
+  'GET /contents -> 2 фрагмента по order + dataVersion',
   contentsList.status === 200 &&
-    contentsList.body?.contents?.length === 3 &&
+    contentsList.body?.contents?.length === 2 &&
     contentsList.body?.dataVersion === 1 &&
-    contentsList.body.contents.map((item) => item.type).join(',') === 'text,image,important',
+    contentsList.body.contents.map((item) => item.type).join(',') === 'text,image',
   { dataVersion: contentsList.body?.dataVersion, types: contentsList.body?.contents?.map((item) => item.type) },
 );
 
 const slidesAfter = await req(`/api/slides?blockId=${theory.id}`, { token });
-check('счётчик слайда обновился -> 3 фрагмента', slidesAfter.body?.slides?.[0]?.contentCount === 3, slidesAfter.body?.slides?.[0]?.contentCount);
+check('счётчик слайда обновился -> 2 фрагмента', slidesAfter.body?.slides?.[0]?.contentCount === 2, slidesAfter.body?.slides?.[0]?.contentCount);
 
 // Видео: ширина колонки — как у остальных фрагментов, положение на слайде — data.align
 const videoContent = await req('/api/contents', {
@@ -354,8 +359,8 @@ check(
   auditRows.filter((row) => row.entity === 'Slide'),
 );
 check(
-  'audit: контент — 4 create (3 + видео) и 2 delete',
-  auditRows.filter((row) => row.entity === 'Content' && row.action === 'create').length === 4 &&
+  'audit: контент — 3 create (text, image, видео) и 2 delete',
+  auditRows.filter((row) => row.entity === 'Content' && row.action === 'create').length === 3 &&
     auditRows.filter((row) => row.entity === 'Content' && row.action === 'delete').length === 2,
   auditRows.filter((row) => row.entity === 'Content'),
 );
@@ -367,7 +372,7 @@ check('audit: userId проставлен', auditRows.every((row) => Boolean(row
 const dupSource = await req('/api/slides', { method: 'POST', token, body: { blockId: theory.id, title: 'Копия-источник' } });
 const dupSourceSlide = dupSource.body?.slide;
 await req('/api/contents', { method: 'POST', token, body: { slideId: dupSourceSlide.id, type: 'text', data: emptyDoc, width: 50 } });
-await req('/api/contents', { method: 'POST', token, body: { slideId: dupSourceSlide.id, type: 'important', data: emptyDoc } });
+await req('/api/contents', { method: 'POST', token, body: { slideId: dupSourceSlide.id, type: 'image', data: { align: 'center' } } });
 const dupSourceContents = (await req(`/api/contents?slideId=${dupSourceSlide.id}`, { token })).body?.contents ?? [];
 
 const dupRes = await req(`/api/slides/${dupSourceSlide.id}/duplicate`, { method: 'POST', token });
@@ -383,7 +388,7 @@ check(
 );
 check(
   'POST /slides/:id/duplicate -> контент скопирован (типы, ширина, dataVersion 1, новые id)',
-  dupSlide?.contents?.map((item) => item.type).join(',') === 'text,important' &&
+  dupSlide?.contents?.map((item) => item.type).join(',') === 'text,image' &&
     dupSlide?.contents?.[0]?.width === 50 &&
     dupSlide?.contents?.every((item) => item.dataVersion === 1) &&
     dupSlide.contents.every((item) => !dupSourceContents.some((source) => source.id === item.id)),

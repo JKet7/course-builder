@@ -1,4 +1,3 @@
-import { useEffect, useState } from 'react';
 import {
   FILL_DIRECTIONS,
   FILL_DIRECTION_ARROWS,
@@ -7,12 +6,18 @@ import {
   FILL_SYSTEM_COLORS,
   normalizeFill,
 } from '../../../utils/fill.js';
-import { normalizeHex } from '../../../utils/themes.js';
+import { useRecentColorsStore } from '../../../store/recentColorsStore.js';
+import ColorCustomRow from '../../ui/ColorCustomRow.jsx';
+import RecentColors from '../../ui/RecentColors.jsx';
 
 /**
  * Палитра «Заливка» (п. 3.1–3.4, 4.3 ТЗ): цвета темы, цвета системы, свой
  * цвет (пипетка + HEX), градиент (два цвета и четыре направления),
  * прозрачность 0–100 % и «Без заливки».
+ *
+ * Сверху — «Последние» (ТЗ «Последние цвета и пипетка», п. 2, 4): общий для
+ * всех палитр список, пока он пуст — блока нет. Пипетка и поле HEX — общая
+ * строка «Свой цвет» (ui/ColorCustomRow.jsx).
  *
  * Значение не хранится внутри: палитра показывает заливку места (`fill`) и
  * отдаёт каждое изменение наверх через `onPick` — тогда Ctrl+Z и кнопка
@@ -24,13 +29,6 @@ import { normalizeHex } from '../../../utils/themes.js';
  */
 export default function FillPalette({ fill, palette, onPick, onClear, onClose }) {
   const value = normalizeFill(fill);
-  const [hexText, setHexText] = useState(value.color);
-
-  // Заливка изменилась снаружи (выбор цвета, «Без заливки», Ctrl+Z) — поле
-  // HEX показывает актуальный цвет
-  useEffect(() => {
-    setHexText(value.color);
-  }, [value.color]);
 
   const [min, max] = FILL_LIMITS.opacity;
   // Ползунок «Прозрачность»: 0 — плотная заливка, 100 — прозрачная (п. 3.4 ТЗ)
@@ -38,14 +36,26 @@ export default function FillPalette({ fill, palette, onPick, onClear, onClose })
   const gradient = Boolean(value.color2);
   // Нативному color-picker нужен конкретный цвет: пока своего нет — цвет темы
   const shown = value.color || palette[0] || '#FFFFFF';
-  const hexInvalid = hexText.trim() !== '' && !normalizeHex(hexText);
 
   const patch = (changes) => onPick({ ...value, ...changes });
 
-  const changeHex = (text) => {
-    setHexText(text);
-    const hex = normalizeHex(text);
-    if (hex) patch({ color: hex });
+  // Ручной выбор цвета — квадрат пикера, HEX или пипетка. Цвета темы, цвета
+  // системы и «Без заливки» в «Последние» не попадают (п. 3 ТЗ)
+  const pickColor = (hex) => patch({ color: hex });
+
+  // «Последние»: у градиента сохраняются оба стопа, даже если пользователь
+  // тронул только один (п. 3, 8 ТЗ)
+  const rememberColor = (hex) => {
+    const store = useRecentColorsStore.getState();
+    if (gradient) store.addColors([hex, value.color2 || '#FFFFFF']);
+    else store.addColor(hex);
+  };
+
+  // Второй стоп градиента: сам блок не меняется (п. 9 ТЗ), но его цвет
+  // запоминается вместе с первым
+  const pickSecondColor = (hex) => {
+    patch({ color2: hex });
+    useRecentColorsStore.getState().addColors([value.color || shown, hex]);
   };
 
   const toggleGradient = (on) => {
@@ -57,6 +67,14 @@ export default function FillPalette({ fill, palette, onPick, onClear, onClose })
   return (
     <div className="tool-colors tool-fill">
       <span className="tool-colors__title">Заливка</span>
+
+      <RecentColors
+        titleClassName="tool-fill__label"
+        ariaPrefix="Заливка"
+        ariaLabel="Последние цвета заливки"
+        activeColor={value.color}
+        onPick={(color) => patch({ color })}
+      />
 
       <span className="tool-fill__label">Цвета темы</span>
       <div className="tool-colors__grid tool-fill__theme" role="group" aria-label="Цвета темы">
@@ -99,27 +117,19 @@ export default function FillPalette({ fill, palette, onPick, onClear, onClose })
       </div>
 
       <span className="tool-fill__label">Свой цвет</span>
-      <div className="tool-fill__row">
-        <input
-          type="color"
-          className="tool-fill__color"
-          value={shown}
-          aria-label="Свой цвет заливки"
-          onChange={(event) => patch({ color: event.target.value.toUpperCase() })}
-        />
-        <input
-          type="text"
-          className={`tool-input tool-fill__hex${hexInvalid ? ' is-invalid' : ''}`}
-          value={hexText}
-          placeholder="#RRGGBB"
-          maxLength={7}
-          spellCheck={false}
-          aria-label="HEX-код заливки"
-          aria-invalid={hexInvalid}
-          onChange={(event) => changeHex(event.target.value)}
-          onBlur={() => setHexText(value.color)}
-        />
-      </div>
+      <ColorCustomRow
+        color={value.color}
+        shown={shown}
+        onPick={pickColor}
+        onRemember={rememberColor}
+        rowClassName="tool-fill__row"
+        colorClassName="tool-fill__color"
+        hexClassName="tool-fill__hex"
+        pipetteClassName="tool-fill__pipette"
+        colorLabel="Свой цвет заливки"
+        hexLabel="HEX-код заливки"
+        pipetteLabel="Взять цвет заливки пипеткой"
+      />
 
       <label className="tool-fill__check">
         <input
@@ -139,7 +149,7 @@ export default function FillPalette({ fill, palette, onPick, onClear, onClose })
               className="tool-fill__color"
               value={value.color2 || '#FFFFFF'}
               aria-label="Второй цвет градиента"
-              onChange={(event) => patch({ color2: event.target.value.toUpperCase() })}
+              onChange={(event) => pickSecondColor(event.target.value.toUpperCase())}
             />
             <span className="tool-fill__value">{value.color2}</span>
           </div>

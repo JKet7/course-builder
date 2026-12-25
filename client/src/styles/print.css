@@ -367,61 +367,6 @@
   border-left: 3px solid #94a3b8;
 }
 
-.print-memo {
-  margin-top: 14px;
-  break-inside: avoid;
-}
-
-.print-memo__title {
-  margin: 0 0 8px;
-  font-size: 16px;
-}
-
-.print-memo__cards {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px;
-}
-
-.print-memo__card {
-  padding: 10px 12px;
-  border: 1px solid #e2e8f0;
-  border-radius: 8px;
-  break-inside: avoid;
-}
-
-.print-memo__card-title {
-  margin: 0 0 8px;
-  padding-bottom: 6px;
-  font-size: 14px;
-  font-weight: 600;
-  border-bottom: 1px solid #e5e7eb;
-}
-
-.print-memo__card-title p,
-.print-memo__card-title h1,
-.print-memo__card-title h2,
-.print-memo__card-title h3 {
-  margin: 0;
-  font-size: 1em;
-}
-
-.print-memo__card-title p + p {
-  margin-top: 3px;
-}
-
-@media print {
-  .print-memo__cards {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
-
-@media (max-width: 640px) {
-  .print-memo__cards {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
-
 /* Раздел глоссария: название, затем термины по алфавиту */
 .print-glossary {
   margin: 12px 0 0;
@@ -543,7 +488,9 @@
   max-width: none;
 }
 
-/* Маркеры печатаются кружками с номерами; лупа и подсказки — только на экране */
+/* Маркеры печатаются кружками с номерами; лупа и подсказки — только на экране.
+   Цвет маркера (--marker-color из data.notes[].color) сохраняется, как у рамок
+   выделения: ТЗ «Последние цвета и пипетка», п. 10 */
 .print-doc .content-image__zoom {
   display: none;
 }
@@ -552,12 +499,14 @@
   width: 22px;
   height: 22px;
   background: #fff;
-  border-color: #111;
   box-shadow: none;
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
 }
 
 .print-doc .content-image__marker-number {
-  color: #111;
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
 }
 
 /* Рамки выделения печатаются теми же цветами, что и на экране */
@@ -603,17 +552,6 @@
   print-color-adjust: exact;
 }
 
-/*
- * «Важное»: блок печатается своим фоном и рамкой (цвет выбирает автор),
- * поэтому браузеру разрешаем печатать фоновые цвета.
- */
-.print-doc .content-important {
-  break-inside: avoid;
-  page-break-inside: avoid;
-  -webkit-print-color-adjust: exact;
-  print-color-adjust: exact;
-}
-
 /* Заливка выделенного текста печатается своим фоном и цветом текста (п. 5.1 ТЗ) */
 .print-doc .text-fill {
   -webkit-print-color-adjust: exact;
@@ -646,13 +584,12 @@
 }
 
 /*
- * Заливка заголовков (ТЗ «Заливка», подзадача 9): заголовок слайда теории,
- * слайда и карточки памятки, термина глоссария печатается своим фоном и
- * контрастным цветом текста (п. 5.1 ТЗ).
+ * Заливка заголовков (ТЗ «Заливка», подзадача 9): заголовок слайда теории и
+ * термина глоссария печатается своим фоном и контрастным цветом текста
+ * (п. 5.1 ТЗ).
  */
 .print-doc .print-slide__title,
-.print-doc .print-memo__title,
-.print-doc .memo-title--fill {
+.print-doc .doc-title--fill {
   border-radius: 8px;
   -webkit-print-color-adjust: exact;
   print-color-adjust: exact;

@@ -351,49 +351,32 @@ check(
   grid.includes('data-content-id={content.id}') && grid.includes('content-card--found'),
 );
 
-// Та же сетка у слайдов памятки и карточек глоссария: все типы контента в одном месте
+// Та же сетка у карточек глоссария: все типы контента в одном месте
 const termCard = read('src/components/glossary/TermCard.jsx');
-const memoCard = read('src/components/memo/MemoCard.jsx');
-const memoSlide = read('src/components/memo/MemoSlide.jsx');
 const contentBody = read('src/utils/contentBody.js');
 check(
-  'карточки: глоссарий и памятка используют общую сетку контента',
-  termCard.includes('ContentGrid') && memoCard.includes('ContentGrid') && contentBody.includes('CONTENT_BODY_VERSION'),
+  'карточки: глоссарий использует общую сетку контента',
+  termCard.includes('ContentGrid') && contentBody.includes('CONTENT_BODY_VERSION'),
 );
 
 // Панель инструментов блока применяет команды к тому текстовому фрагменту
 // карточки, где стоит курсор: TiptapEditor сообщает о фокусе в editorStore,
-// а блоки глоссария и памятки берут оттуда activeEditor для своего Toolbar.
+// а блок глоссария берёт оттуда activeEditor для своего Toolbar.
 const tiptap = read('src/components/editor/TiptapEditor.jsx');
 const glossaryBlock = read('src/components/editor/GlossaryBlock.jsx');
-const memoBlock = read('src/components/editor/MemoBlock.jsx');
 check(
-  'карточки: панель инструментов форматирует текст в глоссарии и памятке',
+  'карточки: панель инструментов форматирует текст в глоссарии',
   grid.includes('ContentEditor') &&
     tiptap.includes('setActiveEditor(editor)') &&
     glossaryBlock.includes('state.activeEditor') &&
-    memoBlock.includes('state.activeEditor') &&
-    glossaryBlock.includes('<Toolbar editor={activeEditor} />') &&
-    memoBlock.includes('<Toolbar editor={activeEditor} />'),
+    glossaryBlock.includes('<Toolbar editor={activeEditor} />'),
 );
 
 check(
-  'памятка: слайд с сеткой карточек, содержание и поиск — как в теории',
-  memoBlock.includes('MemoSlide') &&
-    memoBlock.includes('slide-list') &&
-    memoBlock.includes('DocumentSearch') &&
-    memoSlide.includes('memo-grid') &&
-    memoSlide.includes('MemoCard') &&
-    memoCard.includes('ContentGrid') &&
-    memoBlock.includes('highlightContentId={foundContentId}'),
-);
-
-check(
-  'памятка: заголовок карточки — форматируемый Tiptap и разделитель',
-  memoCard.includes('TiptapEditor') &&
-    memoCard.includes('titleDoc') &&
-    memoCard.includes('memo-card__divider') &&
-    memoCard.includes('memoTitleDoc'),
+  'термин: заголовок — форматируемый Tiptap',
+  termCard.includes('TiptapEditor') &&
+    termCard.includes('titleDoc') &&
+    termCard.includes('TitleDoc'),
 );
 
 check(

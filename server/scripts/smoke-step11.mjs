@@ -1,5 +1,5 @@
 /**
- * Смоук Шага 11: группы и вопросы теста, карточки памятки, термины глоссария.
+ * Смоук Шага 11: группы и вопросы теста, термины глоссария.
  * Запуск (из папки server): node scripts/smoke-step11.mjs
  */
 import 'dotenv/config';
@@ -45,7 +45,7 @@ check('login admin', admin.status === 200 && Boolean(token), admin.status);
 
 check('GET /terms без токена -> 401', (await req('/api/terms?blockId=x')).status === 401);
 
-// ===== подготовка: курс и три блока =====
+// ===== подготовка: курс и два блока =====
 const courseRes = await req('/api/courses', {
   method: 'POST',
   token,
@@ -64,12 +64,11 @@ const createBlock = async (type) => {
 };
 
 const testBlock = await createBlock('test');
-const memoBlock = await createBlock('memo');
 const glossaryBlock = await createBlock('glossary');
 check(
-  'созданы блоки test/memo/glossary',
-  Boolean(testBlock?.id && memoBlock?.id && glossaryBlock?.id),
-  { testBlock, memoBlock, glossaryBlock },
+  'созданы блоки test и glossary',
+  Boolean(testBlock?.id && glossaryBlock?.id),
+  { testBlock, glossaryBlock },
 );
 
 
@@ -122,7 +121,7 @@ check(
   groupList.body,
 );
 
-const groupsWrongBlock = await req(`/api/test-groups?blockId=${memoBlock.id}`, { token });
+const groupsWrongBlock = await req(`/api/test-groups?blockId=${glossaryBlock.id}`, { token });
 check('GET /test-groups чужого блока -> 400', groupsWrongBlock.status === 400, groupsWrongBlock.body);
 
 // ===== вопросы: валидация и создание =====
@@ -185,10 +184,10 @@ check('тип essay -> 400 errors.type', badType.status === 400 && Boolean(badTy
 const wrongBlock = await req('/api/questions', {
   method: 'POST',
   token,
-  body: { ...questionBase, blockId: memoBlock.id, type: 'single' },
+  body: { ...questionBase, blockId: glossaryBlock.id, type: 'single' },
 });
 check(
-  'вопрос в блок «Памятка» -> 400',
+  'вопрос в блок «Глоссарий» -> 400',
   wrongBlock.status === 400 && /Тест/.test(wrongBlock.body?.message ?? ''),
   wrongBlock.body,
 );
@@ -321,7 +320,7 @@ check(
 const foreignReorder = await req('/api/questions/reorder', {
   method: 'PUT',
   token,
-  body: { blockId: memoBlock.id, orderedIds: [card.body.question.id] },
+  body: { blockId: glossaryBlock.id, orderedIds: [card.body.question.id] },
 });
 check('PUT /questions/reorder с чужим блоком -> 400', foreignReorder.status === 400, foreignReorder.body);
 
@@ -353,8 +352,8 @@ check(
   { status: deletedGroup.status, groupAfterDelete, orphans },
 );
 
-// ===== памятка =====
-/** Текст тела карточки: новый набор фрагментов или старый Tiptap-документ. */
+// ===== памятка удалена из продукта =====
+/** Текст тела термина: новый набор фрагментов или старый Tiptap-документ. */
 const docText = (value) => {
   const collect = (node) => {
     if (!node) return '';
@@ -366,248 +365,15 @@ const docText = (value) => {
   return fragments.map((fragment) => collect(fragment?.data)).join(' ').trim();
 };
 
-const cell1 = await req('/api/memo-cells', { method: 'POST', token, body: { blockId: memoBlock.id } });
-check(
-  'POST /memo-cells -> 201 с заголовком по умолчанию',
-  cell1.status === 201 &&
-    cell1.body?.cell?.title === 'Новая карточка' &&
-    cell1.body.cell.body?.version === 2 &&
-    (cell1.body.cell.body?.contents ?? []).length === 0,
-  cell1.body,
-);
-
-const cellUpdated = await req(`/api/memo-cells/${cell1.body.cell.id}`, {
-  method: 'PUT',
-  token,
-  body: { title: 'Порядок действий', body: docWithText('Шаг 1. Надеть каску.') },
-});
-check(
-  'PUT /memo-cells/:id сохраняет текст',
-  cellUpdated.status === 200 &&
-    cellUpdated.body?.cell?.title === 'Порядок действий' &&
-    docText(cellUpdated.body.cell.body).includes('Надеть каску'),
-  cellUpdated.body,
-);
-
-const richTitle = {
-  type: 'doc',
-  content: [
-    {
-      type: 'paragraph',
-      attrs: { textAlign: 'right' },
-      content: [
-        {
-          type: 'text',
-          marks: [{ type: 'bold' }],
-          text: 'Нов',
-        },
-        {
-          type: 'text',
-          marks: [{ type: 'link', attrs: { href: 'https://example.com', linkKind: 'external' } }],
-          text: 'ый заголовок',
-        },
-      ],
-    },
-  ],
-};
-
-const richTitleUpdated = await req(`/api/memo-cells/${cell1.body.cell.id}`, {
-  method: 'PUT',
-  token,
-  body: { titleDoc: richTitle },
-});
-check(
-  'PUT /memo-cells/:id сохраняет форматированный заголовок и выводит из него title',
-  richTitleUpdated.status === 200 &&
-    richTitleUpdated.body?.cell?.title === 'Новый заголовок' &&
-    richTitleUpdated.body?.cell?.titleDoc?.content?.[0]?.attrs?.textAlign === 'right' &&
-    richTitleUpdated.body?.cell?.titleDoc?.content?.[0]?.content?.[0]?.marks?.[0]?.type === 'bold' &&
-    richTitleUpdated.body?.cell?.titleDoc?.content?.[0]?.content?.[1]?.marks?.[0]?.type === 'link' &&
-    docText(richTitleUpdated.body.cell.body).includes('Надеть каску'),
-  richTitleUpdated.body,
-);
-
-const badMemoTitleDoc = await req(`/api/memo-cells/${cell1.body.cell.id}`, {
-  method: 'PUT',
-  token,
-  body: { titleDoc: { type: 'paragraph' } },
-});
-check(
-  'PUT /memo-cells с не-Tiptap заголовком -> 400 errors.title',
-  badMemoTitleDoc.status === 400 && Boolean(badMemoTitleDoc.body?.errors?.title),
-  badMemoTitleDoc.body,
-);
-
-const badMemoBody = await req(`/api/memo-cells/${cell1.body.cell.id}`, {
-  method: 'PUT',
-  token,
-  body: { body: [] },
-});
-check(
-  'PUT /memo-cells с массивом -> 400 errors.body',
-  badMemoBody.status === 400 && Boolean(badMemoBody.body?.errors?.body),
-  badMemoBody.body,
-);
-
-const emptyMemoTitle = await req(`/api/memo-cells/${cell1.body.cell.id}`, {
-  method: 'PUT',
-  token,
-  body: { title: '   ' },
-});
-check(
-  'PUT /memo-cells с пустым заголовком -> 400 errors.title',
-  emptyMemoTitle.status === 400 && Boolean(emptyMemoTitle.body?.errors?.title),
-  emptyMemoTitle.body,
-);
-
-const cell2 = await req('/api/memo-cells', {
+// Маршруты памятки удалены вместе с блоком
+const memoCellsGone = await req(`/api/memo-cells?blockId=${glossaryBlock.id}`, { token });
+check('GET /memo-cells -> 404 (маршрут удалён)', memoCellsGone.status === 404, memoCellsGone.body);
+const memoSlidesGone = await req('/api/memo-slides', {
   method: 'POST',
   token,
-  body: { blockId: memoBlock.id, title: 'Вторая карточка', body: 'Текст из строки' },
+  body: { blockId: glossaryBlock.id },
 });
-check(
-  'POST /memo-cells из строки -> Tiptap-документ',
-  cell2.status === 201 && docText(cell2.body?.cell?.body) === 'Текст из строки',
-  cell2.body,
-);
-
-const cellsReordered = await req('/api/memo-cells/reorder', {
-  method: 'PUT',
-  token,
-  body: { blockId: memoBlock.id, orderedIds: [cell2.body.cell.id, cell1.body.cell.id] },
-});
-check(
-  'PUT /memo-cells/reorder -> вторая карточка первой',
-  cellsReordered.status === 200 && cellsReordered.body?.cells?.[0]?.id === cell2.body.cell.id,
-  cellsReordered.body?.cells?.map((cell) => cell.id),
-);
-
-const memoGuard = await req(`/api/memo-cells?blockId=${testBlock.id}`, { token });
-check('GET /memo-cells чужого блока -> 400', memoGuard.status === 400, memoGuard.body);
-
-const deletedCell = await req(`/api/memo-cells/${cell2.body.cell.id}`, { method: 'DELETE', token });
-check('DELETE /memo-cells/:id -> 200', deletedCell.status === 200, deletedCell.body);
-
-// слайд памятки: несколько слайдов, в каждом своя сетка карточек
-const firstSlideId = cell1.body.cell.slideId;
-const newSlide = await req('/api/memo-slides', { method: 'POST', token, body: { blockId: memoBlock.id } });
-check(
-  'POST /memo-slides -> 201 с пустой карточкой',
-  newSlide.status === 201 &&
-    newSlide.body?.slide?.title === 'Новый слайд' &&
-    newSlide.body.slide.cells?.length === 1 &&
-    newSlide.body.slide.cells[0].slideId === newSlide.body.slide.id,
-  newSlide.body,
-);
-
-const slidesAfterCreate = await req(`/api/memo-slides?blockId=${memoBlock.id}`, { token });
-check(
-  'GET /memo-slides -> карточки сгруппированы по слайдам',
-  slidesAfterCreate.status === 200 &&
-    slidesAfterCreate.body?.slides?.length === 2 &&
-    slidesAfterCreate.body.slides.every((slide) => Array.isArray(slide.cells)),
-  slidesAfterCreate.body?.slides?.map((slide) => `${slide.title}:${slide.cells.length}`),
-);
-
-const slideUpdated = await req(`/api/memo-slides/${newSlide.body.slide.id}`, {
-  method: 'PUT',
-  token,
-  body: { title: 'Второй слайд' },
-});
-check(
-  'PUT /memo-slides/:id сохраняет заголовок',
-  slideUpdated.status === 200 && slideUpdated.body?.slide?.title === 'Второй слайд',
-  slideUpdated.body,
-);
-
-const slidesReordered = await req('/api/memo-slides/reorder', {
-  method: 'PUT',
-  token,
-  body: { blockId: memoBlock.id, orderedIds: [newSlide.body.slide.id, firstSlideId] },
-});
-check(
-  'PUT /memo-slides/reorder -> новый слайд первым',
-  slidesReordered.status === 200 && slidesReordered.body?.slides?.[0]?.id === newSlide.body.slide.id,
-  slidesReordered.body?.slides?.map((slide) => slide.id),
-);
-
-const cellInSlide = await req('/api/memo-cells', {
-  method: 'POST',
-  token,
-  body: { blockId: memoBlock.id, slideId: newSlide.body.slide.id, title: 'Третья карточка', body: 'Текст слайда' },
-});
-check(
-  'POST /memo-cells с slideId кладёт карточку в слайд',
-  cellInSlide.status === 201 && cellInSlide.body?.cell?.slideId === newSlide.body.slide.id,
-  cellInSlide.body,
-);
-
-const deletedSlide = await req(`/api/memo-slides/${newSlide.body.slide.id}`, { method: 'DELETE', token });
-const slideCardsLeft = await prisma.memoCell.count({ where: { slideId: newSlide.body.slide.id } });
-check(
-  'DELETE /memo-slides/:id удаляет карточки слайда',
-  deletedSlide.status === 200 && slideCardsLeft === 0,
-  { status: deletedSlide.status, slideCardsLeft },
-);
-
-const slideGuard = await req(`/api/memo-slides?blockId=${testBlock.id}`, { token });
-check('GET /memo-slides чужого блока -> 400', slideGuard.status === 400, slideGuard.body);
-
-// ===== дублирование памятки (POST /memo-cells/:id/duplicate, /memo-slides/:id/duplicate) =====
-const memoSlideId = cell1.body.cell.slideId;
-
-const dupCellRes = await req(`/api/memo-cells/${cell1.body.cell.id}/duplicate`, { method: 'POST', token });
-const dupCell = dupCellRes.body?.cell;
-check(
-  'POST /memo-cells/:id/duplicate -> 201, копия в том же слайде',
-  dupCellRes.status === 201 &&
-    Boolean(dupCell?.id) &&
-    dupCell.id !== cell1.body.cell.id &&
-    dupCell.slideId === memoSlideId &&
-    dupCell.title === 'Новый заголовок' &&
-    docText(dupCell.body).includes('Надеть каску') &&
-    dupCell.titleDoc?.content?.[0]?.attrs?.textAlign === 'right',
-  dupCellRes.body,
-);
-
-const cellsAfterDup = await req(`/api/memo-cells?blockId=${memoBlock.id}`, { token });
-const sourceCells = (cellsAfterDup.body?.cells ?? []).filter((cell) => cell.slideId === memoSlideId);
-const sourceCellIds = sourceCells.map((cell) => cell.id);
-check(
-  'POST /memo-cells/:id/duplicate -> копия сразу после оригинала',
-  sourceCellIds.indexOf(dupCell?.id) === sourceCellIds.indexOf(cell1.body.cell.id) + 1,
-  sourceCellIds,
-);
-check(
-  'POST /memo-cells/:id/duplicate неизвестной карточки -> 404',
-  (await req('/api/memo-cells/unknown-cell/duplicate', { method: 'POST', token })).status === 404,
-);
-
-const dupMemoSlideRes = await req(`/api/memo-slides/${memoSlideId}/duplicate`, { method: 'POST', token });
-const dupMemoSlide = dupMemoSlideRes.body?.slide;
-const memoSlidesAfterDup = await req(`/api/memo-slides?blockId=${memoBlock.id}`, { token });
-const memoOrder = memoSlidesAfterDup.body?.slides?.map((slide) => slide.id) ?? [];
-const memoSourceSlide = (memoSlidesAfterDup.body?.slides ?? []).find((slide) => slide.id === memoSlideId);
-check(
-  'POST /memo-slides/:id/duplicate -> 201, копия с заголовком и карточками',
-  dupMemoSlideRes.status === 201 &&
-    Boolean(dupMemoSlide?.id) &&
-    dupMemoSlide.id !== memoSlideId &&
-    dupMemoSlide.title === memoSourceSlide?.title &&
-    dupMemoSlide.cells?.length === sourceCells.length &&
-    dupMemoSlide.cells.every((cell, index) => cell.title === sourceCells[index].title) &&
-    dupMemoSlide.cells.every((cell) => !sourceCellIds.includes(cell.id) && cell.slideId === dupMemoSlide.id),
-  dupMemoSlideRes.body,
-);
-check(
-  'POST /memo-slides/:id/duplicate -> копия сразу после оригинала',
-  memoOrder.indexOf(dupMemoSlide?.id) === memoOrder.indexOf(memoSlideId) + 1,
-  memoOrder,
-);
-check(
-  'POST /memo-slides/:id/duplicate неизвестного слайда -> 404',
-  (await req('/api/memo-slides/unknown-slide/duplicate', { method: 'POST', token })).status === 404,
-);
+check('POST /memo-slides -> 404 (маршрут удалён)', memoSlidesGone.status === 404, memoSlidesGone.body);
 
 // ===== глоссарий =====
 const term1 = await req('/api/terms', {
@@ -682,7 +448,7 @@ const termsList = await req(`/api/terms?blockId=${glossaryBlock.id}`, { token })
 const totalTerms = termsList.body?.terms?.length;
 check('GET /terms -> 4 термина', termsList.status === 200 && totalTerms === 4, termsList.body?.terms?.length);
 
-const glossaryGuard = await req(`/api/terms?blockId=${memoBlock.id}`, { token });
+const glossaryGuard = await req(`/api/terms?blockId=${testBlock.id}`, { token });
 check('GET /terms чужого блока -> 400', glossaryGuard.status === 400, glossaryGuard.body);
 
 const deletedTerm = await req(`/api/terms/${term1.body.term.id}`, { method: 'DELETE', token });
@@ -726,17 +492,6 @@ const cardInBody = {
   version: 2,
   contents: [{ id: 'c1', type: 'card', width: 100, data: { title: 'Карточка', contents: [] } }],
 };
-
-const cardInMemo = await req(`/api/memo-cells/${cell1.body.cell.id}`, {
-  method: 'PUT',
-  token,
-  body: { body: cardInBody },
-});
-check(
-  'PUT /memo-cells: card в памятке -> 400, только «Теория»',
-  cardInMemo.status === 400 && /только в блоке «Теория»/.test(cardInMemo.body?.errors?.body ?? ''),
-  cardInMemo.body,
-);
 
 const cardInTerm = await req('/api/terms', {
   method: 'POST',
@@ -968,11 +723,11 @@ check(
 // ===== аудит =====
 await new Promise((resolve) => setTimeout(resolve, 300));
 const auditRows = await prisma.auditLog.findMany({
-  where: { createdAt: { gte: startedAt }, entity: { in: ['Group', 'Question', 'MemoSlide', 'MemoCell', 'Term'] } },
+  where: { createdAt: { gte: startedAt }, entity: { in: ['Group', 'Question', 'Term'] } },
   select: { entity: true, action: true, userId: true },
 });
 
-for (const entity of ['Group', 'Question', 'MemoSlide', 'MemoCell', 'Term']) {
+for (const entity of ['Group', 'Question', 'Term']) {
   const rows = auditRows.filter((row) => row.entity === entity);
   check(`audit: ${entity} — есть create/update/delete`, rows.length >= 3, rows.map((row) => row.action));
 }
@@ -983,21 +738,19 @@ check('audit: userId проставлен', auditRows.length > 0 && auditRows.ev
 const cascade = await req(`/api/courses/${course.id}`, { method: 'DELETE', token });
 const leftBlocks = await prisma.block.count({ where: { courseId: course.id } });
 const leftQuestions = await prisma.testQuestion.count({ where: { blockId: testBlock.id } });
-const leftCells = await prisma.memoCell.count({ where: { blockId: memoBlock.id } });
-const leftMemoSlides = await prisma.memoSlide.count({ where: { blockId: memoBlock.id } });
 const leftTerms = await prisma.glossaryTerm.count({ where: { blockId: glossaryBlock.id } });
 
 check(
-  'каскад: курс удаляет вопросы, карточки и термины',
-  cascade.status === 200 && leftBlocks === 0 && leftQuestions === 0 && leftCells === 0 && leftMemoSlides === 0 && leftTerms === 0,
-  { status: cascade.status, leftBlocks, leftQuestions, leftCells, leftMemoSlides, leftTerms },
+  'каскад: курс удаляет вопросы и термины',
+  cascade.status === 200 && leftBlocks === 0 && leftQuestions === 0 && leftTerms === 0,
+  { status: cascade.status, leftBlocks, leftQuestions, leftTerms },
 );
 
 // ===== очистка =====
 await prisma.auditLog.deleteMany({
   where: {
     createdAt: { gte: startedAt },
-    entity: { in: ['Group', 'Question', 'MemoSlide', 'MemoCell', 'Term', 'Slide', 'Content', 'Block', 'Course'] },
+    entity: { in: ['Group', 'Question', 'Term', 'Slide', 'Content', 'Block', 'Course'] },
   },
 });
 await prisma.course.deleteMany({ where: { title: 'Шаг 11: смоук' } });

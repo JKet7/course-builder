@@ -294,7 +294,7 @@ export async function updateContent(req, res) {
   const patch = {};
 
   if (req.body.data !== undefined) {
-    const isTiptap = existing.type === 'text' || existing.type === 'important';
+    const isTiptap = existing.type === 'text';
     const base = isTiptap ? undefined : existing.data ?? {};
 
     const normalized = normalizeContentData(

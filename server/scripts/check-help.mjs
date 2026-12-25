@@ -108,7 +108,7 @@ const linksDoc = {
           marks: [
             {
               type: 'link',
-              attrs: { linkKind: 'internal', targetBlockId: 'b2', targetType: 'memo', targetId: 'c1', targetLabel: 'Памятка' },
+              attrs: { linkKind: 'internal', targetBlockId: 'b2', targetType: 'term', targetId: 'gterm1', targetLabel: 'Глоссарий' },
             },
           ],
         },
@@ -120,7 +120,7 @@ const linksDoc = {
 };
 const docLinks = collectDocLinks(linksDoc);
 check('doc links: only internal links with target block', docLinks.length === 1, JSON.stringify(docLinks));
-check('doc links: target fields kept', docLinks[0]?.targetBlockId === 'b2' && docLinks[0]?.targetType === 'memo');
+check('doc links: target fields kept', docLinks[0]?.targetBlockId === 'b2' && docLinks[0]?.targetType === 'term');
 
 const plainNotes = collectPlainNotes({
   notes: [
@@ -146,7 +146,7 @@ const plainLinks = collectPlainLinks({
 });
 check('plain links: only internal links with target block', plainLinks.length === 1, JSON.stringify(plainLinks));
 
-// --- Курс: блоки всех четырёх типов ---------------------------------------
+// --- Курс: теория, тест и глоссарий ---------------------------------------
 
 const theoryBlock = {
   id: 't1',
@@ -181,9 +181,9 @@ const theoryBlock = {
                 from: 0,
                 to: 4,
                 word: 'Срок',
-                targetType: 'memo',
-                targetId: 'mc1',
-                targetBlockId: 'm1',
+                targetType: 'glossary',
+                targetId: 'gterm1',
+                targetBlockId: 'g1',
               },
             ],
           },
@@ -197,34 +197,7 @@ const theoryBlock = {
         {
           id: 'c3',
           type: 'text',
-          data: linkedDoc('памятка', { targetBlockId: 'm1', targetType: 'memo', targetId: 'mc1' }),
-        },
-      ],
-    },
-  ],
-};
-
-const memoBlock = {
-  id: 'm1',
-  type: 'memo',
-  title: 'Памятка по охране труда',
-  updatedAt: '2026-11-11T09:00:00.000Z',
-  memoSlides: [
-    {
-      id: 'ms1',
-      title: 'Слайд 1',
-      cells: [
-        {
-          id: 'mc1',
-          title: 'Сроки',
-          titleDoc: notedDoc('Сроки', 'n11', 'Из приказа'),
-          body: notedDoc('Срок', 'n10', 'Хранить три года'),
-        },
-        {
-          id: 'mc2',
-          title: 'Ссылка',
-          titleDoc: linkedDoc('глоссарий', { targetBlockId: 'g1' }),
-          body: linkedDoc('теория', { targetBlockId: 't1', targetType: 'slide', targetId: 's1' }),
+          data: linkedDoc('глоссарий', { targetBlockId: 'g1', targetType: 'term', targetId: 'gterm1' }),
         },
       ],
     },
@@ -243,7 +216,12 @@ const glossaryBlock = {
       order: 0,
       terms: [
         { id: 'gterm1', term: 'Охрана труда', definition: notedDoc('система', 'n20', 'Набор мероприятий') },
-        { id: 'gterm2', term: 'Инструктаж', definition: doc('Проводится при приёме') },
+        {
+          id: 'gterm2',
+          term: 'Инструктаж',
+          titleDoc: linkedDoc('Инструктаж', { targetBlockId: 'q1', targetType: 'question', targetId: 'qq1' }),
+          definition: linkedDoc('теория', { targetBlockId: 't1', targetType: 'slide', targetId: 's1' }),
+        },
       ],
     },
     {
@@ -271,7 +249,7 @@ const testBlock = {
   updatedAt: '2026-11-08T09:00:00.000Z',
   questions: [
     { id: 'qq1', explanation: notedDoc('проверка', 'n30', 'После инструктажа') },
-    { id: 'qq2', explanation: linkedDoc('памятка', { targetBlockId: 'm1', targetType: 'memo', targetId: 'mc2' }) },
+    { id: 'qq2', explanation: linkedDoc('глоссарий', { targetBlockId: 'g1', targetType: 'term', targetId: 'gterm2' }) },
   ],
 };
 
@@ -286,7 +264,7 @@ const unknownBlock = {
 const course = {
   id: 'course-1',
   title: 'Охрана труда',
-  blocks: [theoryBlock, memoBlock, glossaryBlock, testBlock, unknownBlock],
+  blocks: [theoryBlock, glossaryBlock, testBlock, unknownBlock],
 };
 
 // --- Примечания и обратные ссылки по блокам --------------------------------
@@ -300,18 +278,6 @@ check(
     theoryNotes[1]?.noteId === 'n2' &&
     theoryNotes[1]?.place === 'слайд 1',
   `${theoryNotes[0]?.place} ${theoryNotes[0]?.href}`,
-);
-
-const memoNotes = collectBlockNotes(memoBlock);
-check(
-  'notes (memo): title note first, then body note',
-  memoNotes.length === 2 &&
-    memoNotes[0].noteId === 'n11' &&
-    memoNotes[0].place === 'слайд 1, карточка 1' &&
-    memoNotes[0].href === '/block/m1?memo=mc1' &&
-    memoNotes[1].noteId === 'n10' &&
-    memoNotes[1].place === 'слайд 1, карточка 1',
-  JSON.stringify(memoNotes),
 );
 
 const glossaryNotes = collectBlockNotes(glossaryBlock);
@@ -364,7 +330,7 @@ const docTableBlock = {
             cells: [
               [
                 notedDoc('Срок', 'n40', 'Из ГОСТ'),
-                linkedDoc('памятка', { targetBlockId: 'm1', targetType: 'memo', targetId: 'mc1' }),
+                linkedDoc('глоссарий', { targetBlockId: 'g1', targetType: 'term', targetId: 'gterm1' }),
               ],
             ],
             merges: [],
@@ -383,8 +349,8 @@ check(
 );
 check(
   'mentions (table cells): ссылка из документа ячейки',
-  collectBlockMentions({ blocks: [docTableBlock] }, 'm1').length === 1,
-  JSON.stringify(collectBlockMentions({ blocks: [docTableBlock] }, 'm1')),
+  collectBlockMentions({ blocks: [docTableBlock] }, 'g1').length === 1,
+  JSON.stringify(collectBlockMentions({ blocks: [docTableBlock] }, 'g1')),
 );
 
 // Карточка-контейнер (ТЗ «Карточка», п. 3.5): обход заходит в contents карточки
@@ -456,7 +422,7 @@ const cardTheoryBlock = {
                 id: 'cc2-3',
                 type: 'text',
                 width: 100,
-                data: linkedDoc('памятка', { targetBlockId: 'm1', targetType: 'memo', targetId: 'mc1' }),
+                data: linkedDoc('блок', { targetBlockId: 'x1' }),
               },
             ],
           },
@@ -517,7 +483,7 @@ check(
   cardNotes[0]?.place,
 );
 
-const cardMentions = collectBlockMentions({ blocks: [cardTheoryBlock] }, 'm1');
+const cardMentions = collectBlockMentions({ blocks: [cardTheoryBlock] }, 'x1');
 check(
   'mentions (cards): ссылка из карточки',
   cardMentions.length === 1 &&
@@ -548,48 +514,52 @@ check(
   JSON.stringify(cardHelp.totals),
 );
 
-const memoMentions = collectBlockMentions(course, 'm1');
+const glossaryMentions = collectBlockMentions(course, 'g1');
 check(
   'mentions: theory slides and test question',
-  memoMentions.length === 3 &&
-    memoMentions[0].blockId === 't1' &&
-    memoMentions[0].place === 'слайд 1' &&
-    memoMentions[1].place === 'слайд 2' &&
-    memoMentions[2].blockId === 'q1' &&
-    memoMentions[2].place === 'вопрос 2',
-  JSON.stringify(memoMentions.map((item) => `${item.blockId}:${item.place}`)),
+  glossaryMentions.length === 3 &&
+    glossaryMentions[0].blockId === 't1' &&
+    glossaryMentions[0].place === 'слайд 1' &&
+    glossaryMentions[1].place === 'слайд 2' &&
+    glossaryMentions[2].blockId === 'q1' &&
+    glossaryMentions[2].place === 'вопрос 2',
+  JSON.stringify(glossaryMentions.map((item) => `${item.blockId}:${item.place}`)),
 );
 check(
   'mentions: href points to the mention place',
-  memoMentions[0]?.href === '/block/t1?slide=s1' && memoMentions[2]?.href === '/block/q1?question=qq2',
-  memoMentions[2]?.href,
+  glossaryMentions[0]?.href === '/block/t1?slide=s1' && glossaryMentions[2]?.href === '/block/q1?question=qq2',
+  glossaryMentions[2]?.href,
 );
 check(
   'mentions: block title and type kept',
-  memoMentions[0]?.blockTitle === 'Настройка системы' && memoMentions[0]?.blockType === 'theory',
+  glossaryMentions[0]?.blockTitle === 'Настройка системы' && glossaryMentions[0]?.blockType === 'theory',
 );
 check('mentions: self links are not counted', collectBlockMentions(course, 't1').every((item) => item.blockId !== 't1'));
 check(
-  'mentions: theory slide linked from memo cell',
-  collectBlockMentions(course, 't1').some((item) => item.blockId === 'm1' && item.place === 'слайд 1, карточка 2'),
+  'mentions: theory slide linked from glossary term',
+  collectBlockMentions(course, 't1').some(
+    (item) => item.blockId === 'g1' && item.place === 'глоссарий «Термины продаж», термин «Инструктаж»',
+  ),
   JSON.stringify(collectBlockMentions(course, 't1').map((item) => `${item.blockId}:${item.place}`)),
 );
 check(
-  'mentions: link from memo title is indexed',
-  collectBlockMentions(course, 'g1').some((item) => item.blockId === 'm1' && item.place === 'слайд 1, карточка 2'),
-  JSON.stringify(collectBlockMentions(course, 'g1').map((item) => `${item.blockId}:${item.place}`)),
+  'mentions: link from glossary term title is indexed',
+  collectBlockMentions(course, 'q1').some(
+    (item) => item.blockId === 'g1' && item.place === 'глоссарий «Термины продаж», термин «Инструктаж»',
+  ),
+  JSON.stringify(collectBlockMentions(course, 'q1').map((item) => `${item.blockId}:${item.place}`)),
 );
 check('mentions: unknown target gives empty list', collectBlockMentions(course, 'nope').length === 0);
 check('mentions: unknown type block contributes nothing', collectBlockMentions(course, 'x1').length === 0);
-check('mentions: course without blocks gives empty list', collectBlockMentions({}, 'm1').length === 0);
+check('mentions: course without blocks gives empty list', collectBlockMentions({}, 'g1').length === 0);
 
 check(
   'updatedAt: max of block and content dates',
   blockUpdatedAt(theoryBlock) === '2026-11-12T10:00:00.000Z',
   blockUpdatedAt(theoryBlock),
 );
-check('updatedAt: block date for memo', blockUpdatedAt(memoBlock) === '2026-11-11T09:00:00.000Z');
-check('updatedAt: null without dates', blockUpdatedAt({ id: 'b', type: 'memo' }) === null);
+check('updatedAt: block date for glossary', blockUpdatedAt(glossaryBlock) === '2026-11-09T09:00:00.000Z');
+check('updatedAt: null without dates', blockUpdatedAt({ id: 'b', type: 'glossary' }) === null);
 
 // --- Ответ для модалки -----------------------------------------------------
 
@@ -625,12 +595,10 @@ check(
 );
 
 check(
-  'select: course blocks include all four content kinds',
+  'select: course blocks include all content kinds',
   Boolean(
     HELP_COURSE_SELECT.blocks.select.slides.select.contents.select.data &&
       HELP_COURSE_SELECT.blocks.select.questions.select.explanation &&
-      HELP_COURSE_SELECT.blocks.select.memoSlides.select.cells.select.body &&
-      HELP_COURSE_SELECT.blocks.select.memoSlides.select.cells.select.titleDoc &&
       HELP_COURSE_SELECT.blocks.select.glossarySections.select.title &&
       HELP_COURSE_SELECT.blocks.select.glossarySections.select.terms.select.definition &&
       HELP_COURSE_SELECT.blocks.select.terms.select.definition &&

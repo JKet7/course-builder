@@ -96,8 +96,7 @@ code {
 /* Цели внутренних ссылок и поиска не прячутся под закреплённой шапкой
    и панелью инструментов */
 [data-content-id],
-[data-term-id],
-[data-memo-id] {
+[data-term-id] {
   scroll-margin-top: calc(var(--app-header-h) + var(--toolbar-h) + 16px);
 }
 
@@ -1160,10 +1159,6 @@ code {
   border-color: var(--color-block-test);
 }
 
-.block-item--view.block-item--orange {
-  border-color: var(--color-block-memo);
-}
-
 .block-item--view.block-item--purple {
   border-color: var(--color-block-glossary);
 }
@@ -1360,10 +1355,6 @@ code {
 
 .block-preview--view.block-preview--green {
   border-color: var(--color-block-test);
-}
-
-.block-preview--view.block-preview--orange {
-  border-color: var(--color-block-memo);
 }
 
 .block-preview--view.block-preview--purple {
@@ -1636,22 +1627,7 @@ code {
   align-items: start;
 }
 
-/* Памятка повторяет раскладку теории: слайд слева, содержание справа */
-.memo-layout {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 260px;
-  gap: 20px;
-  align-items: start;
-}
-
 .theory__main {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-  min-width: 0;
-}
-
-.memo__main {
   display: flex;
   flex-direction: column;
   gap: 16px;
@@ -1695,45 +1671,6 @@ code {
 
 .theory__side-empty,
 .theory__side-hint {
-  margin: 0;
-  font-size: 13px;
-  color: var(--color-text-muted);
-}
-
-/* Памятка: та же закреплённая панель содержания, что и в теории */
-.memo__side {
-  position: sticky;
-  top: calc(var(--app-header-h) + var(--toolbar-h) + 16px);
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  max-height: calc(100vh - var(--app-header-h) - var(--toolbar-h) - 32px);
-  overflow-y: auto;
-  padding: 16px;
-  background: var(--color-surface);
-  border: 1px solid var(--color-border);
-  border-radius: 12px;
-  box-shadow: var(--shadow-card);
-}
-
-.memo__side-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-
-.memo__side-title {
-  margin: 0;
-  font-size: 13px;
-  font-weight: 700;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  color: var(--color-text-muted);
-}
-
-.memo__side-empty,
-.memo__side-hint {
   margin: 0;
   font-size: 13px;
   color: var(--color-text-muted);
@@ -1942,6 +1879,111 @@ code {
   outline-offset: 1px;
 }
 
+/* ---------- «Последние цвета» и пипетка (ТЗ «Последние цвета и пипетка») ----------
+   Один блок «Последние» и одна кнопка-пипетка на все палитры приложения:
+   заливка, рамка, цвет текста, выделение, темы, фигуры и маркеры картинки. */
+
+/* Блок «Последние» (п. 2, 4 ТЗ): до 10 цветов, только занятые места */
+.tool-recent {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.tool-recent__grid {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 6px;
+}
+
+.tool-recent__swatch {
+  width: 100%;
+  height: 24px;
+  border: 1px solid var(--color-border);
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.tool-recent__swatch.is-active,
+.tool-recent__swatch:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 1px;
+}
+
+/* Кнопка-пипетка рядом с полем HEX (п. 2, 6 ТЗ) */
+.tool-pipette {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 26px;
+  padding: 0;
+  color: var(--color-text);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.tool-pipette:hover:not(:disabled) {
+  background: var(--color-surface-alt);
+}
+
+.tool-pipette:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 1px;
+}
+
+/* Пока пипетка открыта, повторный клик не нужен */
+.tool-pipette:disabled {
+  opacity: 0.55;
+  cursor: progress;
+}
+
+/* Сообщение под строкой «Свой цвет»: браузер не поддерживает пипетку (п. 6 ТЗ).
+   Строка «Свой цвет» переносится, поэтому текст встаёт под кнопкой. */
+.tool-pipette__message {
+  flex: 1 1 100%;
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.3;
+  color: var(--color-danger);
+}
+
+/* Строка «Свой цвет»: квадрат пикера, поле HEX и пипетка (п. 2 ТЗ).
+   Общая для новых палитр; «Заливка» и «Рамка» передают свои классы
+   (tool-fill__*, tool-border__*) — их вид не меняется. */
+.tool-colors__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-height: 28px;
+}
+
+.tool-colors__color {
+  width: 34px;
+  height: 26px;
+  padding: 0;
+  background: none;
+  border: 1px solid var(--color-border);
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.tool-colors__hex {
+  width: 86px;
+  height: 26px;
+  text-transform: uppercase;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Неполный или неверный HEX: поле подсвечено, пока цвет не распознан */
+.tool-colors__hex.is-invalid {
+  border-color: var(--color-danger);
+}
+
 /* Палитра «Заливка» (п. 3.1–3.4 ТЗ): цвета темы, цвета системы, свой цвет
    (пипетка + HEX), градиент с направлениями и ползунок прозрачности.
    Панель чуть шире обычной — в ней поля ввода и ползунок. */
@@ -1956,6 +1998,7 @@ code {
 
 .tool-fill__row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 6px;
   min-height: 28px;
@@ -2175,6 +2218,7 @@ code {
 
 .tool-border__row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 6px;
   min-height: 28px;
@@ -2799,10 +2843,6 @@ input.slide-head__title {
   background: var(--color-content-text);
 }
 
-.slide-outline__btn[data-content-type='important'] .slide-outline__dot {
-  background: var(--color-content-important);
-}
-
 .slide-outline__btn[data-content-type='image'] .slide-outline__dot {
   background: var(--color-content-image);
 }
@@ -3025,33 +3065,11 @@ input.slide-head__title {
 }
 
 /*
- * «Важное» — цветной блок с рамкой, как alert, но без иконки-маркера и кнопки
- * закрытия: внутри только текст. По умолчанию цвета задаёт тема
- * (--color-important / --color-important-border), а выбранные автором фон,
- * рамка, толщина и скругление приходят инлайном (utils/important.js).
- */
-.content-important {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  padding: 12px 14px;
-  background: var(--color-important);
-  border: 1px solid var(--color-important-border);
-  border-radius: 10px;
-}
-
-/* В редакторе ниже блока стоит текст, поэтому между ними чуть больше воздуха */
-.content-important--edit {
-  gap: 12px;
-}
-
-/*
  * Заливка фрагмента (ТЗ «Заливка», п. 2): фон тела «Текста», «Чек-листа» и
  * «Кода» — плашка с отступами и скруглением, вокруг которой идёт «Заливка».
  * Фон, градиент, прозрачность и цвет текста приходят инлайном (utils/fill.js),
  * поэтому редактор, чтение и печать показывают заливку одинаково.
- * У «Важного» своя плашка с рамкой (.content-important), у кода — тёмное
- * полотно внутри, поэтому отступ у плашки кода меньше.
+ * У кода — тёмное полотно внутри, поэтому отступ у плашки кода меньше.
  *
  * Рамка (ТЗ «Рамка», п. 3.1) рисуется по краю той же плашки (borderStyle из
  * utils/border.js): у таблицы своей заливки тела нет, поэтому плашка появляется
@@ -3168,7 +3186,9 @@ input.slide-head__title {
   border-radius: 0;
 }
 
-/* Маркер: лаконичный кружок с номером примечания (цвет — бирюзовый акцент) */
+/* Маркер: лаконичный кружок с номером примечания. Цвет — свой у каждого маркера
+   (--marker-color из data.notes[].color; без него бирюзовый — так маркер выглядел
+   до ТЗ «Последние цвета и пипетка», п. 10). Тот же кружок в просмотре и печати */
 .content-image__marker {
   position: absolute;
   z-index: 2;
@@ -3180,7 +3200,7 @@ input.slide-head__title {
   padding: 0;
   cursor: pointer;
   background: rgba(255, 255, 255, 0.94);
-  border: 2px solid #0d9488;
+  border: 2px solid var(--marker-color, #0d9488);
   border-radius: 50%;
   box-shadow: 0 1px 4px rgba(15, 23, 42, 0.35);
   transform: translate(-50%, -50%);
@@ -3197,7 +3217,7 @@ input.slide-head__title {
   font-size: 11px;
   font-weight: 700;
   line-height: 1;
-  color: #0d9488;
+  color: var(--marker-color, #0d9488);
 }
 
 .content-image__zoom {
@@ -3581,17 +3601,6 @@ input.slide-head__title {
     display: flex;
   }
 
-  /* Памятка: слайд и содержание — в одну колонку */
-  .memo-layout {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .memo__side {
-    order: 2;
-    position: static;
-    max-height: none;
-    overflow: visible;
-  }
 }
 
 @media (max-width: 640px) {
@@ -3964,7 +3973,8 @@ input.slide-head__title {
   flex: 0 0 auto;
   font-size: 11px;
   font-weight: 700;
-  color: #0d9488;
+  /* Номер в списке — цветом маркера (--marker-color на строке) */
+  color: var(--marker-color, #0d9488);
 }
 
 .image-markers__text {
@@ -3990,6 +4000,15 @@ input.slide-head__title {
 .image-markers__remove:hover {
   color: var(--color-danger);
   background: var(--color-danger-bg);
+}
+
+/* Цвет маркера в окне правки (ТЗ «Последние цвета и пипетка», п. 10): легенды и
+   квадратики те же, что у рамок выделения (.image-palette__*), здесь только
+   раскладка столбца */
+.image-markers__color {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
 }
 
 .image-crop {
@@ -4236,19 +4255,21 @@ input.slide-head__title {
   border-top: 1px solid var(--color-border);
 }
 
-.image-shapes__legend {
+/* Палитра цвета в настройках картинки: одни классы у рамок выделения
+   (.image-shapes__settings) и у маркеров (.image-markers__color) */
+.image-palette__legend {
   font-size: 11px;
   font-weight: 600;
   color: var(--color-text-muted);
 }
 
-.image-shapes__swatches {
+.image-palette__swatches {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
 }
 
-.image-shapes__swatch {
+.image-palette__swatch {
   width: 20px;
   height: 20px;
   padding: 0;
@@ -4257,7 +4278,7 @@ input.slide-head__title {
   border-radius: 50%;
 }
 
-.image-shapes__swatch.is-active {
+.image-palette__swatch.is-active {
   box-shadow: 0 0 0 2px var(--color-surface-alt), 0 0 0 4px var(--color-primary);
 }
 
@@ -5016,7 +5037,7 @@ input.slide-head__title {
   }
 }
 
-/* ------------------------------------------------ Шаг 11: блоки «Тест», «Памятка», «Глоссарий» */
+/* ------------------------------------------------ Шаг 11: блоки «Тест», «Глоссарий» */
 
 .alert--success {
   color: var(--color-success, #1f7a4c);
@@ -5025,7 +5046,6 @@ input.slide-head__title {
 }
 
 .test-block,
-.memo-block,
 .glossary-block {
   display: flex;
   flex-direction: column;
@@ -5907,141 +5927,19 @@ input.slide-head__title {
   border-top: 1px dashed var(--color-border);
 }
 
-/* Памятка */
-
-/*
- * Слайд памятки — заголовок и сетка карточек. Карточка осталась прежней:
- * рамка, заголовок и содержимое из фрагментов; на слайде их может быть
- * несколько, как раньше, а слайдов теперь может быть много.
- */
-.memo-slide {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  /* Слайд может содержать таблицу или код — колонка не распирает макет */
-  min-width: 0;
-}
-
-.memo-slide__head {
-  gap: 10px;
-}
-
-.memo-slide__divider {
-  height: 0;
-  margin: 0;
-  border: 0;
-  border-top: 1px solid var(--color-border);
-}
-
-.memo-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
-  gap: 12px;
-  /* Карточки одного ряда тянутся до самой высокой: пустоты справа нет,
-     а содержимое внутри остаётся прижатым к верху. */
-  align-items: stretch;
-}
-
-.memo-card {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  /* Grid-элемент по умолчанию растягивается; height: 100% фиксирует это
-     и для браузеров, которые иначе оставляют карточку по контенту. */
-  height: 100%;
-  min-width: 0;
-  padding: 12px;
-  background: var(--color-surface);
-  border: 1px solid var(--color-border);
-  border-radius: 12px;
-}
-
-/* Заголовок в просмотре и печати: тот же Tiptap-рендер, что у контента. */
-.memo-card__title {
-  margin: 0;
-  font-size: 16px;
-  font-weight: 600;
-  line-height: 1.35;
-}
-
 /*
  * Заливка заголовка (ТЗ «Заливка», подзадача 9): фон и контрастный цвет
  * текста приходят инлайном (utils/fill.js) — как у плашки фрагмента. Плашке
  * нужны отступы и скругление, а текст и ссылки внутри берут цвет плашки.
  */
-.memo-title--fill {
+.doc-title--fill {
   padding: 2px 8px;
   border-radius: 8px;
 }
 
-.memo-title--fill a {
+.doc-title--fill a {
   color: inherit;
   text-decoration-color: currentColor;
-}
-
-.memo-card__title p,
-.memo-card__title h1,
-.memo-card__title h2,
-.memo-card__title h3,
-.memo-card__title ul,
-.memo-card__title ol,
-.memo-card__title blockquote,
-.memo-card__title pre {
-  margin: 0;
-}
-
-.memo-card__title p + p,
-.memo-card__title h1 + *,
-.memo-card__title h2 + *,
-.memo-card__title h3 + *,
-.memo-card__title ul + *,
-.memo-card__title ol + *,
-.memo-card__title blockquote + *,
-.memo-card__title pre + * {
-  margin-top: 4px;
-}
-
-.memo-card__title h1,
-.memo-card__title h2,
-.memo-card__title h3 {
-  font-size: 1em;
-  line-height: 1.35;
-}
-
-.memo-card__title ul,
-.memo-card__title ol {
-  padding-left: 20px;
-}
-
-.memo-card__head {
-  display: flex;
-  align-items: flex-start;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-
-/* Обёртка заголовка: Tiptap растягивается, кнопки карточки остаются справа. */
-.memo-card__input {
-  flex: 1 1 180px;
-  min-width: 0;
-}
-
-/* Поле заголовка выглядит как текст, а не как вложенная карточка:
-   рамка появляется только при фокусе. */
-.memo-card__title-editor.tiptap {
-  min-height: 0;
-  padding: 3px 6px;
-  font-size: 16px;
-  font-weight: 600;
-  line-height: 1.35;
-  border: 1px solid transparent;
-  border-radius: 6px;
-  transition: border-color 0.15s ease, background-color 0.15s ease;
-}
-
-.memo-card__title-editor.tiptap:focus {
-  background: var(--color-surface);
-  border-color: var(--color-primary);
 }
 
 /*
@@ -6049,13 +5947,10 @@ input.slide-head__title {
  * обёртке, поэтому поле Tiptap остаётся прозрачным и при фокусе, а его текст
  * (и подсказка) берут контрастный цвет плашки.
  */
-.memo-card__input--fill,
 .term-card__input--fill {
   border-radius: 8px;
 }
 
-.memo-card__input--fill .memo-card__title-editor.tiptap,
-.memo-card__input--fill .memo-card__title-editor.tiptap:focus,
 .term-card__input--fill .term-card__title-editor.tiptap,
 .term-card__input--fill .term-card__title-editor.tiptap:focus {
   color: inherit;
@@ -6063,7 +5958,6 @@ input.slide-head__title {
   border-color: transparent;
 }
 
-.memo-card__input--fill .memo-card__title-editor.tiptap p.is-editor-empty:first-child::before,
 .term-card__input--fill .term-card__title-editor.tiptap p.is-editor-empty:first-child::before {
   color: inherit;
   opacity: 0.65;
@@ -6074,172 +5968,19 @@ input.slide-head__title {
  * (инлайном из utils/border.js) — как заливка. Плашке нужны отступы, а поле
  * Tiptap остаётся без своей рамки фокуса, чтобы не было «рамки в рамке».
  */
-.memo-title--border,
-.memo-card__input--border,
+.doc-title--border,
 .term-card__input--border {
   padding: 2px 8px;
 }
 
-.memo-card__input--border .memo-card__title-editor.tiptap,
-.memo-card__input--border .memo-card__title-editor.tiptap:focus,
 .term-card__input--border .term-card__title-editor.tiptap,
 .term-card__input--border .term-card__title-editor.tiptap:focus {
   border-color: transparent;
 }
 
-.memo-card__title-editor.tiptap p {
-  margin: 0;
-}
-
-.memo-card__title-editor.tiptap p + p {
-  margin-top: 2px;
-}
-
-.memo-card__title-editor.tiptap h1,
-.memo-card__title-editor.tiptap h2,
-.memo-card__title-editor.tiptap h3 {
-  margin: 0;
-  font-size: 1em;
-  line-height: 1.35;
-}
-
-.memo-card__title-editor.tiptap ul,
-.memo-card__title-editor.tiptap ol {
-  margin: 0;
-  padding-left: 20px;
-}
-
-/* Тонкий разделитель между заголовком и содержимым: 1px, светлый,
-   с воздухом сверху и снизу (8px gap карточки + 4px отступа). */
-.memo-card__divider {
-  width: 100%;
-  height: 0;
-  margin: 4px 0;
-  border: 0;
-  border-top: 1px solid var(--color-border);
-}
-
-.memo-card__body {
-  flex: 1 1 auto;
-  min-width: 0;
-}
-
-.memo-card__actions {
-  display: flex;
-  align-items: center;
-  gap: 2px;
-}
-
-/* Внутри памятки рамку рисует сама карточка, поэтому обёртки фрагментов
-   не добавляют вторую («квадрат в квадрате»). */
-.memo-card .content-card {
-  background: transparent;
-  border: 0;
-  border-radius: 0;
-}
-
-.memo-card .content-card:hover {
-  border-color: transparent;
-}
-
-.memo-card .content-card__head {
-  padding: 0 0 4px;
-  border-bottom: 0;
-}
-
-.memo-card .content-card__body {
-  padding: 0;
-}
-
-/* Сетка фрагментов без второй рамки: фон и отступы уже даёт карточка.
-   Селектор без `__body`: в просмотре ContentGrid лежит прямо в `.memo-card`,
-   и при привязке к `.memo-card__body` внутренняя рамка оставалась — карточка
-   памятки выглядела как «квадрат в квадрате». */
-.memo-card .slide-grid {
-  gap: 10px;
-  padding: 0;
-  background: transparent;
-  border: 0;
-  border-radius: 0;
-  box-shadow: none;
-}
-
-/* «Плюсик» ряда в узкой карточке стоит под содержимым, а не справа */
-.memo-card__body .slide-row--add {
-  padding-right: 0;
-  padding-bottom: 26px;
-}
-
-.memo-card__body .slide-row > .content-plus {
-  top: auto;
-  right: auto;
-  bottom: 0;
-  left: 0;
-  transform: none;
-}
-
-.memo-card__body .slide-row > .content-plus .content-plus__panel {
-  top: 26px;
-  right: auto;
-  left: 0;
-}
-
-.memo-card__body .slide-empty {
-  gap: 8px;
-  padding: 18px 12px;
-}
-
-.memo-card__body .slide-empty__title {
-  font-size: 14px;
-}
-
-.memo-card__body .slide-empty__hint {
-  font-size: 13px;
-}
-
-.memo-card__body .content-plus--row {
-  align-self: flex-start;
-}
-
-.memo-slide__empty {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  padding: 22px 16px;
-  text-align: center;
-  background: var(--color-surface-alt);
-  border: 1px dashed var(--color-border);
-  border-radius: 12px;
-}
-
-.memo-slide__empty-title {
-  margin: 0;
-  font-size: 14px;
-  font-weight: 600;
-}
-
-.memo-slide__empty-hint {
-  margin: 0;
-  font-size: 13px;
-  color: var(--color-text-muted);
-}
-
-.memo-slide__actions {
-  display: flex;
-  justify-content: flex-start;
-}
-
-/* На телефоне карточки слайда — в одну колонку */
-@media (max-width: 640px) {
-  .memo-grid {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
-
-
 /*
- * Заголовок термина в просмотре: та же разметка, что у заголовка карточки
- * памятки (MemoTitle), но крупнее — это главный текст правой колонки.
+ * Заголовок термина в просмотре: та же разметка, что у заголовка документа
+ * (TitleDoc), но крупнее — это главный текст правой колонки.
  */
 .term-card__title {
   margin: 0;
@@ -6934,6 +6675,47 @@ input.slide-head__title {
   text-transform: uppercase;
 }
 
+/* ---------- Цвета темы: пипетка и «Последние» (ТЗ «Последние цвета и пипетка»,
+   п. 5 — места 8 и 9: 6 ролей цвета и 10 цветов палитры «Цвета темы») ---------- */
+
+/* Строка «HEX + пипетка» в поле цвета темы: пипетка рядом с полем, как в «Заливке».
+   Перенос — под сообщение пипетки, когда браузер её не поддерживает (п. 6 ТЗ) */
+.color-field__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.color-field__row .input {
+  flex: 1;
+  min-width: 0;
+}
+
+/* «Последние» под полем: тот же блок, что в палитрах тулбара (п. 2, 4 ТЗ) */
+.color-field__recent {
+  margin-top: 6px;
+}
+
+/* Свотч палитры «Цвета темы»: сам цвет и пипетка под ним */
+.color-field__swatch-item {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+/* Пипетка под свотчем — во всю ширину колонки палитры */
+.color-field__pipette {
+  width: 100%;
+  height: 24px;
+}
+
+/* «Последние» для свотча палитры «Цвета темы» — под сеткой свотчей */
+.theme-editor__recent {
+  margin-top: 10px;
+}
+
 /* ---------- Предпросмотр ---------- */
 
 .theme-preview {
@@ -7045,8 +6827,6 @@ input.slide-head__title {
 .content-code,
 .content-empty,
 .question-view,
-.memo-slide,
-.memo-card,
 .term-card,
 .alert__text {
   overflow-wrap: anywhere;
@@ -7331,7 +7111,6 @@ iframe {
     width: 100%;
   }
 
-  .memo-slide,
   .term-card,
   .question-view,
   .content-card__body {
@@ -7391,17 +7170,6 @@ iframe {
   display: flex;
   align-items: center;
   gap: 8px;
-}
-
-.memo__search-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.memo__search-hint {
-  font-size: 12px;
-  color: var(--color-text-muted);
 }
 
 .theory__search-hint {
@@ -7546,8 +7314,7 @@ iframe {
     -webkit-line-clamp: 2;
   }
 
-  .theory__search-hint,
-  .memo__search-hint {
+  .theory__search-hint {
     display: none;
   }
 }
@@ -10137,8 +9904,6 @@ iframe {
 .group-list__items > li[draggable="true"],
 .group-list__items > li[draggable="true"] .group-item__btn,
 .test-groups > li[draggable="true"],
-.memo-card[draggable="true"],
-.memo-card[draggable="true"] .memo-card__head,
 .question-card[draggable="true"],
 .question-card[draggable="true"] .question-card__head,
 .course-card[draggable="true"],
@@ -10155,7 +9920,6 @@ iframe {
 
 .course-blocks__list > li[draggable="true"] .block-item__main:active,
 .group-list__items > li[draggable="true"] .group-item__btn:active,
-.memo-card[draggable="true"] .memo-card__head:active,
 .question-card[draggable="true"] .question-card__head:active,
 .option-row:active,
 .pair-row:active {
@@ -10249,7 +10013,6 @@ body.row-dragging {
 .glossary-sections .slide-list__item.is-dragging,
 .glossary-terms__item.is-dragging,
 .test-group.is-dragging,
-.memo-card.is-dragging,
 .block-item.is-dragging,
 .course-card.is-dragging,
 .checklist-editor__item.is-dragging {
@@ -10259,7 +10022,6 @@ body.row-dragging {
 .slide-list__item.is-drop-target,
 .glossary-terms__item.is-drop-target,
 .test-group.is-drop-target,
-.memo-card.is-drop-target,
 .block-item.is-drop-target,
 .course-card.is-drop-target,
 .option-row.is-drop-target,

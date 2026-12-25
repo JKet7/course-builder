@@ -34,7 +34,7 @@ export const CourseLink = Link.extend({
         parseHTML: (element) => (element.getAttribute('data-link-kind') === 'internal' ? 'internal' : 'external'),
       },
 
-      /** 'block' | 'slide' | 'question' | 'memo' | 'term' */
+      /** 'block' | 'slide' | 'question' | 'term' */
       targetType: { default: '', parseHTML: (element) => element.getAttribute('data-target-type') ?? '' },
       targetId: { default: '', parseHTML: (element) => element.getAttribute('data-target-id') ?? '' },
       targetBlockId: { default: '', parseHTML: (element) => element.getAttribute('data-target-block') ?? '' },

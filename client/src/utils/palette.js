@@ -1,8 +1,10 @@
 /**
  * «Цвета системы» — фиксированный набор с названиями. Общий для рамок
- * выделения картинки (utils/image.js → IMAGE_SHAPE_SYSTEM_COLORS) и палитры
- * заливки (utils/fill.js → FILL_SYSTEM_COLORS, п. 3.1 ТЗ «Заливка»): два
- * списка не должны разойтись.
+ * выделения картинки (utils/image.js → IMAGE_SHAPE_SYSTEM_COLORS), маркеров
+ * картинки (utils/image.js → IMAGE_MARKER_SYSTEM_COLORS) и палитры
+ * заливки (utils/fill.js → FILL_SYSTEM_COLORS, п. 3.1 ТЗ «Заливка»): списки
+ * не должны разойтись. «Бирюзовый» — ещё и цвет маркера по умолчанию
+ * (utils/notes.js → IMAGE_MARKER_DEFAULT_COLOR).
  *
  * Модуль без зависимостей: его импортируют и заливка, и таблица (через
  * fill.js), поэтому циклов импортов не возникает.

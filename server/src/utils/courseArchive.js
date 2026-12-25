@@ -73,8 +73,6 @@ export const ARCHIVE_LIMITS = {
   slides: 500,
   contents: 5000,
   questions: 2000,
-  memoSlides: 500,
-  memoCells: 2000,
   terms: 5000,
   glossarySections: 500,
   files: 500,
@@ -558,7 +556,7 @@ function normalizeQuestionItem(
 }
 
 /**
- * Аудио в теле карточки (памятка, глоссарий): тот же отдельный счётчик, что
+ * Аудио в теле термина (глоссарий): тот же отдельный счётчик, что
  * у фрагмента слайда, и та же проверка ссылки — файл из /uploads/… должен
  * лежать в архиве, внешняя ссылка файла не требует.
  */
@@ -574,85 +572,6 @@ function checkBodyAudio(body, knownFiles, label, counters) {
   }
 
   return null;
-}
-
-/**
- * Карточки слайда памятки: заголовок (простой текст и, если есть, Tiptap-разметка)
- * и тело из фрагментов. `titleDoc` необязателен — старые архивы знают только title.
- */
-function normalizeMemoCards(rawCells, label, counters, knownFiles) {
-  const list = Array.isArray(rawCells) ? rawCells : [];
-  const cells = [];
-
-  for (const [index, cell] of list.entries()) {
-    const limitError = bump(counters, 'memoCells', ARCHIVE_LIMITS.memoCells, 'Карточки памятки');
-    if (limitError) return fail(limitError);
-
-    const body = normalizeContentBody(cell?.body);
-    if (!body.ok) return fail(`${label}[${index}].body: ${body.message}`);
-
-    const audioError = checkBodyAudio(body.body, knownFiles, `${label}[${index}].body`, counters);
-    if (audioError) return fail(audioError);
-
-    let title = textField(cell?.title, BLOCK_LIMITS.memoTitle) || 'Новая карточка';
-    let titleDoc = null;
-
-    if (cell?.titleDoc !== undefined && cell?.titleDoc !== null) {
-      const parsed = normalizeDoc(cell.titleDoc);
-      if (!parsed.ok) return fail(`${label}[${index}].titleDoc: ${parsed.message}`);
-
-      const plain = docToText(parsed.doc).slice(0, BLOCK_LIMITS.memoTitle);
-      if (!plain) return fail(`${label}[${index}].titleDoc: заголовок пуст`);
-
-      title = plain;
-      titleDoc = parsed.doc;
-    }
-
-    cells.push({
-      title,
-      titleDoc,
-      titleFill: titleFillOf(cell?.titleFill),
-      titleBorder: borderOf(cell?.titleBorder),
-      border: borderOf(cell?.border),
-      body: body.body,
-    });
-  }
-
-  return { ok: true, cells };
-}
-
-/**
- * Слайды памятки: заголовок слайда и его карточки.
- * Старый архив без memoSlides (только плоский memoCells) читается как один
- * слайд «Слайд 1» — формат обратно совместим.
- */
-function normalizeMemoSlides(rawSlides, rawCells, label, counters, knownFiles) {
-  const list = Array.isArray(rawSlides)
-    ? rawSlides
-    : Array.isArray(rawCells)
-      ? [{ title: 'Слайд 1', cells: rawCells }]
-      : [];
-
-  const slides = [];
-
-  for (const [index, slide] of list.entries()) {
-    const limitError = bump(counters, 'memoSlides', ARCHIVE_LIMITS.memoSlides, 'Слайды памятки');
-    if (limitError) return fail(limitError);
-
-    if (!isPlainObject(slide)) return fail(`${label}.memoSlides[${index}]: ожидается объект`);
-
-    const cards = normalizeMemoCards(slide.cells, `${label}.memoSlides[${index}].cells`, counters, knownFiles);
-    if (!cards.ok) return cards;
-
-    slides.push({
-      title: textField(slide.title, BLOCK_LIMITS.memoTitle) || 'Новый слайд',
-      titleFill: titleFillOf(slide.titleFill),
-      titleBorder: borderOf(slide.titleBorder),
-      cells: cards.cells,
-    });
-  }
-
-  return { ok: true, memoSlides: slides };
 }
 
 /**
@@ -761,6 +680,15 @@ function normalizeBlock(block, label, knownFiles, counters) {
   const title = textField(block.title, TITLE_MAX);
   if (!title) return fail(`${label}.title: обязательное поле`);
 
+  // Блок «Памятка» удалён из продукта: её содержимое в архиве — явная ошибка,
+  // а не тихий пропуск (архивы с памяткой не импортируются).
+  const legacyMemo = ['memoSlides', 'memoCells'].find(
+    (key) => Array.isArray(block[key]) && block[key].length > 0,
+  );
+  if (legacyMemo) {
+    return fail(`${label}.${legacyMemo}: блок «Памятка» удалён — такой архив не поддерживается`);
+  }
+
   const result = {
     type,
     title,
@@ -771,8 +699,6 @@ function normalizeBlock(block, label, knownFiles, counters) {
     sections: [],
     settings: null,
     questions: [],
-    memoSlides: [],
-    memoCells: [],
     terms: [],
     glossarySections: [],
   };
@@ -780,7 +706,6 @@ function normalizeBlock(block, label, knownFiles, counters) {
   const allowed = {
     theory: ['slides'],
     test: ['groups', 'sections', 'questions'],
-    memo: ['memoSlides', 'memoCells'],
     glossary: ['terms', 'glossarySections'],
   }[type];
 
@@ -789,8 +714,6 @@ function normalizeBlock(block, label, knownFiles, counters) {
     'groups',
     'sections',
     'questions',
-    'memoSlides',
-    'memoCells',
     'terms',
     'glossarySections',
   ].filter((key) => !allowed.includes(key) && Array.isArray(block[key]) && block[key].length > 0);
@@ -842,13 +765,6 @@ function normalizeBlock(block, label, knownFiles, counters) {
     }
   }
 
-  if (type === 'memo') {
-    const memo = normalizeMemoSlides(block.memoSlides, block.memoCells, label, counters, knownFiles);
-    if (!memo.ok) return memo;
-    result.memoSlides = memo.memoSlides;
-    result.memoCells = memo.memoSlides.flatMap((slide) => slide.cells);
-  }
-
   if (type === 'glossary') {
     const glossary = normalizeGlossarySections(
       block.glossarySections,
@@ -886,8 +802,6 @@ export function readBlockManifest(rawBlock, knownFiles = new Set()) {
     slides: 0,
     contents: 0,
     questions: 0,
-    memoSlides: 0,
-    memoCells: 0,
     terms: 0,
     glossarySections: 0,
     audio: 0,
@@ -990,8 +904,6 @@ export function readCourseArchive(buffer) {
     slides: 0,
     contents: 0,
     questions: 0,
-    memoSlides: 0,
-    memoCells: 0,
     terms: 0,
     glossarySections: 0,
     audio: 0,

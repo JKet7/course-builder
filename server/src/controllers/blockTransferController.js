@@ -98,16 +98,8 @@ function collectFileRefs(block) {
     });
   }
 
-  // Аудио в телах карточек памятки и глоссария: файл должен быть на сервере,
+  // Аудио в телах терминов глоссария: файл должен быть на сервере,
   // иначе импорт блока отклонит ссылку «отсутствует в архиве».
-  for (const slide of Array.isArray(block?.memoSlides) ? block.memoSlides : []) {
-    for (const cell of Array.isArray(slide?.cells) ? slide.cells : []) {
-      for (const fragment of cell?.body?.contents ?? []) {
-        if (fragment?.type === 'audio') addContent(fragment.data);
-      }
-    }
-  }
-
   for (const section of Array.isArray(block?.glossarySections) ? block.glossarySections : []) {
     for (const term of Array.isArray(section?.terms) ? section.terms : []) {
       for (const fragment of term?.definition?.contents ?? []) {

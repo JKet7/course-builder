@@ -4,7 +4,7 @@ import {
   ExternalLink, FileText, Flag, GraduationCap, GripVertical, Headphones, Heading1, Highlighter, Image, Italic, Layers, Link2, List,
   ListIndentDecrease, ListIndentIncrease, ListOrdered, ListTree, Loader2, LogOut, Menu, MessageSquare,
   MessageSquarePlus, Minus,
-  MoreVertical, PaintBucket, Palette, Pause, Pencil, Play, Plus,
+  MoreVertical, PaintBucket, Palette, Pause, Pencil, Pipette, Play, Plus,
   Printer, RefreshCw, Redo2, Save, Scale, ScrollText, Search, Settings, Square, Strikethrough, Table, Trash2, Triangle, Type, Underline,
   Ungroup, Undo2, Upload, User, Video, X,
 } from 'lucide-react';
@@ -92,6 +92,8 @@ const ICONS = {
   eraser: Eraser,
   external: ExternalLink,
   eye: Eye,
+  // Пипетка (ТЗ «Последние цвета и пипетка», п. 2, 6) — кнопка рядом с HEX
+  eyedropper: Pipette,
   file: FileText,
   // Ведро с капающей каплей (line-art) — кнопка «Заливка»
   fill: PaintBucket,

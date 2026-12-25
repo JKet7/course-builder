@@ -22,8 +22,6 @@ export const BLOCK_SELECT = {
       slides: true,
       groups: true,
       questions: true,
-      memoSlides: true,
-      memoCells: true,
       terms: true,
       glossarySections: true,
     },
@@ -34,7 +32,6 @@ export const BLOCK_SELECT = {
 const CONTENT_COUNT_FIELD = {
   theory: 'slides',
   test: 'questions',
-  memo: 'memoSlides',
   glossary: 'terms',
 };
 
@@ -45,8 +42,6 @@ export const toBlock = (block) => {
     slides: _count?.slides ?? 0,
     groups: _count?.groups ?? 0,
     questions: _count?.questions ?? 0,
-    memoSlides: _count?.memoSlides ?? 0,
-    memoCells: _count?.memoCells ?? 0,
     terms: _count?.terms ?? 0,
     // Разделы тоже считаются содержимым: блок с пустым разделом уже не пустой.
     glossarySections: _count?.glossarySections ?? 0,

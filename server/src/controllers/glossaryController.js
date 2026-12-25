@@ -34,8 +34,8 @@ const toTerm = (term) => ({ ...term, related: Array.isArray(term.related) ? term
 
 /**
  * Заголовок термина: форматированный titleDoc (Tiptap) важнее простого term —
- * простой текст выводим из документа для списка, поиска и ссылок (как у
- * карточки памятки). Возвращает { ok: true, term, titleDoc } | { ok: false, message }.
+ * простой текст выводим из документа для списка, поиска и ссылок.
+ * Возвращает { ok: true, term, titleDoc } | { ok: false, message }.
  */
 function readTitle(item) {
   if (item?.titleDoc !== undefined && item.titleDoc !== null) {

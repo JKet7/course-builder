@@ -59,6 +59,29 @@ check(
   JSON.stringify(markers.notes.filter((note) => note.field !== 'marker')),
 );
 
+// Цвет маркера (ТЗ «Последние цвета и пипетка», п. 10): color — HEX #RRGGBB,
+// без цвета — бирюзовый, у остальных примечаний цвета нет.
+const coloredMarkers = normalize({
+  url: '/uploads/scheme.png',
+  notes: [
+    { id: 'c1', text: 'Свой цвет', field: 'marker', x: 10, y: 10, color: '#ab12cd' },
+    { id: 'c2', text: 'Короткая запись', field: 'marker', x: 10, y: 10, color: '#abc' },
+    { id: 'c3', text: 'Без цвета', field: 'marker', x: 10, y: 10 },
+    { id: 'c4', text: 'Мусор в цвете', field: 'marker', x: 10, y: 10, color: 'красный' },
+    { id: 'c5', text: 'Подпись', field: 'caption', color: '#E03131' },
+  ],
+});
+
+check(
+  'image: цвет маркера сохраняется',
+  coloredMarkers.notes[0].color === '#AB12CD',
+  JSON.stringify(coloredMarkers.notes[0]),
+);
+check('image: короткая запись цвета раскрывается', coloredMarkers.notes[1].color === '#AABBCC');
+check('image: маркер без цвета — бирюзовый', coloredMarkers.notes[2].color === '#0D9488');
+check('image: мусор в цвете — бирюзовый', coloredMarkers.notes[3].color === '#0D9488');
+check('image: у примечания подписи цвета нет', coloredMarkers.notes[4].color === undefined);
+
 // --- Обрезка ---------------------------------------------------------------
 
 const cropped = normalize({ url: '/uploads/photo.png', crop: { x: 0.1, y: 0.2, w: 0.5, h: 0.6 } });
@@ -157,7 +180,9 @@ const helpBlock = {
             url: '/uploads/scheme.png',
             caption: 'План этажа',
             notes: [
-              { id: 'm1', text: 'Серверная комната', field: 'marker', x: 30, y: 40 },
+              // Цвет маркера (ТЗ «Последние цвета и пипетка», п. 10) справке не мешает:
+              // она показывает текст и место, как и раньше
+              { id: 'm1', text: 'Серверная комната', field: 'marker', x: 30, y: 40, color: '#E03131' },
               { id: 'm2', text: 'Панель управления', field: 'marker', x: 70, y: 20 },
             ],
           }),

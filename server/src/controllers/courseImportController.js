@@ -81,8 +81,8 @@ function remapFileData(data, fileIds) {
 }
 
 /**
- * Тело карточки (памятка, глоссарий): аудиофрагменты переезжают на новые
- * файлы архива, внешние ссылки и остальные фрагменты остаются как были.
+ * Тело термина (глоссарий): аудиофрагменты переезжают на новые файлы архива,
+ * внешние ссылки и остальные фрагменты остаются как были.
  */
 function remapBodyAudio(body, fileIds) {
   if (!Array.isArray(body?.contents)) return body;
@@ -288,32 +288,6 @@ export async function createBlockRecord(tx, courseId, block, order, fileIds) {
     }
   }
 
-  if (block.type === 'memo' && block.memoSlides.length > 0) {
-    for (const [slideIndex, slide] of block.memoSlides.entries()) {
-      await tx.memoSlide.create({
-        data: {
-          blockId: created.id,
-          title: slide.title,
-          titleFill: slide.titleFill ?? null,
-          titleBorder: slide.titleBorder ?? null,
-          order: slideIndex,
-          cells: {
-            create: slide.cells.map((cell, cellIndex) => ({
-              blockId: created.id,
-              title: cell.title,
-              titleDoc: cell.titleDoc ?? null,
-              titleFill: cell.titleFill ?? null,
-              titleBorder: cell.titleBorder ?? null,
-              border: cell.border ?? null,
-              body: remapBodyAudio(cell.body, fileIds),
-              order: cellIndex,
-            })),
-          },
-        },
-      });
-    }
-  }
-
   if (block.type === 'glossary' && block.glossarySections.length > 0) {
     // Разделы идут в порядке файла; в старом архиве (только плоский список
     // терминов) валидатор уже собрал из него один раздел «Раздел 1».
@@ -383,8 +357,6 @@ function collectStats(blocks, files) {
     groups: 0,
     sections: 0,
     questions: 0,
-    memoSlides: 0,
-    memoCells: 0,
     terms: 0,
   };
 
@@ -395,8 +367,6 @@ function collectStats(blocks, files) {
     stats.groups += block.groups.length;
     stats.sections += block.sections.length;
     stats.questions += block.questions.length;
-    stats.memoSlides += block.memoSlides.length;
-    stats.memoCells += block.memoSlides.reduce((sum, slide) => sum + slide.cells.length, 0);
     stats.terms += block.terms.length;
   }
 

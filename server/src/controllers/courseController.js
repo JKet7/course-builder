@@ -64,7 +64,7 @@ export async function getCourse(req, res) {
 
 /**
  * GET /api/courses/:id/links — карта курса для внутренних ссылок (Правка 6).
- * Только подписи и id: блоки, слайды, вопросы, ячейки памятки и термины.
+ * Только подписи и id: блоки, слайды, вопросы и термины.
  * Доступна любому авторизованному пользователю, ответ не кешируется.
  */
 export async function getCourseLinks(req, res) {
@@ -147,8 +147,6 @@ const LIMIT_LABELS = {
   slides: 'Слайды',
   contents: 'Фрагменты',
   questions: 'Вопросы',
-  memoSlides: 'Слайды памятки',
-  memoCells: 'Карточки памятки',
   terms: 'Термины',
   glossarySections: 'Разделы глоссария',
 };
@@ -162,8 +160,6 @@ function countBlocks(blocks) {
     slides: 0,
     contents: 0,
     questions: 0,
-    memoSlides: 0,
-    memoCells: 0,
     terms: 0,
     glossarySections: 0,
   };
@@ -174,8 +170,6 @@ function countBlocks(blocks) {
     counts.slides += block.slides?.length ?? 0;
     counts.contents += (block.slides ?? []).reduce((sum, slide) => sum + slide.contents.length, 0);
     counts.questions += block.questions?.length ?? 0;
-    counts.memoSlides += block.memoSlides?.length ?? 0;
-    counts.memoCells += (block.memoSlides ?? []).reduce((sum, slide) => sum + slide.cells.length, 0);
     counts.glossarySections += block.glossarySections?.length ?? 0;
     counts.terms += (block.glossarySections ?? []).reduce((sum, section) => sum + section.terms.length, 0);
   }

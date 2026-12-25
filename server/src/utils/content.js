@@ -24,19 +24,18 @@ export const CONTENT_TYPES = [
   'image',
   'video',
   'audio',
-  'important',
   'checklist',
   'code',
   'replica',
 ];
 
 /**
- * Блоки, в которых живут фрагменты контента: «Теория» (TheoryContent) и карточки
- * «Памятка»/«Глоссарий» (тело карточки, contentBody v2). У «Теста» фрагментов
+ * Блоки, в которых живут фрагменты контента: «Теория» (TheoryContent) и
+ * термины «Глоссария» (тело термина, contentBody v2). У «Теста» фрагментов
  * нет вовсе — только вопросы, поэтому новый тип контента («Аудио») в тест не
  * попадает: 400, как у видео и остальных не-тестовых типов.
  */
-export const CONTENT_BLOCK_TYPES = ['theory', 'memo', 'glossary'];
+export const CONTENT_BLOCK_TYPES = ['theory', 'glossary'];
 
 /** Допустимые ширины колонки в ряду (максимум 3 колонки). */
 export const CONTENT_WIDTHS = [33, 50, 66, 100];
@@ -141,7 +140,6 @@ export function defaultContentData(type) {
         border: normalizeBorder(null),
       };
     case 'text':
-    case 'important':
       return emptyDoc();
     case 'table':
       // Ячейки — Tiptap-документы (см. normalizeTable ниже), cellFills — заливка ячеек
@@ -233,7 +231,8 @@ export function defaultContentData(type) {
 /**
  * Примечания обычного текста (Правка 5): { id, text, field, ref, from, to, word }.
  * Хранятся в data.notes у таблицы, чек-листа, картинки, видео, кода и реплики.
- * У маркера картинки (field = 'marker') вместо диапазона слова — точка x/y в процентах.
+ * У маркера картинки (field = 'marker') вместо диапазона слова — точка x/y в процентах
+ * и цвет: color (ТЗ «Последние цвета и пипетка», п. 10).
  */
 export const IMAGE_MARKER_FIELD = 'marker';
 export const NOTE_FIELDS = ['title', 'caption', 'code', 'text', 'cell', 'item', IMAGE_MARKER_FIELD];
@@ -241,11 +240,19 @@ export const NOTES_LIMIT = 200;
 const NOTE_TEXT_LIMIT = 300;
 const NOTE_WORD_LIMIT = 300;
 
+/** Цвет маркера по умолчанию — «бирюзовый» (как client/src/utils/notes.js). */
+export const IMAGE_MARKER_DEFAULT_COLOR = '#0D9488';
+
 /** Координата маркера в процентах от картинки: 0–100, один знак после запятой. */
 function normalizeMarkerPoint(value) {
   const number = Number(value);
   if (!Number.isFinite(number)) return 0;
   return Math.round(Math.min(100, Math.max(0, number)) * 10) / 10;
+}
+
+/** Цвет маркера: HEX #RRGGBB (короткая запись раскрывается); без цвета — бирюзовый. */
+function normalizeMarkerColor(value) {
+  return normalizeHex(value) ?? IMAGE_MARKER_DEFAULT_COLOR;
 }
 
 function normalizeNotes(value) {
@@ -269,7 +276,11 @@ function normalizeNotes(value) {
       to: asInt(item.to, 0, 100000, 0),
       word: asText(item.word, '').replace(/\s+/g, ' ').trim().slice(0, NOTE_WORD_LIMIT),
       ...(field === IMAGE_MARKER_FIELD
-        ? { x: normalizeMarkerPoint(item.x), y: normalizeMarkerPoint(item.y) }
+        ? {
+            x: normalizeMarkerPoint(item.x),
+            y: normalizeMarkerPoint(item.y),
+            color: normalizeMarkerColor(item.color),
+          }
         : {}),
     });
   }
@@ -288,7 +299,7 @@ export const LINKS_LIMIT = 200;
 const LINK_HREF_LIMIT = 1000;
 const LINK_WORD_LIMIT = 300;
 const LINK_LABEL_LIMIT = 300;
-const TARGET_TYPES = ['block', 'slide', 'question', 'memo', 'term'];
+const TARGET_TYPES = ['block', 'slide', 'question', 'term'];
 
 function normalizeLinks(value) {
   if (!Array.isArray(value)) return [];
@@ -370,46 +381,25 @@ function normalizeCellFills(value, rows, columns) {
 }
 
 /**
- * Заливка документа «Текст» и «Важного».
- *
- * До общей кнопки «Заливка» фон «Важного» жил в data.important.background
- * (п. 6.2 ТЗ): пока data.fill пустая, текущей заливкой считается старый фон —
- * цвет сразу виден в новой кнопке, а старые записи не меняются.
+ * Заливка документа «Текст» — общая кнопка «Заливка»: цвет лежит в data.fill,
+ * правила — в server/src/utils/fill.js.
  */
 function normalizeDocFill(data) {
-  const fill = normalizeFill(data.fill);
-  if (fill.color !== '') return fill;
-
-  const legacy = normalizeImportantStyle(data.important).background;
-  return legacy ? { ...FILL_DEFAULT, color: legacy } : fill;
+  return normalizeFill(data.fill);
 }
 
 /* -------------------------------------------------- рамка (ТЗ «Рамка», п. 3.1) */
 
 /**
- * Рамка фрагмента (ТЗ «Рамка», п. 3.1): data.border у «Текста», «Важного»,
- * «Чек-листа», «Кода» и таблицы. Формат, пределы и тёмная тема — в
+ * Рамка фрагмента (ТЗ «Рамка», п. 3.1): data.border у «Текста», «Чек-листа»,
+ * «Кода» и таблицы. Формат, пределы и тёмная тема — в
  * server/src/utils/border.js, те же правила на клиенте (utils/border.js).
  *
- * Рамка документа «Текст» и «Важного» (ТЗ «Рамка», п. 3.1, 6.2).
- *
- * До общей кнопки «Рамка» рамка «Важного» жила в data.important
- * (borderColor, borderWidth, radius): пока data.border пустая, текущей рамкой
- * считается старая — цвет сразу виден в новой кнопке, а старые записи не
- * меняются. Те же правила — в client/src/utils/border.js (fragmentBorder).
+ * Рамка документа «Текст» — общая кнопка «Рамка»: цвет, толщина и радиус лежат
+ * в data.border.
  */
 function normalizeDocBorder(data) {
-  const border = normalizeBorder(data.border);
-  if (border.color !== '') return border;
-
-  const legacy = normalizeImportantStyle(data.important);
-  if (!legacy.borderColor) return border;
-
-  return normalizeBorder({
-    color: legacy.borderColor,
-    width: legacy.borderWidth,
-    radius: legacy.radius,
-  });
+  return normalizeBorder(data.border);
 }
 
 /* --------------------------------------------------------- таблица (Шаг 10) */
@@ -611,7 +601,7 @@ function normalizeChecklist(data) {
     notes: normalizeNotes(data.notes),
     links: normalizeLinks(data.links),
     fill: normalizeFill(data.fill),
-    // Рамка чек-листа (ТЗ «Рамка», п. 3.1) — как у «Текста» и «Важного»
+    // Рамка чек-листа (ТЗ «Рамка», п. 3.1) — как у «Текста»
     border: normalizeBorder(data.border),
   };
 }
@@ -876,7 +866,7 @@ const CONTENT_NORMALIZERS = {
     notes: normalizeNotes(data.notes),
     links: normalizeLinks(data.links),
     fill: normalizeFill(data.fill),
-    // Рамка кода (ТЗ «Рамка», п. 3.1) — как у «Текста» и «Важного»
+    // Рамка кода (ТЗ «Рамка», п. 3.1) — как у «Текста»
     border: normalizeBorder(data.border),
   }),
   replica: normalizeDialog,
@@ -949,30 +939,6 @@ function normalizeAudio(data) {
   };
 }
 
-/* --------------------------------------------------------- «Важное» (оформление) */
-
-/** Пределы оформления блока «Важное» (совпадает с client/src/utils/important.js). */
-const IMPORTANT_LIMITS = { borderWidth: [1, 2], radius: [8, 12] };
-
-/**
- * Оформление блока «Важное».
- *
- * Текст «Важного» — Tiptap-документ, а цвета и рамка лежат рядом с ним в
- * data.important: так документ остаётся валидным (data.type === 'doc'), а
- * старые записи без оформления получают значения по умолчанию. Пустой цвет —
- * «как в теме», пустой borderColor — рамка на 18 % темнее фона (клиент).
- */
-export function normalizeImportantStyle(value) {
-  const source = isPlainObject(value) ? value : {};
-
-  return {
-    background: normalizeDialogColor(source.background),
-    borderColor: normalizeDialogColor(source.borderColor),
-    borderWidth: asInt(source.borderWidth, ...IMPORTANT_LIMITS.borderWidth, 1),
-    radius: asInt(source.radius, ...IMPORTANT_LIMITS.radius, 10),
-  };
-}
-
 /* ------------------------------------------------------------- карточка (нормализация) */
 
 /**
@@ -1006,7 +972,7 @@ function isBlankDoc(doc) {
  * Название карточки — Tiptap-документ (titleDoc) и простой текст из него.
  * Пустое название допустимо (п. 9 ТЗ): тогда title — пустая строка.
  * Если документа нет (или он пустой), а title пришёл строкой — документ собирается
- * из строки, как у памятки: так работают ручной ввод и старые архивы.
+ * из строки: так работают ручной ввод и старые архивы.
  */
 function normalizeCardTitleDoc(data) {
   const given =
@@ -1049,8 +1015,8 @@ export function cardOutlineTitle(data) {
  *
  * Оформление самой карточки — общие поля фрагмента: data.fill (заливка карточки
  * целиком: шапка и тело), data.border (её рамка) и data.cardBorder (рамка
- * карточки фрагмента). Вложенные фрагменты сохраняют своё оформление: заливку,
- * рамку и у «Важного» — data.important (п. 4.2 ТЗ) — карточка его не переписывает.
+ * карточки фрагмента). Вложенные фрагменты сохраняют своё оформление: заливку и
+ * рамку (data.fill, data.border) — карточка их не переписывает.
  */
 function normalizeCard(data, depth = 1) {
   const title = normalizeCardTitleDoc(data);
@@ -1129,7 +1095,7 @@ function normalizeCard(data, depth = 1) {
  * Карточки на слайде (п. 2, 7 ТЗ «Карточка»): каждая карточка верхнего уровня
  * плюс вложенные в неё подкарточки. Остальные фрагменты не считаются.
  *
- * contents — фрагменты слайда (или тела памятки) в виде { type, data }; лимит
+ * contents — фрагменты слайда в виде { type, data }; лимит
  * 20 карточек проверяют слайд и импорт (contentController, courseArchive).
  */
 export function countSlideCards(contents) {
@@ -1419,20 +1385,13 @@ function normalizeContentDataBody(type, data, depth = 1) {
     return { ok: false, message: 'Поле data должно быть объектом' };
   }
 
-  if (type === 'text' || type === 'important') {
+  if (type === 'text') {
     if (data.type !== 'doc') {
       return { ok: false, message: 'Для текста ожидается Tiptap-документ (data.type = "doc")' };
     }
 
     const fill = normalizeDocFill(data);
     const border = normalizeDocBorder(data);
-
-    if (type === 'important') {
-      return {
-        ok: true,
-        data: { ...data, important: normalizeImportantStyle(data.important), fill, border },
-      };
-    }
 
     return { ok: true, data: { ...data, fill, border } };
   }

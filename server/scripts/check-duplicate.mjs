@@ -46,7 +46,7 @@ check('id фрагмента: у двух копий id разные', newFragme
 const fill = { color: '#2F71C8', color2: '', direction: 'down', opacity: 80 };
 const source = [
   { id: 'f1', type: 'text', width: 66, data: doc('Текст', [{ type: 'bold' }]) },
-  { id: 'f2', type: 'important', width: 100, data: { ...doc('Важное'), fill, notes: 'Примечание' } },
+  { id: 'f2', type: 'text', width: 100, data: { ...doc('Второй текст'), fill, notes: 'Примечание' } },
 ];
 
 const copied = duplicateNestedContents(source);

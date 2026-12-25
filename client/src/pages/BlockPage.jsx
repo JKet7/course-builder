@@ -12,7 +12,6 @@ import { getBlockContentLabel } from '../utils/helpers.js';
 // Тяжёлые редакторы грузим по требованию (см. «Архитектура» п. 3.4)
 const TheoryBlock = lazy(() => import('../components/editor/TheoryBlock.jsx'));
 const TestBlock = lazy(() => import('../components/editor/TestBlock.jsx'));
-const MemoBlock = lazy(() => import('../components/editor/MemoBlock.jsx'));
 const GlossaryBlock = lazy(() => import('../components/editor/GlossaryBlock.jsx'));
 const BlockPlaceholder = lazy(() => import('../components/block/BlockPlaceholder.jsx'));
 
@@ -20,7 +19,6 @@ const BlockPlaceholder = lazy(() => import('../components/block/BlockPlaceholder
 const BLOCK_EDITORS = {
   theory: TheoryBlock,
   test: TestBlock,
-  memo: MemoBlock,
   glossary: GlossaryBlock,
 };
 

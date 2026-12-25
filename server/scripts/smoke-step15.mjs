@@ -78,10 +78,6 @@ const glossary = await prisma.block.create({
   data: { courseId: course.id, type: 'glossary', title: 'Глоссарий', order: 3 },
 });
 
-const memo = await prisma.block.create({
-  data: { courseId: course.id, type: 'memo', title: 'Памятка', order: 2 },
-});
-
 const testBlock = await prisma.block.create({
   data: { courseId: course.id, type: 'test', title: 'Тест', description: 'Вопросы печати', order: 1 },
 });
@@ -290,22 +286,6 @@ await prisma.testOption.createMany({
   ],
 });
 
-const memoSlideOne = await prisma.memoSlide.create({
-  data: { blockId: memo.id, title: 'Слайд 1', order: 0 },
-});
-
-const memoSlideTwo = await prisma.memoSlide.create({
-  data: { blockId: memo.id, title: 'Слайд 2', order: 1 },
-});
-
-await prisma.memoCell.createMany({
-  data: [
-    { blockId: memo.id, slideId: memoSlideOne.id, title: 'Карточка 2', body: textDoc('Второй текст'), order: 1 },
-    { blockId: memo.id, slideId: memoSlideOne.id, title: 'Карточка 1', body: textDoc('Первый текст'), order: 0 },
-    { blockId: memo.id, slideId: memoSlideTwo.id, title: 'Карточка 3', body: textDoc('Третий текст'), order: 0 },
-  ],
-});
-
 const glossarySection = await prisma.glossarySection.create({
   data: { blockId: glossary.id, title: 'Раздел 1', order: 0 },
 });
@@ -335,15 +315,21 @@ const otherCourse = await prisma.course.create({
 });
 
 const otherBlock = await prisma.block.create({
-  data: { courseId: otherCourse.id, type: 'memo', title: 'Чужая памятка', order: 0 },
+  data: { courseId: otherCourse.id, type: 'glossary', title: 'Чужой глоссарий', order: 0 },
 });
 
-const otherSlide = await prisma.memoSlide.create({
-  data: { blockId: otherBlock.id, title: 'Слайд 1', order: 0 },
+const otherSection = await prisma.glossarySection.create({
+  data: { blockId: otherBlock.id, title: 'Раздел', order: 0 },
 });
 
-await prisma.memoCell.create({
-  data: { blockId: otherBlock.id, slideId: otherSlide.id, title: 'Чужая карточка', body: textDoc('Не печатать'), order: 0 },
+await prisma.glossaryTerm.create({
+  data: {
+    blockId: otherBlock.id,
+    sectionId: otherSection.id,
+    term: 'Чужой термин',
+    definition: textDoc('Не печатать'),
+    order: 0,
+  },
 });
 
 const emptyCourse = await prisma.course.create({
@@ -384,13 +370,13 @@ check(
 
 const blocks = doc?.blocks ?? [];
 check(
-  'блоки: четыре в порядке order',
-  blocks.map((block) => block.type).join(',') === 'theory,test,memo,glossary',
+  'блоки: три в порядке order',
+  blocks.map((block) => block.type).join(',') === 'theory,test,glossary',
   blocks.map((block) => block.type),
 );
 check(
   'блоки: id и заголовки на месте',
-  blocks.map((block) => block.id).join(',') === [theory.id, testBlock.id, memo.id, glossary.id].join(',') &&
+  blocks.map((block) => block.id).join(',') === [theory.id, testBlock.id, glossary.id].join(',') &&
     blocks[0]?.title === 'Теория',
   blocks.map((block) => block.id),
 );
@@ -449,7 +435,7 @@ check(
 );
 check(
   'теория: нет содержимого других типов',
-  theoryDoc?.questions === undefined && theoryDoc?.memoCells === undefined && theoryDoc?.terms === undefined,
+  theoryDoc?.questions === undefined && theoryDoc?.terms === undefined,
   Object.keys(theoryDoc ?? {}),
 );
 
@@ -573,32 +559,14 @@ check(
   questions[2]?.data?.front === 'Вопрос' && questions[2]?.data?.back === 'Ответ',
   questions[2]?.data,
 );
-check('тест: нет слайдов/памятки/терминов', testDoc?.slides === undefined && testDoc?.memoSlides === undefined && testDoc?.terms === undefined);
+check('тест: нет слайдов и терминов', testDoc?.slides === undefined && testDoc?.terms === undefined);
 
-// ===== памятка и глоссарий =====
+// ===== глоссарий =====
 /** Тело карточки: новый набор фрагментов или старый Tiptap-документ. */
 const isCardBody = (value) =>
   value?.version === 2 ? Array.isArray(value.contents) : value?.type === 'doc';
 
-const memoDoc = blocks[2];
-check(
-  'памятка: слайды по порядку',
-  memoDoc?.memoSlides?.map((slide) => slide.title).join(',') === 'Слайд 1,Слайд 2',
-  memoDoc?.memoSlides?.map((slide) => slide.title),
-);
-check(
-  'памятка: карточки по порядку внутри слайда',
-  memoDoc?.memoSlides?.[0]?.cells?.map((cell) => cell.title).join(',') === 'Карточка 1,Карточка 2',
-  memoDoc?.memoSlides?.[0]?.cells?.map((cell) => cell.title),
-);
-check(
-  'памятка: тело карточки — набор фрагментов',
-  isCardBody(memoDoc?.memoSlides?.[0]?.cells?.[0]?.body) &&
-    JSON.stringify(memoDoc?.memoSlides?.[0]?.cells?.[0]?.body ?? '').includes('Первый текст'),
-  memoDoc?.memoSlides?.[0]?.cells?.[0]?.body,
-);
-
-const glossaryDoc = blocks[3];
+const glossaryDoc = blocks[2];
 // Печатная модель глоссария — разделы (glossarySections): термины печатаются
 // в разделе, а по алфавиту их сортирует страница печати (sortTerms).
 const glossaryTerms = (glossaryDoc?.glossarySections ?? []).flatMap((section) => section.terms ?? []);

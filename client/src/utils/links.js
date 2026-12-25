@@ -2,8 +2,8 @@
  * Внутренние и внешние ссылки (Правка 6).
  *
  * Ссылка — это либо обычный URL (внешняя), либо переход к элементу курса
- * (внутренняя): блоку, слайду, вопросу теста, слайду памятки или термину
- * глоссария. Внутренняя ссылка хранит и готовый путь `/block/<id>?slide=…`,
+ * (внутренняя): блоку, слайду, вопросу теста или термину глоссария.
+ * Внутренняя ссылка хранит и готовый путь `/block/<id>?slide=…`,
  * и описание цели (`targetLabel`, `targetBadge`) — по ним просмотр рисует
  * подсказку «Ведёт на: …» и метку типа, не загружая карту курса.
  *
@@ -25,7 +25,6 @@ export const INTERNAL_TARGET_TYPES = [
   { type: 'block', label: 'Блок', icon: 'layers' },
   { type: 'slide', label: 'Слайд', icon: 'file' },
   { type: 'question', label: 'Вопрос', icon: 'clipboard' },
-  { type: 'memo', label: 'Слайд памятки', icon: 'layers' },
   { type: 'term', label: 'Термин', icon: 'book' },
 ];
 
@@ -78,13 +77,13 @@ export function normalizeExternalHref(value) {
   return `https://${raw}`;
 }
 
-/** Путь внутренней ссылки: /block/<id>?slide=<id> (или ?question=, ?memo=, ?term=). */
+/** Путь внутренней ссылки: /block/<id>?slide=<id> (или ?question=, ?term=). */
 export function internalHref({ targetType, targetId, targetBlockId } = {}) {
   if (!targetBlockId) return '';
 
   if (!targetType || targetType === 'block') return `/block/${targetBlockId}`;
 
-  const key = { slide: 'slide', question: 'question', memo: 'memo', term: 'term' }[targetType];
+  const key = { slide: 'slide', question: 'question', term: 'term' }[targetType];
   if (!key || !targetId) return '';
 
   return `/block/${targetBlockId}?${key}=${encodeURIComponent(targetId)}`;
@@ -110,7 +109,6 @@ export function buildTargetLabel(block, item, targetType) {
 
   if (targetType === 'slide') return `${block.title} → Слайд ${number}`;
   if (targetType === 'question') return `${block.title} → Вопрос ${number}`;
-  if (targetType === 'memo') return `${block.title} → ${item.title || `Слайд ${number}`}`;
   if (targetType === 'term') return `${block.title} → ${item.title || 'Термин'}`;
 
   return block.title;

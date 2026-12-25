@@ -1,7 +1,7 @@
 import Icon from '../ui/Icon.jsx';
 import { getBlockBadgeColor, getBlockIcon, getBlockTypeLabel } from '../../utils/helpers.js';
 
-/** Бейдж типа блока: «Теория», «Тест», «Памятка», «Глоссарий». */
+/** Бейдж типа блока: «Теория», «Тест», «Глоссарий». */
 export default function BlockBadge({ type, className = '' }) {
   const classes = ['badge', getBlockBadgeColor(type), className].filter(Boolean).join(' ');
 

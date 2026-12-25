@@ -42,7 +42,7 @@ export const BORDER_MARK_TYPE = 'border';
 
 /**
  * Фрагменты, у которых «Рамка» обводит тело фрагмента или подложку (data.border):
- * «Текст», «Важное», «Чек-лист», «Код», таблица и медиа (картинка, видео, аудио).
+ * «Текст», «Чек-лист», «Код», таблица и медиа (картинка, видео, аудио).
  *
  * У таблицы рамка идёт только вокруг всей таблицы (п. 3.1, 4.2 ТЗ): своей
  * логики выделения у «Рамки» нет, поэтому ни отдельная ячейка, ни диапазон
@@ -54,10 +54,8 @@ export const BORDER_MARK_TYPE = 'border';
  * .content-fill--media), — вместе с подписью картинки или видео (п. 3.1 ТЗ).
  * У диалога рамка своя у каждой реплики (data.lines[].border) — её подключает
  * DialogEditor и рисует DialogView (utils/dialog.js, dialogLineBorder).
- * У памятки и глоссария рамка лежит не в data, а в своих полях записи
- * (подзадача 9 ТЗ): titleBorder — заголовок слайда, карточки или термина,
- * border — карточка памятки и определение термина (MemoCard, MemoSlide,
- * TermCard, MemoTitle).
+ * У глоссария рамка лежит не в data, а в своих полях записи (подзадача 9 ТЗ):
+ * titleBorder — заголовок термина, border — определение термина (TermCard).
  *
  * Карточка фрагмента на слайде (подзадача 10 ТЗ) — своя рамка у любого
  * фрагмента в data.cardBorder: обводит карточку целиком (шапку и тело),
@@ -69,7 +67,7 @@ export const BORDER_MARK_TYPE = 'border';
  * остальных фрагментов: обводит тело карточки (между шапкой и низом), а
  * data.cardBorder — рамку карточки фрагмента на слайде.
  */
-export const BORDER_FRAGMENT_TYPES = ['text', 'important', 'checklist', 'code', 'table', 'image', 'video', 'audio', 'card'];
+export const BORDER_FRAGMENT_TYPES = ['text', 'checklist', 'code', 'table', 'image', 'video', 'audio', 'card'];
 
 /** Затемнение рамки в тёмной теме (отрицательное — к чёрному). */
 export const BORDER_DARK_SHADE = -0.45;
@@ -136,43 +134,15 @@ export function borderTitle(value) {
   return hasBorder(value) ? 'Рамка выбрана' : 'Рамка: нет';
 }
 
-/**
- * Рамка фрагмента из его data.
- *
- * До общей кнопки «Рамка» рамка «Важного» жила в data.important
- * (borderColor, borderWidth, radius): пока data.border пустая, текущей
- * рамкой считается старая — цвет сразу виден в кнопке и на блоке (п. 6.2 ТЗ).
- */
+/** Рамка фрагмента из его data (data.border). */
 export function fragmentBorder(data) {
-  const border = normalizeBorder(data?.border);
-  if (hasBorder(border)) return border;
-
-  const legacy = normalizeHex(data?.important?.borderColor) ?? '';
-  if (!legacy) return border;
-
-  return normalizeBorder({
-    color: legacy,
-    width: data?.important?.borderWidth,
-    radius: data?.important?.radius,
-    style: BORDER_DEFAULT.style,
-  });
+  return normalizeBorder(data?.border);
 }
 
-/**
- * Data фрагмента с новой рамкой.
- *
- * Старая рамка «Важного» (data.important.borderColor) переезжает в «Рамку»:
- * стираем её, иначе «Без рамки» возвращал бы прежний цвет панели, а не рамку
- * по умолчанию (п. 2.3, 6.2 ТЗ).
- */
+/** Data фрагмента с новой рамкой: остальные поля не трогаем. */
 export function applyFragmentBorder(data, border) {
   const source = data && typeof data === 'object' ? data : {};
-  const next = normalizeBorder(border);
-  const legacy = Boolean(source.important?.borderColor);
-
-  if (!legacy) return { ...source, border: next };
-
-  return { ...source, border: next, important: { ...source.important, borderColor: '' } };
+  return { ...source, border: normalizeBorder(border) };
 }
 
 /**

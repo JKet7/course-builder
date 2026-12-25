@@ -218,9 +218,6 @@ function normalizeManifest(manifest) {
   for (const block of clone.blocks) {
     if (block.coverImage) block.coverImage = '<cover>';
 
-    for (const slide of block.memoSlides ?? []) {
-      for (const cell of slide.cells ?? []) cell.body = maskBodyAudio(cardBodyView(cell.body));
-    }
     for (const term of block.terms ?? []) term.definition = maskBodyAudio(cardBodyView(term.definition));
     for (const section of block.glossarySections ?? []) {
       for (const term of section.terms ?? []) term.definition = maskBodyAudio(cardBodyView(term.definition));
@@ -247,7 +244,7 @@ const admin = await req('/api/auth/login', { method: 'POST', body: { login: 'adm
 const token = admin.body?.token;
 check('login admin', admin.status === 200 && Boolean(token), admin.status);
 
-// ===== курс со всеми типами блоков и картинкой =====
+// ===== курс со всеми оставшимися типами блоков и картинкой =====
 const uploadName = `step14-${Date.now().toString(36)}.png`;
 fs.mkdirSync(UPLOADS_DIR, { recursive: true });
 fs.writeFileSync(path.join(UPLOADS_DIR, uploadName), PIXEL_PNG);
@@ -438,29 +435,8 @@ await prisma.testQuestion.create({
   data: { blockId: testBlock.id, type: 'card', data: { front: 'Вопрос', back: 'Ответ' }, order: 2 },
 });
 
-const memoBlock = await prisma.block.create({
-  data: { courseId: course.id, type: 'memo', title: 'Памятка', order: 2 },
-});
-
-const memoSlide = await prisma.memoSlide.create({
-  data: { blockId: memoBlock.id, title: 'Слайд 1', order: 0 },
-});
-
-const memoTitleDoc = textDoc('Форматированная карточка');
-
-await prisma.memoCell.create({
-  data: {
-    blockId: memoBlock.id,
-    slideId: memoSlide.id,
-    title: 'Форматированная карточка',
-    titleDoc: memoTitleDoc,
-    body: textDoc('Не забыть'),
-    order: 0,
-  },
-});
-
 const glossaryBlock = await prisma.block.create({
-  data: { courseId: course.id, type: 'glossary', title: 'Глоссарий', order: 3 },
+  data: { courseId: course.id, type: 'glossary', title: 'Глоссарий', order: 2 },
 });
 
 const glossarySection = await prisma.glossarySection.create({
@@ -564,8 +540,8 @@ check(
   manifest.course.title === course.title && manifest.course.description === course.description,
 );
 check(
-  'манифест: 4 блока в исходном порядке',
-  manifest.blocks.map((block) => block.type).join(',') === 'theory,test,memo,glossary',
+  'манифест: 3 блока в исходном порядке',
+  manifest.blocks.map((block) => block.type).join(',') === 'theory,test,glossary',
   manifest.blocks.map((block) => block.type),
 );
 
@@ -672,22 +648,14 @@ check(
 );
 check('тест: карточка', cardJson.type === 'card' && cardJson.data.front === 'Вопрос');
 check(
-  'памятка: слайд с карточкой и телом из фрагментов',
-  manifest.blocks[2].memoSlides.length === 1 &&
-    manifest.blocks[2].memoSlides[0].cells.length === 1 &&
-    manifest.blocks[2].memoSlides[0].cells[0].titleDoc?.type === 'doc' &&
-    cardBodyView(manifest.blocks[2].memoSlides[0].cells[0].body).contents[0].type === 'text',
-  manifest.blocks[2].memoSlides,
-);
-check(
   'глоссарий: два термина, у второго тело из текста и аудио',
-  manifest.blocks[3].terms.length === 2 &&
-    manifest.blocks[3].terms.map((term) => cardBodyView(term.definition).contents.length).join(',') === '1,2',
-  manifest.blocks[3].terms,
+  manifest.blocks[2].terms.length === 2 &&
+    manifest.blocks[2].terms.map((term) => cardBodyView(term.definition).contents.length).join(',') === '1,2',
+  manifest.blocks[2].terms,
 );
 
-const glossaryAudio = manifest.blocks[3]?.terms?.[1]
-  ? cardBodyView(manifest.blocks[3].terms[1].definition).contents[1]
+const glossaryAudio = manifest.blocks[2]?.terms?.[1]
+  ? cardBodyView(manifest.blocks[2].terms[1].definition).contents[1]
   : null;
 
 check(
@@ -701,10 +669,10 @@ check(
 );
 check(
   'глоссарий: раздел с терминами в манифесте',
-  manifest.blocks[3].glossarySections?.length === 1 &&
-    manifest.blocks[3].glossarySections[0].title === 'Раздел 1' &&
-    manifest.blocks[3].glossarySections[0].terms.length === 2,
-  manifest.blocks[3].glossarySections,
+  manifest.blocks[2].glossarySections?.length === 1 &&
+    manifest.blocks[2].glossarySections[0].title === 'Раздел 1' &&
+    manifest.blocks[2].glossarySections[0].terms.length === 2,
+  manifest.blocks[2].glossarySections,
 );
 check(
   'манифест: два файла — картинка и аудио со своими mimeType',
@@ -771,13 +739,11 @@ check(
   // обёрнуты в одну карточку (п. 6 ТЗ «Карточка»), третий слайд со своей
   // карточкой остаётся как есть — итого три записи контента.
   'импорт: счётчики совпадают',
-  stats?.blocks === 4 &&
+  stats?.blocks === 3 &&
     stats.slides === 3 &&
     stats.contents === 3 &&
     stats.groups === 1 &&
     stats.questions === 3 &&
-    stats.memoSlides === 1 &&
-    stats.memoCells === 1 &&
     stats.terms === 2 &&
     stats.files === 2 &&
     stats.audio === 3,
@@ -866,7 +832,7 @@ check(
 );
 check(
   'импорт: аудио в теле термина ссылается на тот же новый файл',
-  cardBodyView(secondManifest.blocks[3].terms[1].definition).contents[1].data.fileId ===
+  cardBodyView(secondManifest.blocks[2].terms[1].definition).contents[1].data.fileId ===
     importedAudioRecord?.id,
 );
 check(

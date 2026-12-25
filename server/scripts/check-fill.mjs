@@ -62,17 +62,6 @@ const text = normalize('text', { ...doc, fill: { color: '#dbeafe' } });
 check('fill: заливка фрагмента «Текст» сохраняется', text.fill.color === '#DBEAFE' && text.type === 'doc', JSON.stringify(text.fill));
 check('fill: «Текст» без заливки — пустая заливка', normalize('text', doc).fill.color === '');
 
-const important = normalize('important', { ...doc, important: { background: '#fef3c7' } });
-check(
-  'fill: старый фон «Важного» становится текущей заливкой',
-  important.fill.color === '#FEF3C7' && important.important.background === '#FEF3C7',
-  JSON.stringify(important.fill),
-);
-check(
-  'fill: своя заливка «Важного» важнее старого фона',
-  normalize('important', { ...doc, fill: { color: '#dcfce7' }, important: { background: '#fef3c7' } }).fill.color === '#DCFCE7',
-);
-
 const checklist = normalize('checklist', { ...defaultContentData('checklist'), fill: { color: '#e2e8f0', opacity: 80 } });
 check(
   'fill: чек-лист хранит заливку с прозрачностью',
@@ -149,35 +138,10 @@ check(
 );
 
 // --- Заголовки: заливка заголовка (подзадача 9) ------------------------------
-// Заливка заголовка слайда, карточки памятки и термина хранится в titleFill:
+// Заливка заголовка слайда и термина хранится в titleFill:
 // формат тот же, что у data.fill фрагмента. Архив переносит её (п. 7.1 ТЗ).
 
 const noFile = () => null;
-
-const exportMemo = buildBlockManifest(
-  {
-    type: 'memo',
-    title: 'Памятка',
-    memoSlides: [
-      {
-        title: 'Слайд 1',
-        titleFill: { color: '#AABBCC' },
-        cells: [{ title: 'Карточка', titleDoc: null, titleFill: { color: '#DBEAFE' }, body: { version: 2, contents: [] } }],
-      },
-    ],
-  },
-  noFile,
-);
-check(
-  'заголовок: заливка заголовка слайда памятки едет в архив',
-  exportMemo.memoSlides[0].titleFill?.color === '#AABBCC',
-  JSON.stringify(exportMemo.memoSlides[0].titleFill ?? null),
-);
-check(
-  'заголовок: заливка заголовка карточки памятки едет в архив',
-  exportMemo.memoSlides[0].cells[0].titleFill?.color === '#DBEAFE',
-  JSON.stringify(exportMemo.memoSlides[0].cells[0].titleFill ?? null),
-);
 
 const exportTheory = buildBlockManifest(
   {
@@ -212,15 +176,6 @@ check(
   JSON.stringify(exportGlossary.glossarySections[0].terms[0].titleFill ?? null),
 );
 
-const importedMemo = readBlockManifest(exportMemo, new Set());
-check(
-  'заголовок: импорт архива сохраняет заливку заголовков памятки',
-  importedMemo.ok &&
-    importedMemo.block.memoSlides[0].titleFill?.color === '#AABBCC' &&
-    importedMemo.block.memoSlides[0].cells[0].titleFill?.color === '#DBEAFE',
-  JSON.stringify(importedMemo.ok ? importedMemo.block.memoSlides[0] : importedMemo),
-);
-
 const importedTheory = readBlockManifest(exportTheory, new Set());
 check(
   'заголовок: импорт архива сохраняет заливку заголовка слайда',
@@ -237,45 +192,57 @@ check(
 
 const rawArchive = readBlockManifest(
   {
-    type: 'memo',
-    title: 'Памятка',
-    memoSlides: [
+    type: 'theory',
+    title: 'Теория',
+    slides: [{ title: 'Слайд', titleFill: { color: 'мусор', direction: 'вверх' }, contents: [] }],
+  },
+  new Set(),
+);
+check(
+  'заголовок: мусор в заливке заголовка — без заливки',
+  rawArchive.ok && rawArchive.block.slides[0].titleFill.color === '' && rawArchive.block.slides[0].titleFill.direction === 'down',
+  JSON.stringify(rawArchive.ok ? rawArchive.block.slides[0].titleFill : rawArchive),
+);
+
+const rawGlossary = readBlockManifest(
+  {
+    type: 'glossary',
+    title: 'Глоссарий',
+    glossarySections: [
       {
-        title: 'Слайд',
-        titleFill: { color: 'мусор', direction: 'вверх' },
-        cells: [{ title: 'Карточка', titleFill: { color: '#FFFFFF', color2: '#000000' }, body: { version: 2, contents: [] } }],
+        title: 'Раздел',
+        terms: [
+          {
+            term: 'Термин',
+            titleFill: { color: '#FFFFFF', color2: '#000000' },
+            definition: { version: 2, contents: [] },
+          },
+        ],
       },
     ],
   },
   new Set(),
 );
 check(
-  'заголовок: мусор в заливке заголовка — без заливки',
-  rawArchive.ok && rawArchive.block.memoSlides[0].titleFill.color === '' && rawArchive.block.memoSlides[0].titleFill.direction === 'down',
-  JSON.stringify(rawArchive.ok ? rawArchive.block.memoSlides[0].titleFill : rawArchive),
-);
-check(
   'заголовок: градиент заголовка сохраняется при импорте',
-  rawArchive.ok &&
-    rawArchive.block.memoSlides[0].cells[0].titleFill.color === '#FFFFFF' &&
-    rawArchive.block.memoSlides[0].cells[0].titleFill.color2 === '#000000',
-  JSON.stringify(rawArchive.ok ? rawArchive.block.memoSlides[0].cells[0].titleFill : rawArchive),
+  rawGlossary.ok &&
+    rawGlossary.block.glossarySections[0].terms[0].titleFill.color === '#FFFFFF' &&
+    rawGlossary.block.glossarySections[0].terms[0].titleFill.color2 === '#000000',
+  JSON.stringify(rawGlossary.ok ? rawGlossary.block.glossarySections[0].terms[0].titleFill : rawGlossary),
 );
 
 const oldArchive = readBlockManifest(
   {
-    type: 'memo',
-    title: 'Памятка',
-    memoSlides: [{ title: 'Старый слайд', cells: [{ title: 'Старая карточка', body: { version: 2, contents: [] } }] }],
+    type: 'theory',
+    title: 'Теория',
+    slides: [{ title: 'Старый слайд', contents: [] }],
   },
   new Set(),
 );
 check(
   'заголовок: старый архив без заливки заголовков читается (titleFill = null)',
-  oldArchive.ok &&
-    oldArchive.block.memoSlides[0].titleFill === null &&
-    oldArchive.block.memoSlides[0].cells[0].titleFill === null,
-  JSON.stringify(oldArchive.ok ? oldArchive.block.memoSlides[0] : oldArchive),
+  oldArchive.ok && oldArchive.block.slides[0].titleFill === null,
+  JSON.stringify(oldArchive.ok ? oldArchive.block.slides[0] : oldArchive),
 );
 
 // --- Отчёт -------------------------------------------------------------------

@@ -154,8 +154,8 @@ function cardPlace(data) {
  *
  * Фрагменты карточки получают своё место — «слайд 2 → карточка «Название»», а у
  * вложенной карточки цепочка продолжается от внешней: «слайд 2 → карточка
- * «Название» → карточка «Пример»». Заголовок карточки — такой же Tiptap-документ,
- * как тело памятки, поэтому примечания и ссылки из шапки тоже попадают в справку.
+ * «Название» → карточка «Пример»». Заголовок карточки — тоже Tiptap-документ,
+ * поэтому примечания и ссылки из шапки тоже попадают в справку.
  * Ссылка ведёт на слайд: карточка — его часть. Места идут в порядке документа,
  * чтобы нумерация сносок совпадала с порядком чтения.
  */
@@ -227,21 +227,6 @@ function blockPlaces(block) {
     }));
   }
 
-  if (block?.type === 'memo') {
-    return (block.memoSlides ?? []).flatMap((slide, slideIndex) =>
-      (slide.cells ?? []).map((cell, cellIndex) => ({
-        place: `слайд ${slideIndex + 1}, карточка ${cellIndex + 1}`,
-        href: `/block/${blockId}?memo=${encodeURIComponent(cell.id)}`,
-        items: [
-          // Заголовок карточки — тоже Tiptap-документ: ссылки и примечания
-          // в нём должны попадать в справку наравне с телом.
-          ...(cell.titleDoc?.type === 'doc' ? [cell.titleDoc] : []),
-          ...contentBodyItems(cell.body).flatMap(contentItems),
-        ],
-      })),
-    );
-  }
-
   if (block?.type === 'glossary') {
     const spots = [];
     const seen = new Set();
@@ -283,7 +268,7 @@ function blockPlaces(block) {
 }
 
 /**
- * Примечания блока по порядку: слайды и фрагменты, вопросы, слайды памятки, термины.
+ * Примечания блока по порядку: слайды и фрагменты, вопросы, термины.
  * Возвращает [{ noteId, text, place, href }] — href ведёт к месту примечания.
  */
 export function collectBlockNotes(block) {
@@ -344,7 +329,7 @@ export function collectBlockMentions(course, targetBlockId) {
 /**
  * Дата последнего изменения блока.
  * У фрагментов теории есть updatedAt, поэтому для неё берём максимум
- * из блока и его контента; у теста, памятки и глоссария — дату блока.
+ * из блока и его контента; у теста и глоссария — дату блока.
  * Вложенные фрагменты карточки лежат в data.contents (своей даты у них нет),
  * поэтому карточка учитывается датой самого фрагмента.
  */
@@ -411,18 +396,6 @@ export const HELP_COURSE_SELECT = {
       questions: {
         orderBy: [{ order: 'asc' }, { id: 'asc' }],
         select: { id: true, explanation: true, order: true },
-      },
-      memoSlides: {
-        orderBy: [{ order: 'asc' }, { id: 'asc' }],
-        select: {
-          id: true,
-          title: true,
-          order: true,
-          cells: {
-            orderBy: [{ order: 'asc' }, { id: 'asc' }],
-            select: { id: true, title: true, titleDoc: true, body: true, order: true },
-          },
-        },
       },
       // Разделы глоссария (переработка): примечания и ссылки терминов
       glossarySections: {

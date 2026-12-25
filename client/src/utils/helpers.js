@@ -1,6 +1,5 @@
 import { normalizeTableData, TABLE_LIMITS } from './table.js';
 import { normalizeDialogData } from './dialog.js';
-import { normalizeImportantStyle } from './important.js';
 import { normalizeFill } from './fill.js';
 import { normalizeBorder } from './border.js';
 import { normalizeHex } from './themes.js';
@@ -58,11 +57,10 @@ export function pluralize(count, forms) {
 const BLOCK_TYPE_COLORS = {
   theory: 'blue',
   test: 'green',
-  memo: 'orange',
   glossary: 'purple',
 };
 
-/** Имя цвета типа блока: blue | green | orange | purple | gray. */
+/** Имя цвета типа блока: blue | green | purple | gray. */
 export function getBlockTypeColor(type) {
   return BLOCK_TYPE_COLORS[type] ?? 'gray';
 }
@@ -78,12 +76,11 @@ export function getBlockFrameColor(type) {
 }
 
 /** Допустимые типы блоков (совпадает с server/src/controllers/blockController.js). */
-export const BLOCK_TYPES = ['theory', 'test', 'memo', 'glossary'];
+export const BLOCK_TYPES = ['theory', 'test', 'glossary'];
 
 const BLOCK_TYPE_LABELS = {
   theory: 'Теория',
   test: 'Тест',
-  memo: 'Памятка',
   glossary: 'Глоссарий',
 };
 
@@ -95,7 +92,6 @@ export function getBlockTypeLabel(type) {
 const BLOCK_TYPE_ICONS = {
   theory: 'file',
   test: 'clipboard',
-  memo: 'layers',
   glossary: 'book',
 };
 
@@ -131,7 +127,6 @@ export function getBlockActionStatus(block) {
 const BLOCK_CONTENT_FORMS = {
   theory: ['слайд', 'слайда', 'слайдов'],
   test: ['вопрос', 'вопроса', 'вопросов'],
-  memo: ['слайд', 'слайда', 'слайдов'],
   glossary: ['термин', 'термина', 'терминов'],
 };
 
@@ -153,7 +148,6 @@ export const CONTENT_TYPES = [
   { type: 'image', label: 'Картинка', icon: 'image', hint: 'Иллюстрация с подписью' },
   { type: 'video', label: 'Видео', icon: 'video', hint: 'Файл или ссылка YouTube/Vimeo' },
   { type: 'audio', label: 'Аудио', icon: 'headphones', hint: 'Файл MP3/WAV или ссылка на аудиофайл' },
-  { type: 'important', label: 'Важное', icon: 'alert', hint: 'Выделенный блок' },
   { type: 'checklist', label: 'Чек-лист', icon: 'checklist', hint: 'Список пунктов' },
   { type: 'code', label: 'Код', icon: 'code', hint: 'Фрагмент кода' },
   { type: 'replica', label: 'Диалог', icon: 'replica', hint: 'Реплики персонажей' },
@@ -164,7 +158,7 @@ export const CONTENT_WIDTHS = [33, 50, 66, 100];
 
 /**
  * Карточка-контейнер (ТЗ «Карточка», п. 2): фрагмент типа `card`. В общий
- * список CONTENT_TYPES её не кладём — в памятке и глоссарии карточки запрещены
+ * список CONTENT_TYPES её не кладём — в глоссарии карточки запрещены
  * (сервер отвечает 400), поэтому пункт меню добавляют только там, где карточка
  * разрешена: на слайде «Теории» и в теле карточки.
  */
@@ -366,16 +360,13 @@ const CONTENT_DEFAULTS = {
 
 /**
  * data фрагмента с заполненными полями по умолчанию.
- * Текст — Tiptap-документ, его не трогаем; у «важного» рядом с документом
- * нормализуется оформление блока (data.important, см. utils/important.js).
+ * Текст — Tiptap-документ, его не трогаем.
  * Таблица нормализуется отдельно (utils/table.js): ячейки — документы,
  * старые строки с примечаниями переносятся в метки документа.
  */
 export function normalizeContentData(type, data) {
-  if (type === 'text' || type === 'important') {
-    const doc = data && data.type === 'doc' ? data : { type: 'doc', content: [{ type: 'paragraph' }] };
-    // Оформление блока «Важное» живёт рядом с документом: data.important
-    return type === 'important' ? { ...doc, important: normalizeImportantStyle(doc.important) } : doc;
+  if (type === 'text') {
+    return data && data.type === 'doc' ? data : { type: 'doc', content: [{ type: 'paragraph' }] };
   }
 
   if (type === 'table') return normalizeTableData(data, TABLE_LIMITS);
@@ -465,7 +456,7 @@ export function isBlankDoc(doc) {
 /**
  * Название карточки: Tiptap-документ шапки (titleDoc) и простой текст из него.
  * Если документа нет или он пустой, а title пришёл строкой — документ собирается
- * из строки, как у памятки: так работают ручной ввод и старые архивы.
+ * из строки, как у термина: так работают ручной ввод и старые архивы.
  */
 function normalizeCardTitleDoc(source) {
   const given = source.titleDoc;
@@ -599,7 +590,7 @@ export function getVideoEmbed(value) {
   return null;
 }
 
-/* ------------------------------------------------ Шаг 11: тест, памятка, глоссарий */
+/* ------------------------------------------------ Шаг 11: тест и глоссарий */
 
 /** Типы вопросов теста (совпадает с server/src/utils/questions.js). */
 export const QUESTION_TYPES = [

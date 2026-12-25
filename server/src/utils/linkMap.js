@@ -1,7 +1,7 @@
 /**
  * Карта курса для диалога внутренних ссылок (Правка 6).
  *
- * Диалогу нужно дерево «курс → блок → слайды / вопросы / ячейки / термины»,
+ * Диалогу нужно дерево «курс → блок → слайды / вопросы / термины»,
  * чтобы автор выбрал цель. Один запрос возвращает компактные подписи
  * (без контента), поэтому карта грузится быстро и кешируется на клиенте.
  */
@@ -17,13 +17,6 @@ function questionTitle(question, limit = 90) {
 
 const LINK_SLIDE_SELECT = { id: true, title: true, order: true };
 const LINK_QUESTION_SELECT = { id: true, data: true, order: true };
-const LINK_MEMO_SELECT = { id: true, title: true, order: true };
-const LINK_MEMO_SLIDE_SELECT = {
-  id: true,
-  title: true,
-  order: true,
-  cells: { orderBy: [{ order: 'asc' }, { id: 'asc' }], select: LINK_MEMO_SELECT },
-};
 const LINK_TERM_SELECT = { id: true, term: true };
 
 export const COURSE_LINK_SELECT = {
@@ -38,7 +31,6 @@ export const COURSE_LINK_SELECT = {
       order: true,
       slides: { orderBy: [{ order: 'asc' }, { id: 'asc' }], select: LINK_SLIDE_SELECT },
       questions: { orderBy: [{ order: 'asc' }], select: LINK_QUESTION_SELECT },
-      memoSlides: { orderBy: [{ order: 'asc' }, { id: 'asc' }], select: LINK_MEMO_SLIDE_SELECT },
       terms: { orderBy: [{ term: 'asc' }], select: LINK_TERM_SELECT },
     },
   },
@@ -55,17 +47,6 @@ function blockItems(block) {
         index,
         title: questionTitle(question),
       }));
-    case 'memo': {
-      const items = [];
-
-      for (const slide of block.memoSlides ?? []) {
-        for (const cell of slide.cells ?? []) {
-          items.push({ id: cell.id, index: items.length, title: cell.title ?? '', slideTitle: slide.title ?? '' });
-        }
-      }
-
-      return items;
-    }
     case 'glossary':
       return (block.terms ?? []).map((term, index) => ({ id: term.id, index, title: term.term ?? '' }));
     default:

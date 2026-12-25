@@ -1,5 +1,5 @@
 /**
- * Общие правила для полей с Tiptap JSON (MemoCell.body, GlossaryTerm.definition,
+ * Общие правила для полей с Tiptap JSON (GlossaryTerm.definition,
  * TestQuestion.explanation). Ввели на Шаге 11, чтобы не дублировать проверки.
  */
 

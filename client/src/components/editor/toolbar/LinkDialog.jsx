@@ -17,12 +17,11 @@ function itemLabel(block, item) {
 
   if (block.type === 'theory') return item.title ? `Слайд ${number}: ${item.title}` : `Слайд ${number}`;
   if (block.type === 'test') return item.title ? `Вопрос ${number}: ${item.title}` : `Вопрос ${number}`;
-  if (block.type === 'memo') return item.title ? `Ячейка ${number}: ${item.title}` : `Ячейка ${number}`;
   return item.title || 'Термин';
 }
 
 /** Какой тип цели у элемента блока. */
-const ITEM_TARGET_TYPE = { theory: 'slide', test: 'question', memo: 'memo', glossary: 'term' };
+const ITEM_TARGET_TYPE = { theory: 'slide', test: 'question', glossary: 'term' };
 
 /** Дерево курса с фильтром: блоки и их элементы. */
 function LinkTree({ map, mapLoading, mapError, onReload, target, onPick }) {
@@ -193,7 +192,7 @@ function LinkDialogBody({ dialog, map, mapLoading, mapError, onReload, onClose }
 
     if (kind === 'internal') {
       if (!target) {
-        setError('Выберите блок, слайд, вопрос, ячейку или термин');
+        setError('Выберите блок, слайд, вопрос или термин');
         return;
       }
 

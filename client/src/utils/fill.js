@@ -54,7 +54,7 @@ export const FILL_MARK_TYPE = 'fill';
 
 /**
  * Фрагменты, у которых «Заливка» красит фон тела (п. 2 ТЗ):
- * «Текст», «Важное», «Чек-лист» и «Код». У диалога заливка своя у каждой
+ * «Текст», «Чек-лист» и «Код». У диалога заливка своя у каждой
  * реплики (облачко), у таблицы — у каждой ячейки (cellFills): они
  * подключаются своим кодом, поэтому в этом списке их нет.
  *
@@ -65,7 +65,7 @@ export const FILL_MARK_TYPE = 'fill';
  * форматом (цвет, градиент, прозрачность), а по умолчанию шапка залита цветом
  * темы.
  */
-export const FILL_BODY_TYPES = ['text', 'important', 'checklist', 'code', 'card'];
+export const FILL_BODY_TYPES = ['text', 'checklist', 'code', 'card'];
 
 /**
  * Фрагменты-медиа (п. 2 ТЗ): «Заливка» красит подложку под фрагментом —
@@ -77,37 +77,15 @@ export const FILL_MEDIA_TYPES = ['image', 'video', 'audio'];
 /** Затемнение заливки в тёмной теме (отрицательное — к чёрному). */
 export const FILL_DARK_SHADE = -0.45;
 
-/**
- * Заливка фрагмента из его data (п. 2, 6.2 ТЗ).
- *
- * До общей кнопки «Заливка» фон «Важного» жил в data.important.background:
- * пока data.fill пустая, текущей заливкой считается старый фон — цвет сразу
- * виден в кнопке и в самом блоке, как раньше (совпадает с normalizeDocFill
- * на сервере).
- */
+/** Заливка фрагмента из его data (п. 2, 6.2 ТЗ). */
 export function fragmentFill(data) {
-  const fill = normalizeFill(data?.fill);
-  if (fill.color !== '') return fill;
-
-  const legacy = normalizeHex(data?.important?.background) ?? '';
-  return legacy ? { ...FILL_DEFAULT, color: legacy } : fill;
+  return normalizeFill(data?.fill);
 }
 
-/**
- * Data фрагмента с новой заливкой.
- *
- * Старый фон «Важного» (data.important.background) переезжает в «Заливку»:
- * стираем его, иначе «Без заливки» возвращал бы прежний цвет панели, а не
- * фон темы (п. 4.3, 6.2 ТЗ).
- */
+/** Data фрагмента с новой заливкой: остальные поля не трогаем. */
 export function applyFragmentFill(data, fill) {
   const source = data && typeof data === 'object' ? data : {};
-  const next = normalizeFill(fill);
-  const legacy = Boolean(source.important?.background);
-
-  if (!legacy) return { ...source, fill: next };
-
-  return { ...source, fill: next, important: { ...source.important, background: '' } };
+  return { ...source, fill: normalizeFill(fill) };
 }
 
 /** Заливка с полями по умолчанию и проверенными цветами. */

@@ -1,7 +1,7 @@
 import { useEffect, useMemo } from 'react';
 import { Link, Navigate, useParams, useSearchParams } from 'react-router-dom';
 import ContentRenderer, { TiptapContent } from '../components/content/ContentRenderer.jsx';
-import MemoTitle from '../components/memo/MemoTitle.jsx';
+import TitleDoc from '../components/content/TitleDoc.jsx';
 import RichText from '../components/content/RichText.jsx';
 import Button from '../components/ui/Button.jsx';
 import Icon from '../components/ui/Icon.jsx';
@@ -256,53 +256,6 @@ function PrintTest({ block, answers }) {
   ));
 }
 
-/** Блок «Памятка»: слайды, в каждом — сетка карточек (все типы контента). */
-function PrintMemo({ block }) {
-  // Заливка заголовков слайда и карточек памятки (ТЗ «Заливка», подзадача 9).
-  // Рамка (ТЗ «Рамка», п. 5.2, подзадача 9): заголовки — titleBorder, сама
-  // карточка — border; на белом листе как выбрана.
-  const dark = useFillDark();
-  const borderDark = useBorderDark();
-
-  if (block.memoSlides.length === 0) {
-    return <p className="print-empty">В блоке пока нет слайдов.</p>;
-  }
-
-  return block.memoSlides.map((slide, slideIndex) => (
-    <section className="print-memo" key={slide.id}>
-      <h3
-        className="print-memo__title"
-        style={{ ...fillStyle(slide.titleFill, { dark }), ...borderStyle(slide.titleBorder, { dark: borderDark }) }}
-      >
-        Слайд {slideIndex + 1}. {slide.title}
-      </h3>
-
-      {slide.cells.length > 0 ? (
-        <div className="print-memo__cards">
-          {slide.cells.map((cell) => (
-            <article className="print-memo__card" key={cell.id} style={borderStyle(cell.border, { dark: borderDark })}>
-              <MemoTitle
-                title={cell.title}
-                titleDoc={cell.titleDoc}
-                className="print-memo__card-title"
-                fallback="Без названия"
-                fill={cell.titleFill}
-                border={cell.titleBorder}
-              />
-              <PrintContents
-                contents={contentBodyContents(cell.body, cell.id)}
-                noteOffset={collectNotes(cell.titleDoc).length}
-              />
-            </article>
-          ))}
-        </div>
-      ) : (
-        <p className="print-empty">На слайде нет карточек.</p>
-      )}
-    </section>
-  ));
-}
-
 /**
  * Блок «Глоссарий»: глоссарии (разделы) по порядку, внутри — термины
  * по алфавиту, как в блоке. Плоский список terms — старые данные и тесты.
@@ -336,7 +289,7 @@ function PrintGlossary({ block }) {
     return (
       <div className="print-glossary__item" key={term.id}>
         <dt>
-          <MemoTitle
+          <TitleDoc
             title={term.term}
             titleDoc={term.titleDoc}
             className="print-glossary__term"
@@ -399,7 +352,6 @@ function PrintBlock({ block, index, answers }) {
 
       {block.type === 'theory' && <PrintTheory block={block} />}
       {block.type === 'test' && <PrintTest block={block} answers={answers} />}
-      {block.type === 'memo' && <PrintMemo block={block} />}
       {block.type === 'glossary' && <PrintGlossary block={block} />}
     </section>
   );

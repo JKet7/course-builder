@@ -18,30 +18,25 @@ import {
   fragmentCardBorder,
 } from '../../utils/border.js';
 import { applyFragmentFill, fillStyle, fragmentFill } from '../../utils/fill.js';
-import { importantBlockStyle, withImportantStyle } from '../../utils/important.js';
 import useAutoSave, { SAVE_STATUS_LABELS } from './useAutoSave.js';
 
-const TEXT_TYPES = new Set(['text', 'important']);
+const TEXT_TYPES = new Set(['text']);
 
 /**
  * Редактор фрагмента контента: у каждого типа своя форма,
  * все изменения уходят на сервер через автосохранение (700 мс).
  * noteOffset — примечания предыдущих фрагментов слайда (номера сквозные).
  *
- * «Важное» — Tiptap-документ с оформлением в data.important (толщина и
- * скругление рамки по умолчанию) и общей рамкой в data.border. Tiptap
- * возвращает только { type, content }, поэтому при каждом сохранении
- * оформление, заливка и рамка приклеиваются заново (withImportantStyle,
- * applyFragmentFill и applyFragmentBorder), а сам блок сразу рисуется с новым
- * цветом. Своей панели рамки у «Важного» больше нет (п. 3.5, 5.5 ТЗ): рамку
- * ставит общая кнопка «Рамка».
+ * «Текст» — Tiptap-документ; Tiptap возвращает только { type, content },
+ * поэтому при каждом сохранении заливка и рамка приклеиваются заново
+ * (applyFragmentFill и applyFragmentBorder).
  *
- * Заливка (ТЗ «Заливка», п. 2): фон «Текста», «Важного», «Чек-листа» и «Кода»
+ * Заливка (ТЗ «Заливка», п. 2): фон «Текста», «Чек-листа» и «Кода»
  * и подложка под «Картинкой», «Видео» и «Аудио» живут в data.fill — их ставит
  * общая кнопка «Заливка» (ContentCard), а здесь заливка рисуется и не теряется
  * при сохранении текста и правке полей формы.
  *
- * Рамка (ТЗ «Рамка», п. 3.1, 5.1): тело «Текста», «Важного», «Чек-листа»,
+ * Рамка (ТЗ «Рамка», п. 3.1, 5.1): тело «Текста», «Чек-листа»,
  * «Кода», таблицы и подложка медиа живёт в data.border — её ставит общая
  * кнопка «Рамка» (ContentCard), а здесь рамка рисуется вокруг тела фрагмента
  * или плашки (в редакторе, чтении и печати одинаково — стиль считает
@@ -51,8 +46,8 @@ const TEXT_TYPES = new Set(['text', 'important']);
  * подписью — так же, как заливка.
  *
  * onFillFallback — цель заливки фрагмента из ContentCard: её возвращает
- * Tiptap-поле «Текста» и «Важного», когда курсор стоит в тексте без выделенных
- * слов (метка fill на схлопнутом курсоре ничего не красит).
+ * Tiptap-поле «Текста», когда курсор стоит в тексте без выделенных слов
+ * (метка fill на схлопнутом курсоре ничего не красит).
  * onBorderFallback — то же для «Рамки»: без выделенных слов рамка обводит тело
  * фрагмента, а выделенные слова — меткой border.
  *
@@ -112,13 +107,12 @@ export default function ContentEditor({
   const cardBorderRef = useRef(cardBorder);
   cardBorderRef.current = cardBorder;
 
-  // Заливка, рамка и оформление «Важного» приклеиваются в момент отправки, а не
+  // Заливка и рамка приклеиваются в момент отправки, а не
   // постановки в очередь: автосохранение держит только последний patch
   // (700 мс), и цвет, выбранный в палитре сразу после правки текста, иначе
   // перекрылся бы старым значением из очереди.
   const { status, queue, flushNow } = useAutoSave((data) => {
-    const styled = content.type === 'important' ? withImportantStyle(data, content.data) : data;
-    const filled = applyFragmentFill(styled, fillRef.current);
+    const filled = applyFragmentFill(data, fillRef.current);
     const bordered = borderAllowedRef.current
       ? applyFragmentBorder(filled, borderRef.current)
       : filled;
@@ -174,23 +168,6 @@ export default function ContentEditor({
             onFillFallback={onFillFallback}
             onBorderFallback={onBorderFallback}
           />,
-        );
-      case 'important':
-        return (
-          <div
-            className="content-important content-important--edit"
-            style={importantBlockStyle({ ...content.data, fill, border }, { dark })}
-          >
-            <TiptapEditor
-              value={content.data}
-              noteOffset={noteOffset}
-              placeholder="Важное замечание…"
-              onChange={saveText}
-              onFillFallback={onFillFallback}
-              onBorderFallback={onBorderFallback}
-              onFocus={(editor) => onActivate?.(editor)}
-            />
-          </div>
         );
       case 'image':
         // Подложка под картинкой (п. 2 ТЗ): плашка вокруг редактора

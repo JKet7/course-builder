@@ -1,6 +1,6 @@
 // Проверки карточки-контейнера (ТЗ «Карточка»): нормализация, название,
 // шапка, отступы, вложения и лимиты, запрет вложенной карточки, оформление
-// (общие «Заливка» и «Рамка», «Важное» сохраняет своё), лимит 20 карточек на
+// (общие «Заливка» и «Рамка»), лимит 20 карточек на
 // слайд при импорте, плоский список карточек слайда (cards) для «Содержания»
 // и миграция старого слайда в одну карточку.
 // Чистые функции server/src/utils/content.js, contentBody.js и courseArchive.js
@@ -286,7 +286,7 @@ const body = normalizeContentBody({
   contents: [{ id: 'c1', type: 'card', data: { contents: [] } }],
 });
 check(
-  'памятка и глоссарий: card запрещён — 400',
+  'глоссарий: card запрещён — 400',
   !body.ok && body.message.includes('только в блоке «Теория»'),
   body.message,
 );
@@ -314,11 +314,10 @@ const styled = (type) => {
   data.fill = { ...FILL };
   data.border = { ...BORDER };
   data.cardBorder = { ...CARD_BORDER };
-  if (type === 'important') data.important = { background: '#4b3f9e', borderColor: '', borderWidth: 2, radius: 8 };
   return { id: `f-${type}`, type, width: 50, data };
 };
 
-const types = ['text', 'important', 'checklist', 'code', 'table', 'image', 'video', 'audio', 'replica'];
+const types = ['text', 'checklist', 'code', 'table', 'image', 'video', 'audio', 'replica'];
 const styledCard = normalizeContentData('card', {
   title: 'Карточка',
   fill: FILL,
@@ -372,29 +371,6 @@ check(
   'оформление вложенных: заливка, рамка и рамка карточки фрагмента сохраняются у всех типов',
   styledTypes.every((item) => item.ok),
   styledTypes.filter((item) => !item.ok).map((item) => item.type).join(', '),
-);
-
-const importantInCard = styledCard.data.contents.find((item) => item.type === 'important');
-check(
-  '«Важное» внутри карточки сохраняет своё оформление (п. 4.2 ТЗ)',
-  JSON.stringify(importantInCard.data.important) ===
-    JSON.stringify({ background: '#4B3F9E', borderColor: '', borderWidth: 2, radius: 8 }),
-  JSON.stringify(importantInCard.data.important),
-);
-
-const legacyImportant = normalizeContentData('important', {
-  ...doc('Текст'),
-  important: { background: '#8b2332', borderColor: '#000', borderWidth: 1, radius: 10 },
-});
-check(
-  'старое «Важное»: фон и рамка переезжают в «Заливку» и «Рамку»',
-  legacyImportant.ok &&
-    legacyImportant.data.fill.color === '#8B2332' &&
-    legacyImportant.data.border.color === '#000000' &&
-    legacyImportant.data.important.background === '#8B2332',
-  JSON.stringify(
-    legacyImportant.ok ? { fill: legacyImportant.data.fill, border: legacyImportant.data.border } : legacyImportant,
-  ),
 );
 
 const nestedStyled = normalizeContentData('card', {
@@ -570,14 +546,14 @@ check(
 
 const prepared = cardForSlide([
   { id: 'clx1', type: 'text', width: 66, order: 0, data: doc('Текст') },
-  { id: 'clx2', type: 'important', width: 100, order: 1, data: doc('Важно') },
+  { id: 'clx2', type: 'text', width: 100, order: 1, data: doc('Второй текст') },
 ]);
 check(
   'миграция: cardForSlide отдаёт готовые data карточки с фрагментами внутри',
   prepared.ok &&
     prepared.data.title === '' &&
     prepared.data.contents.map((item) => `${item.id}:${item.type}:${item.width}`).join(',') ===
-      'clx1:text:66,clx2:important:100',
+      'clx1:text:66,clx2:text:100',
   prepared.ok ? JSON.stringify(prepared.data.contents) : prepared.message,
 );
 

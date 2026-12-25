@@ -30,7 +30,6 @@ import {
   normalizeContentData,
 } from '../../utils/helpers.js';
 import { clampImageWidth, collectImageMarkers, collectImageShapes, cropImageStyle, imageFrameRatio } from '../../utils/image.js';
-import { importantBlockStyle } from '../../utils/important.js';
 import { annotateListNumbering } from '../../utils/listNumbering.js';
 import { collectPlainLinks } from '../../utils/links.js';
 import {
@@ -332,6 +331,8 @@ function ImageLightbox({ src, alt, onClose }) {
  * Маркеры — примечания картинки (data.notes с field = 'marker'): номер общий со
  * слайдом, подсказка та же, что у примечаний текста (NoteTip). Клик по маркеру
  * (или наведение) показывает пояснение, двойной клик по картинке — увеличивает.
+ * Цвет маркера (поле color) приходит в --marker-color: тот же кружок и номер,
+ * что в редакторе, печатаются цветом маркера.
  * Рамки выделения (data.shapes) — цветные фигуры поверх картинки, общие с
  * редактором (components/content/ImageShapes.jsx).
  */
@@ -380,7 +381,7 @@ function ImageView({ data, notes, numberById, links, onLinkClick }) {
               key={marker.id}
               type="button"
               className="content-image__marker"
-              style={{ left: `${marker.x}%`, top: `${marker.y}%` }}
+              style={{ left: `${marker.x}%`, top: `${marker.y}%`, '--marker-color': marker.color }}
               data-note-id={marker.id}
               data-note-number={numberById.get(marker.id)}
               data-note-text={marker.text}
@@ -461,7 +462,7 @@ function VideoView({ data, notes, numberById, links, onLinkClick }) {
 }
 
 /**
- * Аудио в просмотре (теория, памятка, глоссарий): плеер-«голосовое сообщение»
+ * Аудио в просмотре (теория, глоссарий): плеер-«голосовое сообщение»
  * (components/content/AudioBubble.jsx). Ширину колонки задаёт шапка карточки,
  * выравнивание внутри колонки — data-align на карточке (content-card--audio),
  * как у видео. Пустой url — подсказка, а не плеер с битой ссылкой.
@@ -710,6 +711,17 @@ function CodeView({ data, notes, numberById, links, onLinkClick }) {
 function ReplicaView({ data, notes, numberById, links, onLinkClick }) {
   return <DialogView data={data} notes={notes} links={links} numberById={numberById} onLinkClick={onLinkClick} />;
 }
+
+/** Типы, которые PlainContent рисует своим видом (остальные — текстом). */
+const PLAIN_CONTENT_TYPES = new Set([
+  'image',
+  'video',
+  'audio',
+  'table',
+  'checklist',
+  'code',
+  'replica',
+]);
 
 /** Содержимое без обёртки — для типов, у которых нет собственной рамки. */
 function PlainContent({
@@ -968,8 +980,6 @@ export default function ContentRenderer({
   renderContent = null,
 }) {
   const data = normalizeContentData(content?.type, content?.data);
-  // Тёмная тема затемняет заливку фрагмента (п. 5.3 ТЗ)
-  const dark = useFillDark();
 
   if (content?.type === 'card') {
     // Карточка-контейнер (ТЗ «Карточка», п. 4.2): шапка и тело со своей сеткой
@@ -988,24 +998,16 @@ export default function ContentRenderer({
     );
   }
 
-  if (content?.type === 'text') {
+  // Фрагмент с Tiptap-документом: «Текст», а также неизвестный тип с документом
+  // (так выглядели старые данные до миграции) — рисуем обычным текстом.
+  const unknownDoc = !PLAIN_CONTENT_TYPES.has(content?.type) && data?.type === 'doc';
+
+  if (content?.type === 'text' || unknownDoc) {
     // Фон «Текста» — общая «Заливка» (п. 2 ТЗ): плашка вокруг документа
     return (
       <FragmentFill data={data}>
         <TiptapContent doc={data} noteOffset={noteOffset} onLinkClick={onLinkClick} />
       </FragmentFill>
-    );
-  }
-
-  if (content?.type === 'important') {
-    // Цветной блок с рамкой, только текст: без иконки, подписи и крестика.
-    // Фон — заливка (data.fill, у старых записей data.important.background),
-    // рамка — общая «Рамка» (data.border, у старых записей
-    // data.important.borderColor) — см. utils/important.js.
-    return (
-      <div className="content-important" style={importantBlockStyle(data, { dark })}>
-        <TiptapContent doc={data} noteOffset={noteOffset} onLinkClick={onLinkClick} />
-      </div>
     );
   }
 

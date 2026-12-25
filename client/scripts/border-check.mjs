@@ -167,42 +167,18 @@ try {
   );
 
   // Места рамки (п. 3.1 ТЗ): фрагменты, медиа и таблица — в data.border;
-  // диалог и памятка живут в своих полях
+  // диалог живёт в своих полях
   check(
-    'места: рамка у фрагментов, медиа и таблицы, но не у диалога и памятки',
-    ['text', 'important', 'checklist', 'code', 'table', 'image', 'video', 'audio'].every((type) =>
+    'места: рамка у фрагментов, медиа и таблицы, но не у диалога',
+    ['text', 'checklist', 'code', 'table', 'image', 'video', 'audio'].every((type) =>
       border.BORDER_FRAGMENT_TYPES.includes(type),
-    ) &&
-      !border.BORDER_FRAGMENT_TYPES.includes('dialog') &&
-      !border.BORDER_FRAGMENT_TYPES.includes('memo'),
+    ) && !border.BORDER_FRAGMENT_TYPES.includes('dialog'),
   );
 
-  // Старая рамка «Важного» (п. 6.1, 6.2 ТЗ): показывается в новой кнопке
-  const legacyData = { important: { borderColor: '#8b2332', borderWidth: 2, radius: 12 } };
-  const legacyBorder = border.fragmentBorder(legacyData);
-  check(
-    'старые данные: рамка «Важного» видна в новой кнопке',
-    legacyBorder.color === '#8B2332' &&
-      legacyBorder.width === 2 &&
-      legacyBorder.radius === 12 &&
-      legacyBorder.style === 'solid',
-    JSON.stringify(legacyBorder),
-  );
-  check(
-    'старые данные: новая рамка важнее старой',
-    border.fragmentBorder({ ...legacyData, border: { color: '#2f6f6b' } }).color === '#2F6F6B',
-  );
-  const migratedBorder = border.applyFragmentBorder(legacyData, { color: '#2f6f6b' });
-  check(
-    'старые данные: старая рамка стирается при выборе новой',
-    migratedBorder.border.color === '#2F6F6B' && migratedBorder.important.borderColor === '',
-  );
   const fragmentApplied = border.applyFragmentBorder({ type: 'text' }, { color: '#2f6f6b' });
   check(
     'рамка фрагмента: data.border, остальные поля целы',
-    fragmentApplied.border.color === '#2F6F6B' &&
-      fragmentApplied.type === 'text' &&
-      fragmentApplied.important === undefined,
+    fragmentApplied.border.color === '#2F6F6B' && fragmentApplied.type === 'text',
   );
 
   // Карточка фрагмента на слайде (подзадача 10 ТЗ): своя рамка у карточки
@@ -730,9 +706,8 @@ try {
     /\.print-cell--border\s*\{[^}]*print-color-adjust:\s*exact/.test(printCss),
   );
   check(
-    'печать: «Важное», заливка, диалог и текст печатаются своими цветами',
+    'печать: заливка, диалог и текст печатаются своими цветами',
     [
-      '.print-doc .content-important',
       '.print-doc .content-fill',
       '.print-doc .content-dialog__bubble',
       '.print-doc .text-fill',
