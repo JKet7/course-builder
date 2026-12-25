@@ -233,6 +233,40 @@ const limitedDeep = duplicateNestedFragment(fullSubcard, 'f0');
 check('лимит: в подкарточке тоже 50 фрагментов — копия не создаётся',
   limitedDeep.copy === null && limitedDeep.limit === 'contents', String(limitedDeep.limit));
 
+// --- Своё название пункта «Содержания» в копии (ТЗ «Переименование в содержании») ---
+
+const outlineCopy = duplicateCardData(
+  normalizeContentData('card', {
+    title: 'Карточка A',
+    outlineTitle: 'Своё имя',
+    contents: [
+      { id: 'sub-1', type: 'card', data: { title: 'Подкарточка', outlineTitle: 'Имя подкарточки' } },
+    ],
+  }).data,
+  { suffix: ' (копия)' },
+);
+check(
+  'копия карточки: своё имя пункта «Содержания» получает ту же приписку',
+  outlineCopy.outlineTitle === 'Своё имя (копия)' &&
+    outlineCopy.title === 'Карточка A (копия)' &&
+    outlineCopy.contents[0].data.outlineTitle === 'Имя подкарточки',
+  JSON.stringify({
+    outlineTitle: outlineCopy.outlineTitle,
+    title: outlineCopy.title,
+    nested: outlineCopy.contents[0].data.outlineTitle,
+  }),
+);
+
+const emptyOutlineCopy = duplicateCardData(
+  normalizeContentData('card', { title: 'Карточка B', outlineTitle: '' }).data,
+  { suffix: ' (копия)' },
+);
+check(
+  'копия карточки: пустое имя пункта остаётся пустым (п. 6 ТЗ)',
+  emptyOutlineCopy.outlineTitle === '' && emptyOutlineCopy.title === 'Карточка B (копия)',
+  JSON.stringify({ outlineTitle: emptyOutlineCopy.outlineTitle, title: emptyOutlineCopy.title }),
+);
+
 // --- Отчёт ---------------------------------------------------------------------------
 
 const failed = results.filter((item) => !item.ok);

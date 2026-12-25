@@ -15,9 +15,11 @@ import { join } from 'node:path';
 import {
   CARD_ICONS,
   CARD_LIMITS,
+  CARD_OUTLINE_TITLE_LIMIT,
   CARD_PADDING,
   CARD_TITLE_LIMIT,
   CONTENT_TYPES,
+  cardOutlineTitle,
   countSlideCards,
   defaultContentData,
   flattenSlideCards,
@@ -577,6 +579,83 @@ check(
     prepared.data.contents.map((item) => `${item.id}:${item.type}:${item.width}`).join(',') ===
       'clx1:text:66,clx2:important:100',
   prepared.ok ? JSON.stringify(prepared.data.contents) : prepared.message,
+);
+
+// --- Своё название пункта «Содержания» (ТЗ «Переименование в содержании») ----------
+
+check(
+  'outlineTitle: по умолчанию пустая строка (п. 5 ТЗ)',
+  emptyCard.outlineTitle === '' && empty.ok && empty.data.outlineTitle === '',
+  JSON.stringify({ byDefault: emptyCard.outlineTitle, normalized: empty.data?.outlineTitle ?? null }),
+);
+
+const outlineCard = normalizeContentData('card', { title: 'Карточка A', outlineTitle: '  Своё   имя  ' });
+check(
+  'outlineTitle: пробелы схлопываются, название в шапке не меняется (п. 4, 5 ТЗ)',
+  outlineCard.ok &&
+    outlineCard.data.outlineTitle === 'Своё имя' &&
+    outlineCard.data.title === 'Карточка A' &&
+    outlineCard.data.titleDoc.content[0].content[0].text === 'Карточка A',
+  outlineCard.ok
+    ? JSON.stringify({ outlineTitle: outlineCard.data.outlineTitle, title: outlineCard.data.title })
+    : outlineCard.message,
+);
+
+const longOutline = normalizeContentData('card', { outlineTitle: 'я'.repeat(CARD_OUTLINE_TITLE_LIMIT + 50) });
+check(
+  'outlineTitle: длина обрезается до 200 символов (п. 5 ТЗ)',
+  longOutline.ok && longOutline.data.outlineTitle.length === CARD_OUTLINE_TITLE_LIMIT,
+  longOutline.ok ? String(longOutline.data.outlineTitle.length) : longOutline.message,
+);
+
+const outlineEmpty = normalizeContentData('card', { title: 'Из шапки', outlineTitle: '   ' });
+check(
+  'outlineTitle: пустое имя допустимо и не мешает названию из шапки (п. 6 ТЗ)',
+  outlineEmpty.ok && outlineEmpty.data.outlineTitle === '' && outlineEmpty.data.title === 'Из шапки',
+  outlineEmpty.ok
+    ? JSON.stringify({ outlineTitle: outlineEmpty.data.outlineTitle, title: outlineEmpty.data.title })
+    : outlineEmpty.message,
+);
+
+check(
+  'outlineTitle: подпись «Содержания» — своё имя, иначе название из шапки (п. 5 ТЗ)',
+  cardOutlineTitle({ outlineTitle: 'Своё имя', title: 'Из шапки' }) === 'Своё имя' &&
+    cardOutlineTitle({ outlineTitle: '', title: 'Из шапки' }) === 'Из шапки' &&
+    cardOutlineTitle({ outlineTitle: '  ', title: '' }) === '',
+  JSON.stringify({
+    own: cardOutlineTitle({ outlineTitle: 'Своё имя', title: 'Из шапки' }),
+    header: cardOutlineTitle({ outlineTitle: '', title: 'Из шапки' }),
+    blank: cardOutlineTitle({ outlineTitle: '  ', title: '' }),
+  }),
+);
+
+const outlineNested = normalizeContentData('card', {
+  title: 'Внешняя',
+  contents: [
+    { id: 'sub-1', type: 'card', data: { title: 'Внутренняя', outlineTitle: 'Своё имя подкарточки' } },
+  ],
+});
+check(
+  'outlineTitle: подкарточка хранит своё название пункта (п. 8 ТЗ)',
+  outlineNested.ok &&
+    outlineNested.data.contents[0].data.outlineTitle === 'Своё имя подкарточки' &&
+    outlineNested.data.contents[0].data.title === 'Внутренняя',
+  outlineNested.ok
+    ? JSON.stringify({
+      outlineTitle: outlineNested.data.contents[0].data.outlineTitle,
+      title: outlineNested.data.contents[0].data.title,
+    })
+    : outlineNested.message,
+);
+
+const outlineCards = flattenSlideCards([
+  { id: 'c1', type: 'card', data: { outlineTitle: 'Пункт 1', title: 'Шапка 1', contents: [] } },
+  { id: 'c2', type: 'card', data: { outlineTitle: '', title: 'Шапка 2', contents: [] } },
+]);
+check(
+  'outlineTitle: список карточек слайда отдаёт подпись «Содержания» (п. 5 ТЗ)',
+  outlineCards.map((card) => card.title).join('|') === 'Пункт 1|Шапка 2',
+  outlineCards.map((card) => card.title).join('|'),
 );
 
 // --- Отчёт -------------------------------------------------------------------------

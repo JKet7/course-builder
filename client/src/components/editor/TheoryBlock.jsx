@@ -20,7 +20,7 @@ import { useContentStore } from '../../store/contentStore.js';
 import { useFillDark } from '../../store/fillStore.js';
 import { useUiStore } from '../../store/uiStore.js';
 import { borderStyle } from '../../utils/border.js';
-import { cardOutlineRename, countCards } from '../../utils/card.js';
+import { cardOutlineRename, countCards, withFreshOutlineTitles } from '../../utils/card.js';
 import { fillStyle } from '../../utils/fill.js';
 import { CARD_LIMITS, CARD_TYPE, CONTENT_TYPES, getBlockContentLabel } from '../../utils/helpers.js';
 import { useOptionalSearchParams } from '../../utils/router.js';
@@ -368,8 +368,31 @@ export default function TheoryBlock({ block }) {
     }
   };
 
+  /**
+   * Сохранение фрагмента слайда из его редактора (автосохранение 700 мс).
+   *
+   * Подпись пункта «Содержания слайда» (data.outlineTitle) правит сам список, а
+   * не форма фрагмента, поэтому подписи сверяются со стором в момент отправки:
+   * автосохранение могло встать в очередь ещё до переименования (правка текста
+   * или шапки карточки, загрузка блока) и без сверки вернуло бы старое название
+   * поверх нового (ТЗ «Переименование в содержании», п. 4, 8). Тот же приём,
+   * что у черновика карточки в CardEditor (withFreshOutlineTitles).
+   */
   const handleSaveContent = useCallback(
-    (contentId, data) => (activeSlide ? updateContent(activeSlide.id, contentId, { data }) : null),
+    (contentId, data) => {
+      if (!activeSlide) return null;
+
+      const current = useContentStore
+        .getState()
+        .slides.find((slide) => slide.id === activeSlide.id)
+        ?.contents?.find((item) => item.id === contentId);
+      // Сверяем только карточки: своего названия пункта у остальных типов нет
+      const fresh = current?.type === 'card' ? current.data : null;
+
+      return updateContent(activeSlide.id, contentId, {
+        data: fresh ? withFreshOutlineTitles(data, fresh) : data,
+      });
+    },
     [activeSlide, updateContent],
   );
 

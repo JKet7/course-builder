@@ -950,6 +950,33 @@ try {
     ],
   });
 
+  // Сохранение фрагмента не должно ходить в сеть: Tiptap отдаёт документ сразу
+  // при создании, поэтому первое автосохранение уходит ещё до первых проверок.
+  // Заглушка ставится до монтирования: настоящий updateContent делает PUT и
+  // висит, а flush ждёт уже отправленный запрос (inFlight) — следующая правка
+  // «Важного» встала бы в очередь за зависшим запросом и не сохранилась.
+  let savedImportant = null;
+  let importantSaves = 0;
+  useContentStore.setState({
+    updateContent: async (slideId, contentId, patch) => {
+      importantSaves += 1;
+      savedImportant = { slideId, contentId, patch, n: importantSaves };
+      // Как сервер: сразу кладём новые данные в стор, чтобы редактор показал
+      // применённую заливку
+      const state = useContentStore.getState();
+      const current = state.slides.flatMap((slide) => slide.contents).find((item) => item.id === contentId);
+      const content = { ...current, data: patch.data };
+      useContentStore.setState({
+        slides: state.slides.map((slide) =>
+          slide.id === slideId
+            ? { ...slide, contents: slide.contents.map((item) => (item.id === contentId ? content : item)) }
+            : slide,
+        ),
+      });
+      return { ok: true, content };
+    },
+  });
+
   const host = document.createElement('div');
   document.body.appendChild(host);
   const root = createRoot(host);
@@ -1150,28 +1177,6 @@ try {
   const { useEditorStore } = await vite.ssrLoadModule('/src/store/editorStore.js');
   const { DEFAULT_THEME_COLORS, contrastText, mixHex } = await vite.ssrLoadModule('/src/utils/themes.js');
 
-  let savedImportant = null;
-  let importantSaves = 0;
-  useContentStore.setState({
-    updateContent: async (slideId, contentId, patch) => {
-      importantSaves += 1;
-      savedImportant = { slideId, contentId, patch, n: importantSaves };
-      // Как сервер: сразу кладём новые данные в стор, чтобы редактор показал
-      // применённую заливку
-      const state = useContentStore.getState();
-      const current = state.slides.flatMap((slide) => slide.contents).find((item) => item.id === contentId);
-      const content = { ...current, data: patch.data };
-      useContentStore.setState({
-        slides: state.slides.map((slide) =>
-          slide.id === slideId
-            ? { ...slide, contents: slide.contents.map((item) => (item.id === contentId ? content : item)) }
-            : slide,
-        ),
-      });
-      return { ok: true, content };
-    },
-  });
-
   // Что именно ушло последним сохранением: номер, заливка, старый фон «Важного»
   // и хвост документа (текст правки) — для подробностей упавшей проверки
   const importantDigest = () =>
@@ -1182,15 +1187,25 @@ try {
       cardBorder: savedImportant?.patch?.data?.cardBorder?.color ?? null,
       bg: savedImportant?.patch?.data?.important?.background ?? null,
       tail: String(savedImportant?.patch?.data?.content ?? '').slice(-120),
+      // Где сейчас правка: статус автосохранения «Важного» и текст активного
+      // редактора — по ним видно, ушла ли правка в то поле, которое ждёт тест
+      status: importantCard?.querySelector('.content-editor__status')?.textContent ?? null,
+      active: String(useEditorStore.getState().activeEditor?.getText() ?? '').slice(0, 60),
+      activeHere: useEditorStore.getState().activeEditor?.view?.dom?.closest('.content-card') === importantCard,
     });
 
-  // Автосохранение отправляет правку через 700 мс: ждём, пока номер
-  // сохранения действительно вырастет. Фиксированных 900 мс на загруженной
-  // машине иногда не хватало и проверки падали без вины кода.
-  const waitImportantSave = async (before) => {
-    const deadline = Date.now() + 2500;
+  // Автосохранение отправляет правку через 700 мс: ждём, пока придёт именно
+  // своё сохранение «Важного» — с правкой текста (marker — вставленный символ).
+  // Рядом идут и фоновые сохранения других фрагментов (Tiptap отдаёт документ
+  // при монтировании), поэтому по одному счётчику сохранений своё не отличить:
+  // проверка падала бы без вины кода.
+  const waitImportantSave = async (marker, timeout = 5000) => {
+    const deadline = Date.now() + timeout;
+    const saved = () =>
+      savedImportant?.contentId === 'content-3' &&
+      JSON.stringify(savedImportant?.patch?.data?.content ?? '').includes(`"${marker}`);
 
-    while (importantSaves <= before && Date.now() < deadline) {
+    while (!saved() && Date.now() < deadline) {
       await new Promise((resolve) => setTimeout(resolve, 25));
     }
 
@@ -1257,9 +1272,8 @@ try {
   importantCard?.querySelector('.tiptap')?.dispatchEvent(new dom.window.Event('focus'));
   await tick();
   const importantEditor = useEditorStore.getState().activeEditor;
-  const beforeTextFill = importantSaves;
   importantEditor?.view.dispatch(importantEditor.state.tr.insertText('!', 1));
-  await waitImportantSave(beforeTextFill);
+  await waitImportantSave('!');
 
   check(
     'render: заливка «Важного» не теряется при сохранении текста',
@@ -1310,9 +1324,8 @@ try {
 
   // Правка текста после рамки: Tiptap отдаёт только документ, рамка
   // приклеивается заново (applyFragmentBorder) и не теряется
-  const beforeTextBorder = importantSaves;
   importantEditor?.view.dispatch(importantEditor.state.tr.insertText('?', 1));
-  await waitImportantSave(beforeTextBorder);
+  await waitImportantSave('?');
 
   check(
     'render: рамка «Важного» не теряется при сохранении текста',
@@ -1373,9 +1386,8 @@ try {
 
   // Правка текста: Tiptap отдаёт только документ, рамка карточки
   // приклеивается заново и не теряется
-  const beforeTextCardBorder = importantSaves;
   importantEditor?.view.dispatch(importantEditor.state.tr.insertText('+', 1));
-  await waitImportantSave(beforeTextCardBorder);
+  await waitImportantSave('+');
 
   check(
     'render: рамка карточки не теряется при сохранении текста',
@@ -4379,9 +4391,26 @@ try {
     ...(ndNested(id, host)?.querySelectorAll('.content-card__actions .menu__item') ?? []),
   ];
   // Автосохранение карточки отложено на 700 мс: перед действием ждём, пока
-  // осядут фоновые сохранения (Tiptap отдаёт документ при монтировании)
-  const ndSettle = async () => {
-    await new Promise((resolve) => setTimeout(resolve, 900));
+  // осядут фоновые сохранения (Tiptap отдаёт документ при монтировании).
+  // Карточка с 50 вложениями монтируется долго, и её сохранения идут цепочкой,
+  // поэтому ждём не фиксированные 900 мс, а тишину: счётчик сохранений не
+  // меняется 900 мс (дольше задержки автосохранения).
+  const ndSettle = async (timeout = 6000, quiet = 900) => {
+    const started = Date.now();
+    let last = ndCalls.update.length;
+    let since = Date.now();
+
+    while (Date.now() - started < timeout) {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      const now = ndCalls.update.length;
+      if (now !== last) {
+        last = now;
+        since = Date.now();
+      } else if (Date.now() - since >= quiet) {
+        break;
+      }
+    }
+
     await tick();
   };
   const ndClickDuplicate = async (id, host = ndHost) => {
@@ -4391,11 +4420,19 @@ try {
     await tick();
   };
   // «Дублировать» у вложенного фрагмента: копия остаётся в черновике карточки,
-  // на сервер уходит вся карточка — ждём именно новое сохранение
+  // на сервер уходит вся карточка — ждём именно своё сохранение: в нём вложений
+  // стало больше (фоновые автосохранения карточки идут своим чередом, и по
+  // одному счётчику сохранений своё не отличить)
+  const ndCount = (items) =>
+    (items ?? []).reduce((total, item) => total + 1 + ndCount(item?.data?.contents), 0);
   const ndDuplicate = async (id, host = ndHost) => {
     const before = ndCalls.update.length;
+    const countBefore = ndCount(ndSaved());
     await ndClickDuplicate(id, host);
-    await waitFor(() => ndCalls.update.length > before, 4000);
+    await waitFor(
+      () => ndCalls.update.length > before && ndCount(ndSaved()) > countBefore,
+      4000,
+    );
     await tick();
   };
   // Сохранённая карточка — data.contents последнего сохранения
@@ -4528,6 +4565,448 @@ try {
   ndLimitRoot.unmount();
   await tick();
 
+  // ===== Переименование в «Содержании» (ТЗ «Переименование в содержании», подзадача 4) =====
+  // Настоящий TheoryBlock: «Переименовать» есть в меню «⋮» слайда и у карточки
+  // (подкарточки) в «Содержании слайда». Слайд меняет Slide.title (п. 3 ТЗ),
+  // карточка — только свою подпись пункта (data.outlineTitle): шапка карточки,
+  // порядок, вложенность и активный пункт остаются прежними (п. 4, 7, 8 ТЗ).
+  const renDoc = (text) => ({
+    type: 'doc',
+    content: [{ type: 'paragraph', content: [{ type: 'text', text }] }],
+  });
+
+  // Слайд: чек-лист (своей подписи пункта у него нет), карточка с подкарточкой
+  // и карточка без названия в шапке — для неё «Содержание» пишет «Карточка без
+  // названия» (п. 6 ТЗ), а пустое имя в поле возвращает подпись к ней
+  const renContents = [
+    {
+      id: 'ren-check',
+      slideId: 'slide-ren',
+      type: 'checklist',
+      data: normalizeContentData('checklist', { title: 'Список' }),
+      dataVersion: 1,
+      width: 100,
+      order: 0,
+    },
+    {
+      id: 'ren-card',
+      slideId: 'slide-ren',
+      type: 'card',
+      data: normalizeContentData('card', {
+        titleDoc: renDoc('Карточка A'),
+        contents: [
+          {
+            id: 'ren-sub',
+            type: 'card',
+            width: 100,
+            data: {
+              titleDoc: renDoc('Подкарточка'),
+              contents: [{ id: 'ren-sub-check', type: 'checklist', width: 100, data: { title: 'Пункт' } }],
+            },
+          },
+        ],
+      }),
+      dataVersion: 2,
+      width: 100,
+      order: 1,
+    },
+    {
+      id: 'ren-empty',
+      slideId: 'slide-ren',
+      type: 'card',
+      data: normalizeContentData('card', {}),
+      dataVersion: 2,
+      width: 100,
+      order: 2,
+    },
+  ];
+  const renBaseSlide = {
+    id: 'slide-ren',
+    blockId: 'block-ren',
+    title: 'Слайд для переименования',
+    order: 0,
+    contentCount: renContents.length,
+    contents: renContents,
+  };
+
+  const renCalls = { slides: [], contents: [] };
+
+  useContentStore.setState({
+    fetchSlides: async () => [],
+    blockId: 'block-ren',
+    activeSlideId: 'slide-ren',
+    loading: false,
+    loaded: true,
+    error: null,
+    slides: [renBaseSlide],
+    // Переименование слайда: PUT /slides/:id — меняет Slide.title (п. 3 ТЗ)
+    updateSlide: async (slideId, patch) => {
+      const body = typeof patch === 'string' ? { title: patch } : patch;
+      renCalls.slides.push({ slideId, patch: body });
+      const state = useContentStore.getState();
+      useContentStore.setState({
+        slides: state.slides.map((slide) => (slide.id === slideId ? { ...slide, ...body } : slide)),
+      });
+      return { ok: true };
+    },
+    // Переименование карточки (подкарточки): PUT /contents/:id с новой data —
+    // подпись пункта лежит в data.outlineTitle (п. 4, 5 ТЗ)
+    updateContent: async (slideId, contentId, patch) => {
+      renCalls.contents.push({ slideId, contentId, patch });
+      const state = useContentStore.getState();
+      useContentStore.setState({
+        slides: state.slides.map((slide) =>
+          slide.id === slideId
+            ? {
+              ...slide,
+              contents: slide.contents.map((item) =>
+                item.id === contentId ? { ...item, data: patch.data } : item,
+              ),
+            }
+            : slide,
+        ),
+      });
+      return { ok: true, content: { id: contentId, data: patch.data } };
+    },
+  });
+
+  const renHost = document.createElement('div');
+  document.body.appendChild(renHost);
+  const renRoot = createRoot(renHost);
+  renRoot.render(
+    createElement(TheoryBlock, {
+      block: { id: 'block-ren', type: 'theory', title: 'Теория', contentCount: renContents.length },
+    }),
+  );
+  await waitFor(
+    () => renHost.querySelectorAll('#slide-outline-list > .slide-outline__item').length === renContents.length,
+  );
+
+  const renRows = () => [...renHost.querySelectorAll('.slide-outline__row')];
+  const renRow = (label) =>
+    renRows().find((row) => row.querySelector('.slide-outline__label')?.textContent.trim() === label) ??
+    null;
+  const renLabels = () =>
+    [...renHost.querySelectorAll('.slide-outline__label')].map((node) => node.textContent.trim());
+  const renTrigger = (label) =>
+    renRow(label)?.querySelector('.slide-outline__actions .menu__trigger') ?? null;
+  const renMenuItems = (label) => [
+    ...(renRow(label)?.querySelectorAll('.slide-outline__actions .menu__item') ?? []),
+  ];
+  const renInput = () => renHost.querySelector('.slide-outline__btn--edit input');
+  const renType = (input, value) => {
+    if (!input) return;
+    const setter = Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, 'value').set;
+    setter.call(input, value);
+    input.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
+  };
+  const renKey = (node, key) =>
+    node?.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+  const renTopIds = () =>
+    useContentStore
+      .getState()
+      .slides[0].contents.map((item) => item.id)
+      .join('|');
+  const renLastCard = () => useContentStore.getState().slides[0].contents.find((item) => item.id === 'ren-card');
+  // Сохранение карточки слайда с нужными данными (updateContent с data): у
+  // «Переименовать» и у автосохранения тела карточки один и тот же адресат
+  // (карточка слайда), поэтому своё сохранение отличаем по данным, а не по
+  // номеру вызова — автосохранение встаёт в очередь ещё при загрузке блока и
+  // приходит когда угодно
+  const renSaveWith = (predicate, from = 0) =>
+    renCalls.contents
+      .slice(from)
+      .find((call) => call.contentId === 'ren-card' && predicate(call.patch?.data)) ?? null;
+
+  check(
+    'переименование: «⋮» с пунктом «Переименовать» есть у карточки, у чек-листа его нет',
+    renMenuItems('Карточка A').map((item) => item.textContent.trim()).join('|') === 'Переименовать' &&
+      Boolean(renTrigger('Карточка A')) &&
+      Boolean(renTrigger('Карточка без названия')) &&
+      !renRow('Список')?.querySelector('.slide-outline__actions'),
+    JSON.stringify({
+      labels: renLabels(),
+      cardMenu: renMenuItems('Карточка A').map((item) => item.textContent.trim()),
+      checklistActions: Boolean(renRow('Список')?.querySelector('.slide-outline__actions')),
+    }),
+  );
+
+  // Подкарточка лежит во вложенном списке карточки — раскрываем её стрелкой
+  renRow('Карточка A')
+    ?.closest('.slide-outline__item')
+    ?.querySelector('.slide-outline__chevron')
+    ?.click();
+  await tick();
+
+  check(
+    'переименование: у подкарточки свой пункт и своё «⋮»',
+    Boolean(renRow('Подкарточка')) &&
+      renMenuItems('Подкарточка').map((item) => item.textContent.trim()).join('|') ===
+        'Переименовать' &&
+      renHost.querySelectorAll('.slide-outline__list--nested .slide-outline__item').length === 1,
+    JSON.stringify({ labels: renLabels(), nested: renHost.querySelectorAll('.slide-outline__list--nested .slide-outline__item').length }),
+  );
+
+  // «Переименовать» у карточки: поле встаёт на место подписи пункта, в нём —
+  // текущая подпись (п. 2 ТЗ), Enter сохраняет (п. 2, 7 ТЗ). Пока идёт правка,
+  // активный пункт не рисуется (на месте подписи поле), поэтому «до» читаем
+  // сразу после выбора пункта, а «после» — когда поле закрылось
+  renRow('Карточка A')?.querySelector('.slide-outline__btn')?.click();
+  await tick();
+
+  const renOrderBefore = renTopIds();
+  const renActiveBefore =
+    renHost.querySelector('.slide-outline__btn.is-active')?.textContent.trim() ?? null;
+
+  renTrigger('Карточка A')?.click();
+  await tick();
+  renMenuItems('Карточка A')[0]?.click();
+  await tick();
+
+  const renCardInput = renInput();
+  check(
+    'переименование: «Переименовать» открывает поле с текущей подписью пункта',
+    Boolean(renCardInput) &&
+      renCardInput.value === 'Карточка A' &&
+      renHost.querySelector('.slide-outline__btn--edit')?.getAttribute('data-content-type') === 'card' &&
+      renHost.querySelector('.slide-outline__btn--edit')?.getAttribute('data-outline-level') === '1',
+    JSON.stringify({
+      value: renCardInput?.value ?? null,
+      level: renHost.querySelector('.slide-outline__btn--edit')?.getAttribute('data-outline-level') ?? null,
+    }),
+  );
+
+  renType(renCardInput, 'Новое имя карточки');
+  await tick();
+  const renCardFrom = renCalls.contents.length;
+  renKey(renCardInput, 'Enter');
+  await waitFor(() =>
+    renSaveWith((data) => data?.outlineTitle === 'Новое имя карточки', renCardFrom),
+  );
+  await tick();
+
+  const renCardCall = renSaveWith((data) => data?.outlineTitle === 'Новое имя карточки', renCardFrom);
+  const renCardData = renCardCall?.patch?.data ?? null;
+  check(
+    'переименование: карточка сохраняет свою подпись в data.outlineTitle (п. 4, 5 ТЗ)',
+    renCardCall?.slideId === 'slide-ren' &&
+      renCardCall?.patch?.data?.outlineTitle === 'Новое имя карточки' &&
+      renCardData?.titleDoc?.content?.[0]?.content?.[0]?.text === 'Карточка A' &&
+      renCardData?.title === 'Карточка A' &&
+      renCardData?.contents?.[0]?.id === 'ren-sub' &&
+      renCardData?.contents?.[0]?.data?.outlineTitle === '',
+    JSON.stringify({
+      outlineTitle: renCardData?.outlineTitle ?? null,
+      header: renCardData?.titleDoc?.content?.[0]?.content?.[0]?.text ?? null,
+      nested: renCardData?.contents?.[0]?.id ?? null,
+    }),
+  );
+
+  await waitFor(() => Boolean(renRow('Новое имя карточки')));
+  const renActiveAfter =
+    renHost.querySelector('.slide-outline__btn.is-active')?.textContent.trim() ?? null;
+  check(
+    'переименование: меняется только подпись пункта — порядок, вложенность и активный пункт прежние (п. 7 ТЗ)',
+    renLabels().join('|') === 'Список|Новое имя карточки|Подкарточка|Карточка без названия' &&
+      renTopIds() === renOrderBefore &&
+      renActiveBefore === 'Карточка A' &&
+      renActiveAfter === 'Новое имя карточки' &&
+      !renInput() &&
+      renHost.querySelector('[data-content-id="ren-card"]')?.textContent.includes('Карточка A') === true,
+    JSON.stringify({
+      labels: renLabels(),
+      order: renTopIds(),
+      orderBefore: renOrderBefore,
+      activeBefore: renActiveBefore,
+      activeAfter: renActiveAfter,
+      field: Boolean(renInput()),
+    }),
+  );
+
+  // Подкарточка переименовывается так же, своим пунктом (п. 8 ТЗ): на сервер
+  // уходит вся карточка слайда, поэтому своя подпись внешней карточки и её
+  // фрагменты должны остаться на месте
+  renTrigger('Подкарточка')?.click();
+  await tick();
+  renMenuItems('Подкарточка')[0]?.click();
+  await tick();
+
+  const renSubInput = renInput();
+  renType(renSubInput, '  Подпись  подкарточки ');
+  await tick();
+  const renSubFrom = renCalls.contents.length;
+  renKey(renSubInput, 'Enter');
+  await waitFor(() =>
+    renSaveWith((data) => data?.contents?.[0]?.data?.outlineTitle === 'Подпись подкарточки', renSubFrom),
+  );
+  await tick();
+
+  const renSubData =
+    renSaveWith((data) => data?.contents?.[0]?.data?.outlineTitle === 'Подпись подкарточки', renSubFrom)
+      ?.patch?.data ?? null;
+  const renSubNode = renHost.querySelector('.slide-outline__list--nested .slide-outline__btn');
+  check(
+    'переименование: подкарточка меняет только свою подпись, внешняя карточка прежняя (п. 8 ТЗ)',
+    renSubData?.outlineTitle === 'Новое имя карточки' &&
+      renSubData?.contents?.[0]?.id === 'ren-sub' &&
+      renSubData?.contents?.[0]?.data?.outlineTitle === 'Подпись подкарточки' &&
+      renSubData?.contents?.[0]?.data?.contents?.[0]?.id === 'ren-sub-check' &&
+      renLabels().join('|') === 'Список|Новое имя карточки|Подпись подкарточки|Карточка без названия' &&
+      renSubNode?.getAttribute('data-outline-level') === '2' &&
+      !renInput(),
+    JSON.stringify({
+      labels: renLabels(),
+      outer: renSubData?.outlineTitle ?? null,
+      sub: renSubData?.contents?.[0]?.data?.outlineTitle ?? null,
+      level: renSubNode?.getAttribute('data-outline-level') ?? null,
+    }),
+  );
+
+  check(
+    'переименование: после правки подкарточки внешняя карточка сохраняет своё имя (п. 8 ТЗ)',
+    Boolean(renRow('Новое имя карточки')) && Boolean(renTrigger('Новое имя карточки')),
+    JSON.stringify({
+      labels: renLabels(),
+      rows: renRows().length,
+      store: renLastCard()?.data?.outlineTitle ?? null,
+      calls: renCalls.contents.map((call) => call.contentId),
+    }),
+  );
+
+  // Esc отменяет правку: ни сохранения, ни новой подписи (п. 2 ТЗ).
+  // Автосохранения тела карточки — не в счёт: сначала даём очереди (700 мс)
+  // опустеть, и только потом считаем сохранения до и после Esc.
+  // Правка подкарточки сохраняет всю внешнюю карточку, а её редактор затем
+  // пересохраняет её ещё раз через 700 мс — поэтому ждём не фиксированные
+  // 800 мс, а тишину: счётчик сохранений карточки не меняется 900 мс.
+  const renCardSavesBefore = () => renCalls.contents.filter((call) => call.contentId === 'ren-card').length;
+  const renSavesQuiet = async (timeout = 4000, quiet = 900) => {
+    const started = Date.now();
+    let last = renCardSavesBefore();
+    let since = Date.now();
+
+    while (Date.now() - started < timeout) {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      const now = renCardSavesBefore();
+      if (now !== last) {
+        last = now;
+        since = Date.now();
+      } else if (Date.now() - since >= quiet) {
+        break;
+      }
+    }
+  };
+  await renSavesQuiet();
+  const renBeforeEsc = renCardSavesBefore();
+  renTrigger('Новое имя карточки')?.click();
+  await tick();
+  renMenuItems('Новое имя карточки')[0]?.click();
+  await tick();
+  const renEscInput = renInput();
+  renType(renEscInput, 'Отменённое имя');
+  await tick();
+  renKey(renEscInput, 'Escape');
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  await tick();
+  check(
+    'переименование: Esc отменяет правку — сохранения нет, подпись прежняя (п. 2 ТЗ)',
+    renCardSavesBefore() === renBeforeEsc &&
+      !renInput() &&
+      Boolean(renRow('Новое имя карточки')),
+    JSON.stringify({ saves: renCardSavesBefore(), before: renBeforeEsc, labels: renLabels() }),
+  );
+
+  // Пустое имя разрешено (п. 6 ТЗ): своё название пункта стирается, и
+  // «Содержание» показывает название из шапки карточки
+  renTrigger('Новое имя карточки')?.click();
+  await tick();
+  renMenuItems('Новое имя карточки')[0]?.click();
+  await tick();
+  const renEmptyInput = renInput();
+  renType(renEmptyInput, '   ');
+  await tick();
+  const renEmptyFrom = renCalls.contents.length;
+  renKey(renEmptyInput, 'Enter');
+  await waitFor(() => renSaveWith((data) => data?.outlineTitle === '', renEmptyFrom));
+  await tick();
+  const renEmptyData =
+    renSaveWith((data) => data?.outlineTitle === '', renEmptyFrom)?.patch?.data ?? null;
+  check(
+    'переименование: пустое имя допустимо — подпись возвращается к названию из шапки (п. 6 ТЗ)',
+    renEmptyData?.outlineTitle === '' &&
+      Boolean(renRow('Карточка A')) &&
+      renLabels().join('|') === 'Список|Карточка A|Подпись подкарточки|Карточка без названия',
+    JSON.stringify({ outlineTitle: renEmptyData?.outlineTitle ?? null, labels: renLabels() }),
+  );
+
+  // Слайд: «Переименовать» в «⋮» строки «Содержания» — то же название слайда,
+  // что и в шапке (п. 2, 3 ТЗ)
+  const renSlideItem = () => renHost.querySelector('.slide-list__item');
+  const renSlideTrigger = () =>
+    renSlideItem()?.querySelector('.slide-list__actions .menu__trigger') ?? null;
+  const renSlideItems = () => [
+    ...(renSlideItem()?.querySelectorAll('.slide-list__actions .menu__item') ?? []),
+  ];
+
+  check(
+    'переименование: у слайда в «Содержании» есть «⋮» с пунктом «Переименовать»',
+    renSlideItems().map((item) => item.textContent.trim()).join('|') ===
+      'Переименовать|Дублировать|Удалить' && Boolean(renSlideTrigger()),
+    renSlideItems().map((item) => item.textContent.trim()).join('|'),
+  );
+
+  renSlideTrigger()?.click();
+  await tick();
+  renSlideItems()[0]?.click();
+  await tick();
+
+  const renSlideInput = renSlideItem()?.querySelector('.slide-list__input') ?? null;
+  check(
+    'переименование: поле слайда открывается с текущим названием (п. 2 ТЗ)',
+    Boolean(renSlideInput) && renSlideInput.value === 'Слайд для переименования',
+    renSlideInput?.value ?? 'поля нет',
+  );
+
+  renType(renSlideInput, 'Новое название слайда');
+  await tick();
+  renKey(renSlideInput, 'Enter');
+  await waitFor(() => renCalls.slides.some((call) => call.slideId === 'slide-ren'));
+  await tick();
+
+  const renSlideCall = renCalls.slides.filter((call) => call.slideId === 'slide-ren').pop() ?? null;
+  check(
+    'переименование: название слайда сохраняется в Slide.title и видно в списке и шапке (п. 3 ТЗ)',
+    renSlideCall?.patch?.title === 'Новое название слайда' &&
+      renSlideItem()?.querySelector('.slide-list__title')?.textContent.trim() === 'Новое название слайда' &&
+      renHost.querySelector('.slide-head__title')?.value === 'Новое название слайда' &&
+      renSlideItem()?.classList.contains('is-active') === true &&
+      useContentStore.getState().activeSlideId === 'slide-ren',
+    JSON.stringify({
+      call: renSlideCall?.patch ?? null,
+      title: renHost.querySelector('.slide-list__title')?.textContent.trim() ?? null,
+      head: renHost.querySelector('.slide-head__title')?.value ?? null,
+    }),
+  );
+
+  // В чтении переименования нет (п. 1 ТЗ): «⋮» не рисуется ни у слайда, ни у
+  // пунктов «Содержания слайда»
+  useUiStore.setState({ uiMode: 'view' });
+  await tick();
+  await tick();
+  check(
+    'переименование: в режиме чтения пункта «Переименовать» нет (п. 1 ТЗ)',
+    !renHost.querySelector('.slide-list__actions') &&
+      !renHost.querySelector('.slide-outline__actions') &&
+      !renHost.textContent.includes('Переименовать'),
+    JSON.stringify({
+      slideActions: Boolean(renHost.querySelector('.slide-list__actions')),
+      outlineActions: Boolean(renHost.querySelector('.slide-outline__actions')),
+    }),
+  );
+
+  useUiStore.setState({ uiMode: 'edit' });
+  renRoot.unmount();
+  await tick();
 } finally {
   await vite.close();
 }
