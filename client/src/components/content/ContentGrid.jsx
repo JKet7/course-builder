@@ -555,7 +555,7 @@ function ContentCard({
   // border и рамка тела фрагмента: без выделенных слов поле возвращает эту
   // цель (onBorderFallback), поэтому курсор в «Тексте» обводит тело фрагмента.
   const borderId = `fragment:${content.id}`;
-  // Тело «Текста», «Важного», «Чек-листа», «Кода», таблицы и подложка медиа —
+  // Тело «Текста», «Чек-листа», «Кода», таблицы и подложка медиа —
   // рамка в data.border (utils/border.js). У диалога рамка у каждой реплики
   // (lines[].border), её подключает сам DialogEditor — как заливку.
   const borderAllowed = canEdit && BORDER_FRAGMENT_TYPES.includes(content.type);

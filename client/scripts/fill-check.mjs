@@ -678,30 +678,10 @@ try {
   readRoot.unmount();
   textRoot.unmount();
 
-  // ===== Заливка фрагментов: «Текст», «Важное», «Чек-лист», «Код» (подзадача 6) =====
-  // Фон тела фрагмента живёт в data.fill, у «Важного» старый фон
-  // (data.important.background) читается как заливка (п. 6.2 ТЗ). Кнопка
-  // «Заливка» красит фрагмент по клику на карточку (п. 1.3 ТЗ), а текст в
-  // Tiptap остаётся заливкой выделения.
-
-  check(
-    'фрагмент: старый фон «Важного» читается как заливка',
-    fill.fragmentFill({ important: { background: '#fef3c7' } }).color === '#FEF3C7' &&
-      fill.fragmentFill({ fill: { color: '#DBEAFE' }, important: { background: '#FEF3C7' } }).color === '#DBEAFE',
-  );
-
-  const clearedLegacy = fill.applyFragmentFill(
-    { type: 'doc', content: [], important: { background: '#FEF3C7', borderWidth: 2, radius: 8 } },
-    { color: '', opacity: 100 },
-  );
-  check(
-    'фрагмент: «Без заливки» стирает старый фон «Важного»',
-    clearedLegacy.fill.color === '' &&
-      clearedLegacy.important.background === '' &&
-      clearedLegacy.important.borderWidth === 2 &&
-      clearedLegacy.important.radius === 8,
-    JSON.stringify(clearedLegacy.important),
-  );
+  // ===== Заливка фрагментов: «Текст», «Чек-лист», «Код» (подзадача 6) =====
+  // Фон тела фрагмента живёт в data.fill. Кнопка «Заливка» красит фрагмент
+  // по клику на карточку (п. 1.3 ТЗ), а текст в Tiptap остаётся заливкой
+  // выделения.
 
   const { default: ContentRenderer } = await vite.ssrLoadModule('/src/components/content/ContentRenderer.jsx');
   const { default: ContentGrid } = await vite.ssrLoadModule('/src/components/content/ContentGrid.jsx');
@@ -740,28 +720,6 @@ try {
     'фрагмент «Текст»: без заливки плашки нет',
     !viewHost.querySelector('.content-fill') && Boolean(viewHost.querySelector('.content-text')),
   );
-
-  // «Важное»: фон из заливки, рамка и скругление — из data.important
-  await renderFragments({
-    id: 'view-important',
-    type: 'important',
-    data: {
-      ...paragraph('Важное с заливкой'),
-      fill: { color: '#FEF3C7' },
-      important: { borderColor: '', borderWidth: 2, radius: 8 },
-    },
-  });
-  const importantStyle = String(viewHost.querySelector('.content-important')?.getAttribute('style') ?? '');
-  check(
-    'фрагмент «Важное»: фон из заливки, рамка на 18 % темнее',
-    importantStyle.includes('rgb(254, 243, 199)') &&
-      importantStyle.includes('color: rgb(27, 27, 22)') &&
-      importantStyle.includes('rgb(208, 199, 163)') &&
-      importantStyle.includes('border-width: 2px') &&
-      importantStyle.includes('border-radius: 8px'),
-    importantStyle,
-  );
-  check('фрагмент «Важное»: плашки .content-fill нет — блок сам с рамкой', !viewHost.querySelector('.content-fill'));
 
   // «Чек-лист»: плашка вокруг списка
   await renderFragments({
@@ -1693,276 +1651,12 @@ try {
   tableRoot.unmount();
   await paused(60);
 
-  // ===== Заголовки: карточка памятки, слайд, термин (подзадача 9) =====
+  // ===== Заголовки: термин глоссария и слайд теории (подзадача 9) =====
   // Заголовок — такое же место заливки, как фрагмент (п. 2 ТЗ): фон заголовка
   // лежит в titleFill (новые колонки БД), клик по заголовку делает его целью
   // кнопки «Заливка», а выделенные слова в заголовке красит метка fill.
 
-  const { default: MemoCard } = await vite.ssrLoadModule('/src/components/memo/MemoCard.jsx');
-  const { default: MemoSlide } = await vite.ssrLoadModule('/src/components/memo/MemoSlide.jsx');
   const { default: TermCard } = await vite.ssrLoadModule('/src/components/glossary/TermCard.jsx');
-
-  // --- Карточка памятки: заголовок ---
-
-  const titleSaves = [];
-  const memoCellFixture = {
-    id: 'cell-1',
-    title: 'Показатели',
-    titleDoc: null,
-    titleFill: null,
-    body: { version: 2, contents: [] },
-  };
-
-  function MemoCardTitleEditor() {
-    const [cell, setCell] = useState(memoCellFixture);
-
-    return h(
-      'div',
-      { className: 'memo-title-editor' },
-      h(FillGroup),
-      h(MemoCard, {
-        cell,
-        canEdit: true,
-        onSave: (cellId, patch) => {
-          titleSaves.push({ cellId, patch });
-          setCell((current) => ({ ...current, ...patch }));
-          return Promise.resolve({ ok: true });
-        },
-        onDelete: () => {},
-      }),
-    );
-  }
-
-  const titleHost = document.createElement('div');
-  document.body.append(titleHost);
-  const titleRoot = createRoot(titleHost);
-  titleRoot.render(h(MemoCardTitleEditor));
-  await waitFor(() => Boolean(titleHost.querySelector('.memo-card__title-editor')));
-  useFillStore.setState({ target: null, last: fill.FILL_DEFAULT });
-
-  const titleButton = titleHost.querySelector('.toolbar-fill');
-  const memoTitleBox = () => titleHost.querySelector('.memo-card__input');
-
-  check('заголовок: пока ничего не выбрано — кнопка заливки неактивна', titleButton?.disabled === true);
-
-  clickOn(memoTitleBox());
-  await paused(80);
-  check(
-    'заголовок: клик по заголовку карточки памятки — место заливки «заголовок»',
-    useFillStore.getState().target?.kind === 'title' &&
-      useFillStore.getState().target?.id === 'memo-card-title:cell-1' &&
-      titleButton?.disabled === false,
-    JSON.stringify({ id: useFillStore.getState().target?.id, kind: useFillStore.getState().target?.kind }),
-  );
-  check(
-    'заголовок: подсказка кнопки у пустого заголовка — «без заливки»',
-    titleButton?.getAttribute('title') === 'Заливка: без заливки',
-    titleButton?.getAttribute('title'),
-  );
-
-  titleButton?.click();
-  await paused(100);
-  titleHost.querySelector('.tool-fill__theme .tool-colors__swatch')?.click();
-  await paused(150);
-
-  check(
-    'заголовок: выбранный цвет красит фон заголовка карточки',
-    memoTitleBox()?.classList.contains('memo-card__input--fill') &&
-      String(memoTitleBox()?.getAttribute('style') ?? '').includes(rgbOf(paletteColor)) &&
-      memoTitleBox()?.style.color === contrastOf(paletteColor),
-    `${memoTitleBox()?.getAttribute('style') ?? 'стиля нет'} | ${memoTitleBox()?.className}`,
-  );
-  check(
-    'заголовок: подсказка кнопки показывает цвет заголовка',
-    titleButton?.getAttribute('title') === `Заливка: ${paletteColor}`,
-    titleButton?.getAttribute('title'),
-  );
-
-  await paused(900);
-  const titleFillSave = titleSaves.filter((item) => item.cellId === 'cell-1').at(-1);
-  check(
-    'заголовок: цвет заголовка пишется в titleFill карточки',
-    titleFillSave?.patch?.titleFill?.color === paletteColor && titleFillSave?.patch?.title === 'Показатели',
-    JSON.stringify(titleFillSave?.patch?.titleFill ?? null),
-  );
-
-  // Курсор в заголовке без выделенных слов — заливка по-прежнему про фон
-  // заголовка: метка fill на схлопнутом курсоре ничего не закрашивает
-  const memoTitleEditor = useEditorStore.getState().activeEditor;
-  memoTitleEditor?.view.dom.dispatchEvent(new dom.window.Event('focus'));
-  await paused(120);
-  check(
-    'заголовок: курсор в тексте заголовка без выделения — цель «заголовок»',
-    useFillStore.getState().target?.kind === 'title' &&
-      useFillStore.getState().target?.id === 'memo-card-title:cell-1',
-    JSON.stringify({ id: useFillStore.getState().target?.id, kind: useFillStore.getState().target?.kind }),
-  );
-
-  // Выделили слова в заголовке — заливка красит их меткой fill (п. 1.3 ТЗ),
-  // а фон заголовка остаётся прежним
-  memoTitleEditor?.commands.setTextSelection({ from: 1, to: 4 });
-  await paused(120);
-  check(
-    'заголовок: выделены слова в заголовке — цель «текст»',
-    useFillStore.getState().target?.kind === 'text',
-    JSON.stringify({ kind: useFillStore.getState().target?.kind }),
-  );
-
-  if (!titleHost.querySelector('.tool-fill')) {
-    titleButton?.click();
-    await paused(100);
-  }
-  titleHost.querySelector('.tool-fill__theme .tool-colors__swatch')?.click();
-  await paused(150);
-
-  const titleWordMarks = (memoTitleEditor?.getJSON().content ?? [])
-    .flatMap((node) => node.content ?? [])
-    .flatMap((node) => node.marks ?? []);
-  check(
-    'заголовок: выделенные слова заголовка залиты меткой, фон заголовка не тронут',
-    titleWordMarks.some((mark) => mark.type === 'fill' && mark.attrs?.color === paletteColor) &&
-      String(memoTitleBox()?.getAttribute('style') ?? '').includes(rgbOf(paletteColor)),
-    JSON.stringify(titleWordMarks),
-  );
-
-  // Клик мимо заголовка снимает цель — кнопка снова неактивна (п. 1.4 ТЗ).
-  // В браузере клик мимо сначала снимает фокус с поля (blur), потом приходит
-  // pointerdown; jsdom сам blur не посылает, поэтому шлём его руками.
-  memoTitleEditor?.view.dom.dispatchEvent(new dom.window.Event('blur'));
-  document.body.dispatchEvent(new dom.window.MouseEvent('pointerdown', { bubbles: true }));
-  await paused(120);
-  check(
-    'заголовок: клик мимо снимает цель, кнопка неактивна',
-    useFillStore.getState().target === null && titleButton?.disabled === true,
-    JSON.stringify({ target: useFillStore.getState().target, disabled: titleButton?.disabled }),
-  );
-
-  titleRoot.unmount();
-  await paused(60);
-
-  // --- Карточка памятки в чтении: фон заголовка из titleFill ---
-
-  const viewTitleHost = document.createElement('div');
-  document.body.append(viewTitleHost);
-  const viewTitleRoot = createRoot(viewTitleHost);
-  viewTitleRoot.render(
-    h(MemoCard, {
-      cell: { ...memoCellFixture, titleFill: { color: paletteColor } },
-      canEdit: false,
-      onSave: () => Promise.resolve({ ok: true }),
-      onDelete: () => {},
-    }),
-  );
-  await paused(120);
-
-  const viewMemoTitle = viewTitleHost.querySelector('.memo-card__title');
-  check(
-    'заголовок: в чтении фон заголовка карточки памятки сохраняется',
-    viewMemoTitle?.classList.contains('memo-title--fill') &&
-      String(viewMemoTitle?.getAttribute('style') ?? '').includes(rgbOf(paletteColor)),
-    `${viewMemoTitle?.getAttribute('style') ?? 'стиля нет'} | ${viewMemoTitle?.className}`,
-  );
-
-  viewTitleRoot.unmount();
-  await paused(60);
-
-  // --- Слайд памятки: заголовок ---
-
-  const slideTitleSaves = [];
-  const memoSlideFixture = {
-    id: 'memo-slide-1',
-    blockId: 'block-memo',
-    title: 'Слайд памятки',
-    titleFill: null,
-    cells: [],
-  };
-
-  function MemoSlideTitleEditor({ canEdit = true, slide: initialSlide }) {
-    const [slide, setSlide] = useState(initialSlide ?? memoSlideFixture);
-
-    return h(
-      'div',
-      { className: 'memo-slide-title-editor' },
-      canEdit ? h(FillGroup) : null,
-      h(MemoSlide, {
-        slide,
-        index: 0,
-        canEdit,
-        onSaveSlide: (slideId, patch) => {
-          slideTitleSaves.push({ slideId, patch });
-          setSlide((current) => ({ ...current, ...patch }));
-          return Promise.resolve({ ok: true });
-        },
-        onAddCard: () => {},
-        onSaveCell: () => {},
-        onDeleteCell: () => {},
-        onReorderCells: () => {},
-      }),
-    );
-  }
-
-  const memoSlideHost = document.createElement('div');
-  document.body.append(memoSlideHost);
-  const memoSlideRoot = createRoot(memoSlideHost);
-  memoSlideRoot.render(h(MemoSlideTitleEditor));
-  await waitFor(() => Boolean(memoSlideHost.querySelector('.slide-head__title')));
-  useFillStore.setState({ target: null, last: fill.FILL_DEFAULT });
-
-  const memoSlideButton = memoSlideHost.querySelector('.toolbar-fill');
-  const memoSlideInput = () => memoSlideHost.querySelector('input.slide-head__title');
-
-  memoSlideInput()?.focus();
-  await paused(80);
-  check(
-    'заголовок: фокус в названии слайда памятки — место заливки «заголовок»',
-    useFillStore.getState().target?.kind === 'title' &&
-      useFillStore.getState().target?.id === 'memo-slide-title:memo-slide-1' &&
-      memoSlideButton?.disabled === false,
-    JSON.stringify({ id: useFillStore.getState().target?.id, kind: useFillStore.getState().target?.kind }),
-  );
-
-  memoSlideButton?.click();
-  await paused(100);
-  memoSlideHost.querySelector('.tool-fill__theme .tool-colors__swatch')?.click();
-  // Название слайда сохраняется автосохранением (700 мс) — ждём отправку
-  await paused(900);
-
-  check(
-    'заголовок: выбранный цвет красит фон названия слайда памятки',
-    String(memoSlideInput()?.getAttribute('style') ?? '').includes(rgbOf(paletteColor)),
-    memoSlideInput()?.getAttribute('style') ?? 'стиля нет',
-  );
-  const memoSlideSave = slideTitleSaves.filter((item) => item.slideId === 'memo-slide-1').at(-1);
-  check(
-    'заголовок: цвет названия слайда памятки пишется в titleFill слайда',
-    memoSlideSave?.patch?.titleFill?.color === paletteColor && memoSlideSave?.patch?.title === 'Слайд памятки',
-    JSON.stringify(memoSlideSave?.patch ?? null),
-  );
-
-  memoSlideRoot.unmount();
-  await paused(60);
-
-  // Слайд памятки в чтении: фон заголовка из titleFill
-  const memoSlideViewHost = document.createElement('div');
-  document.body.append(memoSlideViewHost);
-  const memoSlideViewRoot = createRoot(memoSlideViewHost);
-  memoSlideViewRoot.render(
-    h(MemoSlideTitleEditor, {
-      canEdit: false,
-      slide: { ...memoSlideFixture, titleFill: { color: paletteColor } },
-    }),
-  );
-  await paused(120);
-
-  const memoSlideHeading = memoSlideViewHost.querySelector('h2.slide-head__title');
-  check(
-    'заголовок: в чтении фон названия слайда памятки сохраняется',
-    String(memoSlideHeading?.getAttribute('style') ?? '').includes(rgbOf(paletteColor)),
-    memoSlideHeading?.getAttribute('style') ?? 'стиля нет',
-  );
-
-  memoSlideViewRoot.unmount();
-  await paused(60);
 
   // --- Термин глоссария: заголовок ---
 
@@ -2057,7 +1751,7 @@ try {
   const termViewTitle = termViewHost.querySelector('.term-card__title');
   check(
     'заголовок: в чтении фон названия термина сохраняется',
-    termViewTitle?.classList.contains('memo-title--fill') &&
+    termViewTitle?.classList.contains('doc-title--fill') &&
       String(termViewTitle?.getAttribute('style') ?? '').includes(rgbOf(paletteColor)),
     `${termViewTitle?.getAttribute('style') ?? 'стиля нет'} | ${termViewTitle?.className}`,
   );
@@ -2202,17 +1896,6 @@ try {
                 data: { ...paragraph('Текст с заливкой'), fill: { color: printFillColor } },
               },
               {
-                id: 'pf-important',
-                type: 'important',
-                width: 100,
-                dataVersion: 1,
-                data: {
-                  ...paragraph('Важное с заливкой'),
-                  fill: { color: printFillColor },
-                  important: { borderColor: '', borderWidth: 2, radius: 8 },
-                },
-              },
-              {
                 id: 'pf-image',
                 type: 'image',
                 width: 100,
@@ -2231,29 +1914,6 @@ try {
                   headerRow: true,
                   cellFills: [[{ color: printCellColor }]],
                 },
-              },
-            ],
-          },
-        ],
-      },
-      {
-        id: 'pf-memo',
-        type: 'memo',
-        title: 'Памятка',
-        description: '',
-        coverImage: '',
-        memoSlides: [
-          {
-            id: 'pf-memo-slide',
-            title: 'Слайд памятки',
-            titleFill: { color: printFillColor },
-            cells: [
-              {
-                id: 'pf-cell',
-                title: 'Карточка',
-                titleDoc: null,
-                titleFill: { color: printFillColor },
-                body: paragraph('Тело карточки'),
               },
             ],
           },
@@ -2333,13 +1993,6 @@ try {
     printMediaPlate?.getAttribute('style') ?? 'подложки нет',
   );
 
-  const printImportant = printHost.querySelector('.print-doc .content-important');
-  check(
-    'печать: «Важное» — фон из заливки',
-    String(printImportant?.getAttribute('style') ?? '').includes(rgbOf(printFillColor)),
-    printImportant?.getAttribute('style') ?? 'блока нет',
-  );
-
   const printCell = printHost.querySelector('.print-doc .content-table__cell--fill');
   check(
     'печать: заливка ячейки таблицы',
@@ -2358,20 +2011,12 @@ try {
     printSlideTitle?.getAttribute('style') ?? 'заголовка нет',
   );
 
-  const printMemoTitle = printHost.querySelector('.print-doc .print-memo__title');
-  const printCardTitle = printHost.querySelector('.print-doc .print-memo__card-title.memo-title--fill');
-  const printTermTitle = printHost.querySelector('.print-doc .print-glossary__term.memo-title--fill');
+  const printTermTitle = printHost.querySelector('.print-doc .print-glossary__term.doc-title--fill');
   check(
-    'печать: заливка заголовков памятки и термина',
-    Boolean(printMemoTitle) &&
-      String(printMemoTitle.getAttribute('style') ?? '').includes(rgbOf(printFillColor)) &&
-      Boolean(printCardTitle) &&
-      String(printCardTitle.getAttribute('style') ?? '').includes(rgbOf(printFillColor)) &&
-      Boolean(printTermTitle) &&
+    'печать: заливка заголовка термина',
+    Boolean(printTermTitle) &&
       String(printTermTitle.getAttribute('style') ?? '').includes(rgbOf(printTitleColor)),
-    `${printMemoTitle?.getAttribute('style') ?? '—'} | ${printCardTitle?.getAttribute('style') ?? '—'} | ${
-      printTermTitle?.getAttribute('style') ?? '—'
-    }`,
+    printTermTitle?.getAttribute('style') ?? '—',
   );
 
   // Тёмная тема приложения: на белом листе заливка остаётся авторской (п. 5.1 ТЗ)
@@ -2458,11 +2103,9 @@ try {
     [
       '.print-doc .text-fill',
       '.print-doc .content-fill',
-      '.print-doc .content-important',
       '.print-doc .content-dialog__bubble',
       '.print-doc .content-table .content-table__cell--fill',
-      '.print-doc .print-memo__title',
-      '.print-doc .memo-title--fill',
+      '.print-doc .doc-title--fill',
     ].every(printExact),
     'часть правил без print-color-adjust: exact',
   );

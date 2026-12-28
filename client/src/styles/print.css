@@ -391,7 +391,7 @@
   font-weight: 700;
 }
 
-/* Заголовок термина — форматированный (titleDoc), как у карточек памятки */
+/* Заголовок термина — форматированный (titleDoc), как у карточки-контейнера */
 .print-glossary__term p,
 .print-glossary__term h1,
 .print-glossary__term h2,

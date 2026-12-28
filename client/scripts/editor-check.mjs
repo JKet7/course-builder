@@ -745,8 +745,8 @@ try {
   );
   check(
     'links: адрес цели собирается из типа и id',
-    internalHref({ targetType: 'memo', targetId: 'm1', targetBlockId: 'b1' }) === '/block/b1?memo=m1' &&
-      internalHref({ targetType: 'block', targetId: 'b1', targetBlockId: 'b1' }) === '/block/b1',
+    internalHref({ targetType: 'slide', targetId: 's1', targetBlockId: 'b1' }) ===
+      '/block/b1?slide=s1' && internalHref({ targetType: 'block', targetId: 'b1', targetBlockId: 'b1' }) === '/block/b1',
   );
   check(
     'links: описание и метка цели',
@@ -934,12 +934,10 @@ try {
           {
             id: 'content-3',
             slideId: 'slide-1',
-            type: 'important',
-            // Оформление блока хранится рядом с Tiptap-документом (utils/important.js)
+            type: 'text',
             data: {
               type: 'doc',
-              content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Важное правило' }] }],
-              important: { background: '#DBEAFE', borderColor: '', borderWidth: 1, radius: 10 },
+              content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Третий текст' }] }],
             },
             dataVersion: 1,
             width: 100,
@@ -954,13 +952,18 @@ try {
   // при создании, поэтому первое автосохранение уходит ещё до первых проверок.
   // Заглушка ставится до монтирования: настоящий updateContent делает PUT и
   // висит, а flush ждёт уже отправленный запрос (inFlight) — следующая правка
-  // «Важного» встала бы в очередь за зависшим запросом и не сохранилась.
-  let savedImportant = null;
-  let importantSaves = 0;
+  // «Текста» встала бы в очередь за зависшим запросом и не сохранилась.
+  let savedThird = null;
+  let thirdSaves = 0;
+  // Журнал всех сохранений: у одного фрагмента их бывает несколько подряд, и
+  // последнее может прийти не своим (фоновое автосохранение Tiptap со старым
+  // data.fill), поэтому свои сохранения ищем здесь, а не в последнем.
+  const thirdSaveLog = [];
   useContentStore.setState({
     updateContent: async (slideId, contentId, patch) => {
-      importantSaves += 1;
-      savedImportant = { slideId, contentId, patch, n: importantSaves };
+      thirdSaves += 1;
+      savedThird = { slideId, contentId, patch, n: thirdSaves };
+      thirdSaveLog.push(savedThird);
       // Как сервер: сразу кладём новые данные в стор, чтобы редактор показал
       // применённую заливку
       const state = useContentStore.getState();
@@ -1087,10 +1090,10 @@ try {
   );
   check(
     'содержание слайда: подписи и типы пунктов',
-    outlineLabels() === 'Текст|Чек-лист|Важное правило' &&
+    outlineLabels() === 'Текст|Чек-лист|Третий текст' &&
       outlineButtons()
         .map((button) => button.getAttribute('data-content-type'))
-        .join('|') === 'text|checklist|important',
+        .join('|') === 'text|checklist|text',
     outlineLabels(),
   );
   check(
@@ -1144,32 +1147,17 @@ try {
     JSON.stringify({ expanded: outlineToggle?.getAttribute('aria-expanded'), className: outlineList?.className }),
   );
 
-  // «Важное»: фон блока переехал в общую кнопку «Заливка» (ТЗ «Заливка»,
-  // п. 2, 4.7), а рамка — в общую кнопку «Рамка» (ТЗ «Рамка», п. 3.5, 5.5):
-  // своей панели рамки у блока больше нет. Старый фон
-  // (data.important.background) показывается в кнопке как текущая заливка
-  // (п. 6.2 ТЗ), а выбор цвета в палитре пишет data.fill и сохраняется вместе
-  // с документом.
-  const importantBlock = host.querySelector('.content-important--edit');
-  const importantCard = importantBlock?.closest('.content-card');
+  // Заливка и рамка третьего фрагмента — общие кнопки «Заливка» (ТЗ «Заливка»,
+  // п. 2, 4.7) и «Рамка» (ТЗ «Рамка», п. 3.5, 5.5): своей панели у «Текста»
+  // нет, выбор цвета в палитре пишет data.fill и сохраняется вместе с
+  // документом.
+  const thirdCard = host.querySelector('[data-content-id="content-3"]');
   check(
-    'render: «Важное» — блок с рамкой вместо подложки карточки',
-    Boolean(importantBlock) &&
-      importantBlock.style.borderWidth === '1px' &&
-      importantBlock.style.borderRadius === '10px' &&
-      String(importantBlock.getAttribute('style') ?? '').includes('rgb(219, 234, 254)') &&
-      !importantCard?.classList.contains('content-card--important'),
-    importantBlock?.getAttribute('style') ?? 'блок не найден',
-  );
-
-  check(
-    'render: у «Важного» своей панели рамки нет — рамка через общую «Рамку»',
-    !host.querySelector('.important-style') &&
-      !host.querySelector('.important-palette') &&
-      !host.querySelector('input[aria-label="Свой цвет блока"]') &&
-      !host.querySelector('input[aria-label="Цвет рамки блока"]') &&
-      !host.querySelector('select[aria-label="Толщина рамки блока"]') &&
-      !host.querySelector('select[aria-label="Скругление углов блока"]'),
+    'render: третий фрагмент — обычный «Текст» без своей подложки карточки',
+    Boolean(thirdCard?.querySelector('.tiptap')) &&
+      !thirdCard?.classList.contains('content-card--important') &&
+      !host.querySelector('.content-important'),
+    thirdCard?.className ?? 'карточки нет',
   );
 
   const { useFillStore } = await vite.ssrLoadModule('/src/store/fillStore.js');
@@ -1177,35 +1165,47 @@ try {
   const { useEditorStore } = await vite.ssrLoadModule('/src/store/editorStore.js');
   const { DEFAULT_THEME_COLORS, contrastText, mixHex } = await vite.ssrLoadModule('/src/utils/themes.js');
 
-  // Что именно ушло последним сохранением: номер, заливка, старый фон «Важного»
+  // Что именно ушло последним сохранением: номер, заливка, рамка фрагмента
   // и хвост документа (текст правки) — для подробностей упавшей проверки
-  const importantDigest = () =>
+  const thirdDigest = () =>
     JSON.stringify({
-      n: savedImportant?.n ?? null,
-      fill: savedImportant?.patch?.data?.fill?.color ?? null,
-      border: savedImportant?.patch?.data?.border?.color ?? null,
-      cardBorder: savedImportant?.patch?.data?.cardBorder?.color ?? null,
-      bg: savedImportant?.patch?.data?.important?.background ?? null,
-      tail: String(savedImportant?.patch?.data?.content ?? '').slice(-120),
-      // Где сейчас правка: статус автосохранения «Важного» и текст активного
+      n: savedThird?.n ?? null,
+      fill: savedThird?.patch?.data?.fill?.color ?? null,
+      border: savedThird?.patch?.data?.border?.color ?? null,
+      cardBorder: savedThird?.patch?.data?.cardBorder?.color ?? null,
+      tail: String(savedThird?.patch?.data?.content ?? '').slice(-120),
+      // Где сейчас правка: статус автосохранения фрагмента и текст активного
       // редактора — по ним видно, ушла ли правка в то поле, которое ждёт тест
-      status: importantCard?.querySelector('.content-editor__status')?.textContent ?? null,
+      status: thirdCard?.querySelector('.content-editor__status')?.textContent ?? null,
       active: String(useEditorStore.getState().activeEditor?.getText() ?? '').slice(0, 60),
-      activeHere: useEditorStore.getState().activeEditor?.view?.dom?.closest('.content-card') === importantCard,
+      activeHere: useEditorStore.getState().activeEditor?.view?.dom?.closest('.content-card') === thirdCard,
     });
 
   // Автосохранение отправляет правку через 700 мс: ждём, пока придёт именно
-  // своё сохранение «Важного» — с правкой текста (marker — вставленный символ).
+  // своё сохранение «Текста» — с правкой текста (marker — вставленный символ).
   // Рядом идут и фоновые сохранения других фрагментов (Tiptap отдаёт документ
   // при монтировании), поэтому по одному счётчику сохранений своё не отличить:
   // проверка падала бы без вины кода.
-  const waitImportantSave = async (marker, timeout = 5000) => {
+  const waitThirdSave = async (marker, timeout = 5000) => {
     const deadline = Date.now() + timeout;
     const saved = () =>
-      savedImportant?.contentId === 'content-3' &&
-      JSON.stringify(savedImportant?.patch?.data?.content ?? '').includes(`"${marker}`);
+      savedThird?.contentId === 'content-3' &&
+      JSON.stringify(savedThird?.patch?.data?.content ?? '').includes(`"${marker}`);
 
     while (!saved() && Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+
+    await tick();
+  };
+
+  // Ждём своё сохранение в журнале: заливка и рамка уходят не мгновенно, а
+  // фоновое автосохранение Tiptap приходит следом и перекрывает последнее
+  // сохранение — по нему одному цвет из палитры не увидеть.
+  const waitSaved = async (done, timeout = 5000) => {
+    const deadline = Date.now() + timeout;
+
+    while (!done() && Date.now() < deadline) {
       await new Promise((resolve) => setTimeout(resolve, 25));
     }
 
@@ -1216,24 +1216,23 @@ try {
   const borderButton = host.querySelector('.toolbar-border');
   // Тело карточки — место рамки тела фрагмента (data.border); шапка — место
   // рамки самой карточки (data.cardBorder, подзадача 10 ТЗ)
-  importantCard
-    ?.querySelector('.content-card__body')
+  thirdCard?.querySelector('.content-card__body')
     ?.dispatchEvent(new dom.window.MouseEvent('pointerdown', { bubbles: true }));
   await tick();
 
   check(
-    'render: клик по телу карточки «Важного» — место заливки «фрагмент»',
+    'render: клик по телу карточки «Текста» — место заливки «фрагмент»',
     useFillStore.getState().target?.kind === 'fragment' && fillButton?.disabled === false,
     JSON.stringify({ kind: useFillStore.getState().target?.kind, disabled: fillButton?.disabled }),
   );
   check(
-    'render: клик по телу карточки «Важного» — место рамки «фрагмент»',
+    'render: клик по телу карточки «Текста» — место рамки «фрагмент»',
     useBorderStore.getState().target?.kind === 'fragment' && borderButton?.disabled === false,
     JSON.stringify({ kind: useBorderStore.getState().target?.kind, disabled: borderButton?.disabled }),
   );
   check(
-    'render: старый фон «Важного» виден в кнопке как текущая заливка (п. 6.2 ТЗ)',
-    fillButton?.getAttribute('title') === 'Заливка: #DBEAFE',
+    'render: у «Текста» без заливки кнопка показывает «без заливки»',
+    fillButton?.getAttribute('title') === 'Заливка: без заливки',
     fillButton?.getAttribute('title'),
   );
 
@@ -1241,55 +1240,48 @@ try {
   const fillColor = DEFAULT_THEME_COLORS.themeColors[0];
   fillButton?.click();
   await tick();
+  const fillFrom = thirdSaveLog.length;
   host.querySelector('.tool-fill__theme .tool-colors__swatch')?.click();
-  await new Promise((resolve) => setTimeout(resolve, 50));
+  const fillSaved = () =>
+    thirdSaveLog
+      .slice(fillFrom)
+      .filter((item) => item.contentId === 'content-3' && item.patch?.data?.fill?.color === fillColor)
+      .at(-1) ?? null;
+  await waitSaved(() => Boolean(fillSaved()));
 
   check(
-    'render: заливка «Важного» из палитры сохраняется в data.fill',
-    savedImportant?.contentId === 'content-3' &&
-      savedImportant?.patch?.data?.type === 'doc' &&
-      savedImportant?.patch?.data?.fill?.color === fillColor,
-    JSON.stringify(savedImportant?.patch?.data?.fill ?? null),
+    'render: заливка «Текста» из палитры сохраняется в data.fill',
+    fillSaved()?.patch?.data?.type === 'doc',
+    JSON.stringify(fillSaved()?.patch?.data?.fill ?? null),
   );
   check(
-    'render: фон «Важного» переехал — старый important.background очищен, рамка на месте',
-    savedImportant?.patch?.data?.important?.background === '' &&
-      savedImportant?.patch?.data?.important?.borderWidth === 1 &&
-      savedImportant?.patch?.data?.important?.radius === 10,
-    JSON.stringify(savedImportant?.patch?.data?.important ?? null),
-  );
-  check(
-    'render: «Важное» сразу красится заливкой',
-    String(host.querySelector('.content-important--edit')?.getAttribute('style') ?? '').includes(
-      'rgb(139, 35, 50)',
-    ),
-    host.querySelector('.content-important--edit')?.getAttribute('style') ?? 'блок не найден',
+    'render: «Текст» сразу красится заливкой',
+    String(thirdCard?.querySelector('.content-fill')?.getAttribute('style') ?? '').includes('rgb(139, 35, 50)'),
+    thirdCard?.querySelector('.content-fill')?.getAttribute('style') ?? 'плашки нет',
   );
 
-  // Текст «Важного» сохраняется вместе с заливкой: Tiptap отдаёт только
+  // Текст фрагмента сохраняется вместе с заливкой: Tiptap отдаёт только
   // документ, поэтому заливка и рамка приклеиваются заново. Автосохранение
   // ждёт 700 мс — столько же, сколько в useAutoSave.
-  importantCard?.querySelector('.tiptap')?.dispatchEvent(new dom.window.Event('focus'));
+  thirdCard?.querySelector('.tiptap')?.dispatchEvent(new dom.window.Event('focus'));
   await tick();
-  const importantEditor = useEditorStore.getState().activeEditor;
-  importantEditor?.view.dispatch(importantEditor.state.tr.insertText('!', 1));
-  await waitImportantSave('!');
+  const thirdEditor = useEditorStore.getState().activeEditor;
+  thirdEditor?.view.dispatch(thirdEditor.state.tr.insertText('!', 1));
+  await waitThirdSave('!');
 
   check(
-    'render: заливка «Важного» не теряется при сохранении текста',
-    savedImportant?.patch?.data?.fill?.color === fillColor &&
-      savedImportant?.patch?.data?.important?.background === '' &&
-      JSON.stringify(savedImportant?.patch?.data?.content ?? '').includes('"!'),
-    importantDigest(),
+    'render: заливка «Текста» не теряется при сохранении текста',
+    savedThird?.patch?.data?.fill?.color === fillColor &&
+      JSON.stringify(savedThird?.patch?.data?.content ?? '').includes('"!'),
+    thirdDigest(),
   );
 
-  // Рамка «Важного» — общая кнопка «Рамка» (п. 3.5, 5.5 ТЗ): своей панели у
-  // блока больше нет, рамка пишется в data.border, а старая рамка из панели
-  // (data.important.borderColor) стирается. Курсор в тексте без выделенных
+  // Рамка фрагмента — общая кнопка «Рамка» (п. 3.5, 5.5 ТЗ): своей панели у
+  // «Текста» нет, рамка пишется в data.border. Курсор в тексте без выделенных
   // слов возвращает цель фрагменту (onBorderFallback), поэтому кнопка снова
   // обводит блок.
   check(
-    'render: курсор в «Важном» без выделения — рамка снова у блока',
+    'render: курсор в «Тексте» без выделения — рамка снова у блока',
     useBorderStore.getState().target?.kind === 'fragment' && borderButton?.disabled === false,
     JSON.stringify({ kind: useBorderStore.getState().target?.kind, disabled: borderButton?.disabled }),
   );
@@ -1298,23 +1290,31 @@ try {
   borderButton?.click();
   await tick();
   const borderSwatches = [...host.querySelectorAll('.tool-border__theme .tool-colors__swatch')];
+  const borderFrom = thirdSaveLog.length;
   borderSwatches[borderSwatches.length > 1 ? 1 : 0]?.click();
-  await new Promise((resolve) => setTimeout(resolve, 50));
+  const borderSaved = () =>
+    thirdSaveLog
+      .slice(borderFrom)
+      .filter(
+        (item) =>
+          item.contentId === 'content-3' &&
+          item.patch?.data?.border?.color === borderColor &&
+          item.patch?.data?.border?.width === 1 &&
+          item.patch?.data?.border?.radius === 10,
+      )
+      .at(-1) ?? null;
+  await waitSaved(() => Boolean(borderSaved()));
 
   check(
-    'render: рамка «Важного» из палитры сохраняется в data.border',
-    savedImportant?.contentId === 'content-3' &&
-      savedImportant?.patch?.data?.border?.color === borderColor &&
-      savedImportant?.patch?.data?.border?.width === 1 &&
-      savedImportant?.patch?.data?.border?.radius === 10 &&
-      savedImportant?.patch?.data?.important?.borderColor === '',
-    JSON.stringify(savedImportant?.patch?.data?.border ?? null),
+    'render: рамка «Текста» из палитры сохраняется в data.border',
+    Boolean(borderSaved()),
+    JSON.stringify(borderSaved()?.patch?.data?.border ?? savedThird?.patch?.data?.border ?? null),
   );
+  const thirdFrameStyle = String(thirdCard?.querySelector('.content-fill')?.getAttribute('style') ?? '');
   check(
-    'render: «Важное» сразу обводится рамкой из data.border',
-    String(host.querySelector('.content-important--edit')?.getAttribute('style') ?? '').includes('solid') &&
-      String(host.querySelector('.content-important--edit')?.getAttribute('style') ?? '').includes('1px'),
-    host.querySelector('.content-important--edit')?.getAttribute('style') ?? 'блок не найден',
+    'render: «Текст» сразу обводится рамкой из data.border',
+    thirdFrameStyle.includes('solid') && thirdFrameStyle.includes('1px'),
+    thirdFrameStyle || 'плашки нет',
   );
   check(
     'render: кнопка «Рамка» показывает выбранную рамку (п. 1.3 ТЗ)',
@@ -1324,14 +1324,14 @@ try {
 
   // Правка текста после рамки: Tiptap отдаёт только документ, рамка
   // приклеивается заново (applyFragmentBorder) и не теряется
-  importantEditor?.view.dispatch(importantEditor.state.tr.insertText('?', 1));
-  await waitImportantSave('?');
+  thirdEditor?.view.dispatch(thirdEditor.state.tr.insertText('?', 1));
+  await waitThirdSave('?');
 
   check(
-    'render: рамка «Важного» не теряется при сохранении текста',
-    savedImportant?.patch?.data?.border?.color === borderColor &&
-      JSON.stringify(savedImportant?.patch?.data?.content ?? '').includes('"?'),
-    importantDigest(),
+    'render: рамка «Текста» не теряется при сохранении текста',
+    savedThird?.patch?.data?.border?.color === borderColor &&
+      JSON.stringify(savedThird?.patch?.data?.content ?? '').includes('"?'),
+    thirdDigest(),
   );
 
   // ===== Рамка карточки фрагмента на слайде (п. 3.1 ТЗ, подзадача 10) =====
@@ -1339,10 +1339,7 @@ try {
   // она обводит карточку целиком, шапку и тело. Рамка карточки и рамка тела
   // (data.border) независимы: выбор одной не стирает другую, а правка текста
   // рамку карточки не теряет.
-  const cardHead = host
-    .querySelector('.content-important--edit')
-    ?.closest('.content-card')
-    ?.querySelector('.content-card__head');
+  const cardHead = thirdCard?.querySelector('.content-card__head');
   cardHead?.dispatchEvent(new dom.window.MouseEvent('pointerdown', { bubbles: true }));
   await tick();
 
@@ -1358,43 +1355,41 @@ try {
     }),
   );
 
-  savedImportant = null;
+  savedThird = null;
   useBorderStore.getState().applyBorder({ color: '#0ca678', width: 1, radius: 8, style: 'dotted' });
   await tick();
 
   check(
     'render: рамка карточки из палитры сохраняется в data.cardBorder, рамка тела на месте',
-    savedImportant?.contentId === 'content-3' &&
-      savedImportant?.patch?.data?.cardBorder?.color === '#0CA678' &&
-      savedImportant?.patch?.data?.cardBorder?.width === 1 &&
-      savedImportant?.patch?.data?.cardBorder?.radius === 8 &&
-      savedImportant?.patch?.data?.cardBorder?.style === 'dotted' &&
-      savedImportant?.patch?.data?.border?.color === borderColor,
-    JSON.stringify(savedImportant?.patch?.data?.cardBorder ?? null),
+    savedThird?.contentId === 'content-3' &&
+      savedThird?.patch?.data?.cardBorder?.color === '#0CA678' &&
+      savedThird?.patch?.data?.cardBorder?.width === 1 &&
+      savedThird?.patch?.data?.cardBorder?.radius === 8 &&
+      savedThird?.patch?.data?.cardBorder?.style === 'dotted' &&
+      savedThird?.patch?.data?.border?.color === borderColor,
+    JSON.stringify(savedThird?.patch?.data?.cardBorder ?? null),
   );
 
-  const importantCardStyle = String(
-    host.querySelector('.content-important--edit')?.closest('.content-card')?.getAttribute('style') ?? '',
-  );
+  const thirdCardStyle = String(thirdCard?.getAttribute('style') ?? '');
   check(
-    'render: карточка «Важного» сразу обводится рамкой карточки',
-    host.querySelector('.content-important--edit')?.closest('.content-card')?.classList.contains('content-card--bordered') &&
-      importantCardStyle.includes('dotted') &&
-      importantCardStyle.includes('rgb(12, 166, 120)'),
-    importantCardStyle || 'карточки нет',
+    'render: карточка «Текста» сразу обводится рамкой карточки',
+    thirdCard?.classList.contains('content-card--bordered') &&
+      thirdCardStyle.includes('dotted') &&
+      thirdCardStyle.includes('rgb(12, 166, 120)'),
+    thirdCardStyle || 'карточки нет',
   );
 
   // Правка текста: Tiptap отдаёт только документ, рамка карточки
   // приклеивается заново и не теряется
-  importantEditor?.view.dispatch(importantEditor.state.tr.insertText('+', 1));
-  await waitImportantSave('+');
+  thirdEditor?.view.dispatch(thirdEditor.state.tr.insertText('+', 1));
+  await waitThirdSave('+');
 
   check(
     'render: рамка карточки не теряется при сохранении текста',
-    savedImportant?.patch?.data?.cardBorder?.color === '#0CA678' &&
-      savedImportant?.patch?.data?.cardBorder?.style === 'dotted' &&
-      JSON.stringify(savedImportant?.patch?.data?.content ?? '').includes('"+'),
-    importantDigest(),
+    savedThird?.patch?.data?.cardBorder?.color === '#0CA678' &&
+      savedThird?.patch?.data?.cardBorder?.style === 'dotted' &&
+      JSON.stringify(savedThird?.patch?.data?.content ?? '').includes('"+'),
+    thirdDigest(),
   );
 
   // ===== Чек-лист: рамка через общую «Рамку» (п. 3.1 ТЗ) =====
@@ -1418,12 +1413,12 @@ try {
 
   // Палитра рамки остаётся открытой после выбора цвета (закрывает её только
   // «Без рамки» и клик мимо), поэтому открываем её, только если она закрыта
-  savedImportant = null;
+  savedThird = null;
   if (!host.querySelector('.tool-border__theme .tool-colors__swatch')) {
     borderButton?.click();
     await tick();
   }
-  // Другой цвет темы, чем у «Важного», — проверка видит, что рамка чек-листа
+  // Другой цвет темы, чем у «Текста», — проверка видит, что рамка чек-листа
   // пишется в его собственные data
   const checklistBorderColor = DEFAULT_THEME_COLORS.themeColors[0];
   const checklistSwatches = [...host.querySelectorAll('.tool-border__theme .tool-colors__swatch')];
@@ -1433,12 +1428,12 @@ try {
   check(
     'render: рамка «Чек-листа» из палитры сохраняется в data.border',
     checklistBorderColor !== borderColor &&
-      savedImportant?.contentId === 'content-2' &&
-      savedImportant?.patch?.data?.border?.color === checklistBorderColor &&
-      savedImportant?.patch?.data?.border?.width === 1 &&
-      savedImportant?.patch?.data?.border?.radius === 10 &&
-      savedImportant?.patch?.data?.border?.style === 'solid',
-    JSON.stringify(savedImportant?.patch?.data?.border ?? null),
+      savedThird?.contentId === 'content-2' &&
+      savedThird?.patch?.data?.border?.color === checklistBorderColor &&
+      savedThird?.patch?.data?.border?.width === 1 &&
+      savedThird?.patch?.data?.border?.radius === 10 &&
+      savedThird?.patch?.data?.border?.style === 'solid',
+    JSON.stringify(savedThird?.patch?.data?.border ?? null),
   );
 
   const checklistFrame = checklistCard?.querySelector('.content-fill');
@@ -1464,12 +1459,12 @@ try {
 
   check(
     'render: рамка «Чек-листа» не теряется при правке формы',
-    savedImportant?.contentId === 'content-2' &&
-      savedImportant?.patch?.data?.border?.color === checklistBorderColor &&
-      savedImportant?.patch?.data?.title === 'Перед стартом',
+    savedThird?.contentId === 'content-2' &&
+      savedThird?.patch?.data?.border?.color === checklistBorderColor &&
+      savedThird?.patch?.data?.title === 'Перед стартом',
     JSON.stringify({
-      border: savedImportant?.patch?.data?.border ?? null,
-      title: savedImportant?.patch?.data?.title ?? null,
+      border: savedThird?.patch?.data?.border ?? null,
+      title: savedThird?.patch?.data?.title ?? null,
     }),
   );
 
@@ -2190,7 +2185,7 @@ try {
     'содержание слайда: переключение слайда перестраивает список',
     outlineLabels() === 'Правила на рабочем месте|Чек-лист по ёмкостям' &&
       outline.querySelector('.slide-outline__count')?.textContent === '2' &&
-      outlineButtons().every((button) => button.getAttribute('data-content-type') !== 'important'),
+      outlineButtons().every((button) => button.getAttribute('data-content-type') !== 'card'),
     outlineLabels(),
   );
   check(
@@ -2785,14 +2780,11 @@ try {
   ghostCard.rootNode.unmount();
   ghostCard.hostNode.remove();
 
-  // ===== Рамка памятки и глоссария (ТЗ «Рамка», п. 3.1, подзадача 9) =====
-  // Общая кнопка «Рамка» работает и в памятке с глоссарием: заголовок слайда и
-  // карточки, сама карточка памятки, заголовок и определение термина — свои
-  // места (titleBorder и border). Вложенное место перекрывает внешнее:
-  // заголовок и фрагменты — раньше карточки, фрагменты — раньше определения.
+  // ===== Рамка термина глоссария (ТЗ «Рамка», п. 3.1, подзадача 9) =====
+  // Общая кнопка «Рамка» работает и в глоссарии: заголовок и определение
+  // термина — свои места (titleBorder и border). Вложенное место перекрывает
+  // внешнее: фрагменты — раньше определения.
   const { default: BorderGroup } = await vite.ssrLoadModule('/src/components/editor/toolbar/BorderGroup.jsx');
-  const { default: MemoCard } = await vite.ssrLoadModule('/src/components/memo/MemoCard.jsx');
-  const { default: MemoSlide } = await vite.ssrLoadModule('/src/components/memo/MemoSlide.jsx');
   const { default: TermCard } = await vite.ssrLoadModule('/src/components/glossary/TermCard.jsx');
 
   const borderSleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -2800,225 +2792,6 @@ try {
     node?.dispatchEvent(new dom.window.MouseEvent('pointerdown', { bubbles: true }));
   const resetBorderStore = () =>
     useBorderStore.setState({ target: null, last: { color: '', width: 1, radius: 10, style: 'solid' } });
-
-  // --- Карточка памятки: заголовок (titleBorder) и сама карточка (border) ---
-  const memoBorderSaves = [];
-  const memoBorderCell = {
-    id: 'cell-border',
-    title: 'Показатели',
-    titleDoc: null,
-    titleFill: null,
-    titleBorder: null,
-    border: null,
-    body: { version: 2, contents: [] },
-  };
-
-  function MemoCardBorderEditor() {
-    const [cell, setCell] = useStateHook(memoBorderCell);
-
-    return createElement(
-      'div',
-      { className: 'memo-card-border-editor' },
-      createElement(BorderGroup),
-      createElement(MemoCard, {
-        cell,
-        canEdit: true,
-        onSave: (cellId, patch) => {
-          memoBorderSaves.push({ cellId, patch });
-          setCell((current) => ({ ...current, ...patch }));
-          return Promise.resolve({ ok: true });
-        },
-        onDelete: () => {},
-      }),
-    );
-  }
-
-  const memoCardHost = document.createElement('div');
-  document.body.appendChild(memoCardHost);
-  const memoCardRoot = createRoot(memoCardHost);
-  memoCardRoot.render(createElement(MemoCardBorderEditor));
-  await waitFor(() => Boolean(memoCardHost.querySelector('.memo-card__title-editor')));
-  resetBorderStore();
-
-  const memoBorderButton = memoCardHost.querySelector('.toolbar-border');
-  const memoCardEl = () => memoCardHost.querySelector('.memo-card');
-  const memoTitleBox = () => memoCardHost.querySelector('.memo-card__input');
-
-  check(
-    'рамка карточки памятки: пока место не выбрано — кнопка «Рамка» неактивна',
-    memoBorderButton?.disabled === true,
-  );
-
-  clickTag(memoTitleBox());
-  await tick();
-  check(
-    'рамка карточки памятки: клик по заголовку — место рамки «заголовок»',
-    useBorderStore.getState().target?.kind === 'title' &&
-      useBorderStore.getState().target?.id === 'memo-card-title:cell-border' &&
-      memoBorderButton?.disabled === false,
-    JSON.stringify({ id: useBorderStore.getState().target?.id, kind: useBorderStore.getState().target?.kind }),
-  );
-  // Заголовок — место сразу двух кнопок: «Рамка» не должна перекрывать
-  // «Заливку» (общий приём обработчиков клика и фокуса)
-  check(
-    'рамка карточки памятки: заголовок остаётся и местом «Заливки»',
-    useFillStore.getState().target?.kind === 'title' &&
-      useFillStore.getState().target?.id === 'memo-card-title:cell-border',
-    JSON.stringify({ id: useFillStore.getState().target?.id, kind: useFillStore.getState().target?.kind }),
-  );
-
-  useBorderStore.getState().applyBorder({ color: '#2f71c8', width: 1, radius: 8, style: 'dotted' });
-  await tick();
-  check(
-    'рамка карточки памятки: заголовок обведён, рамка карточки не тронута',
-    memoTitleBox()?.classList.contains('memo-card__input--border') &&
-      String(memoTitleBox()?.getAttribute('style') ?? '').includes('1px dotted rgb(47, 113, 200)') &&
-      !String(memoCardEl()?.getAttribute('style') ?? '').includes('border'),
-    `${memoTitleBox()?.getAttribute('style') ?? 'стиля нет'} | ${memoCardEl()?.getAttribute('style') ?? 'без стиля'}`,
-  );
-  await borderSleep(900);
-  const memoTitleBorderSave = memoBorderSaves.filter((item) => item.cellId === 'cell-border').at(-1);
-  check(
-    'рамка карточки памятки: рамка заголовка пишется в titleBorder',
-    memoTitleBorderSave?.patch?.titleBorder?.color === '#2F71C8' &&
-      memoTitleBorderSave?.patch?.titleBorder?.style === 'dotted' &&
-      memoTitleBorderSave?.patch?.border === null &&
-      memoTitleBorderSave?.patch?.title === 'Показатели',
-    JSON.stringify(memoTitleBorderSave?.patch?.titleBorder ?? null),
-  );
-
-  // Клик по самой карточке (разделитель — не заголовок и не фрагмент) —
-  // место рамки карточки: вложенный заголовок её перекрывает, а карточка нет
-  clickTag(memoCardHost.querySelector('.memo-card__divider'));
-  await tick();
-  check(
-    'рамка карточки памятки: клик по карточке — место рамки «карточка памятки»',
-    useBorderStore.getState().target?.kind === 'memo-card' &&
-      useBorderStore.getState().target?.id === 'memo-card:cell-border',
-    JSON.stringify({ id: useBorderStore.getState().target?.id, kind: useBorderStore.getState().target?.kind }),
-  );
-
-  useBorderStore.getState().applyBorder({ color: '#e03131', width: 2, radius: 12, style: 'dashed' });
-  await tick();
-  check(
-    'рамка карточки памятки: карточка обведена, рамка заголовка на месте',
-    String(memoCardEl()?.getAttribute('style') ?? '').includes('2px dashed rgb(224, 49, 49)') &&
-      String(memoCardEl()?.getAttribute('style') ?? '').includes('border-radius: 12px') &&
-      memoTitleBox()?.classList.contains('memo-card__input--border'),
-    memoCardEl()?.getAttribute('style') ?? 'стиля нет',
-  );
-  await borderSleep(900);
-  const memoCardBorderSave = memoBorderSaves.filter((item) => item.cellId === 'cell-border').at(-1);
-  check(
-    'рамка карточки памятки: рамка карточки пишется в border, заголовок не тронут',
-    memoCardBorderSave?.patch?.border?.color === '#E03131' &&
-      memoCardBorderSave?.patch?.border?.width === 2 &&
-      memoCardBorderSave?.patch?.border?.radius === 12 &&
-      memoCardBorderSave?.patch?.border?.style === 'dashed' &&
-      memoCardBorderSave?.patch?.titleBorder?.color === '#2F71C8',
-    JSON.stringify(memoCardBorderSave?.patch?.border ?? null),
-  );
-
-  useBorderStore.getState().applyBorder({ color: '' });
-  await tick();
-  await borderSleep(900);
-  const memoClearedBorderSave = memoBorderSaves.filter((item) => item.cellId === 'cell-border').at(-1);
-  check(
-    'рамка карточки памятки: «Без рамки» возвращает карточке рамку темы, заголовок на месте',
-    !String(memoCardEl()?.getAttribute('style') ?? '').includes('border') &&
-      memoClearedBorderSave?.patch?.border?.color === '' &&
-      memoClearedBorderSave?.patch?.titleBorder?.color === '#2F71C8',
-    JSON.stringify(memoClearedBorderSave?.patch?.border ?? null),
-  );
-
-  document.body.dispatchEvent(new dom.window.MouseEvent('pointerdown', { bubbles: true }));
-  await tick();
-  check(
-    'рамка карточки памятки: клик мимо снимает место, кнопка неактивна',
-    useBorderStore.getState().target === null && memoBorderButton?.disabled === true,
-    JSON.stringify({ target: useBorderStore.getState().target, disabled: memoBorderButton?.disabled }),
-  );
-
-  memoCardRoot.unmount();
-  await tick();
-
-  // --- Слайд памятки: заголовок (titleBorder) ---
-  const memoSlideBorderSaves = [];
-  const memoSlideBorder = {
-    id: 'memo-slide-border',
-    blockId: 'block-memo',
-    title: 'Слайд памятки',
-    titleFill: null,
-    titleBorder: null,
-    cells: [],
-  };
-
-  function MemoSlideBorderEditor() {
-    const [slide, setSlide] = useStateHook(memoSlideBorder);
-
-    return createElement(
-      'div',
-      { className: 'memo-slide-border-editor' },
-      createElement(BorderGroup),
-      createElement(MemoSlide, {
-        slide,
-        index: 0,
-        canEdit: true,
-        onSaveSlide: (slideId, patch) => {
-          memoSlideBorderSaves.push({ slideId, patch });
-          setSlide((current) => ({ ...current, ...patch }));
-          return Promise.resolve({ ok: true });
-        },
-        onAddCard: () => {},
-        onSaveCell: () => {},
-        onDeleteCell: () => {},
-        onReorderCells: () => {},
-      }),
-    );
-  }
-
-  const memoSlideHost = document.createElement('div');
-  document.body.appendChild(memoSlideHost);
-  const memoSlideRoot = createRoot(memoSlideHost);
-  memoSlideRoot.render(createElement(MemoSlideBorderEditor));
-  await waitFor(() => Boolean(memoSlideHost.querySelector('input.slide-head__title')));
-  resetBorderStore();
-
-  const memoSlideBorderButton = memoSlideHost.querySelector('.toolbar-border');
-  const memoSlideTitleInput = () => memoSlideHost.querySelector('input.slide-head__title');
-
-  memoSlideTitleInput()?.focus();
-  await tick();
-  check(
-    'рамка слайда памятки: фокус в названии — место рамки «заголовок»',
-    useBorderStore.getState().target?.kind === 'title' &&
-      useBorderStore.getState().target?.id === 'memo-slide-title:memo-slide-border' &&
-      memoSlideBorderButton?.disabled === false,
-    JSON.stringify({ id: useBorderStore.getState().target?.id, kind: useBorderStore.getState().target?.kind }),
-  );
-
-  useBorderStore.getState().applyBorder({ color: '#e03131', width: 2, radius: 12, style: 'dashed' });
-  await tick();
-  check(
-    'рамка слайда памятки: название обведено выбранной рамкой',
-    String(memoSlideTitleInput()?.getAttribute('style') ?? '').includes('2px dashed rgb(224, 49, 49)') &&
-      String(memoSlideTitleInput()?.getAttribute('style') ?? '').includes('border-radius: 12px'),
-    memoSlideTitleInput()?.getAttribute('style') ?? 'стиля нет',
-  );
-  await borderSleep(900);
-  const memoSlideBorderSave = memoSlideBorderSaves
-    .filter((item) => item.slideId === 'memo-slide-border')
-    .at(-1);
-  check(
-    'рамка слайда памятки: рамка заголовка пишется в titleBorder слайда',
-    memoSlideBorderSave?.patch?.titleBorder?.color === '#E03131' &&
-      memoSlideBorderSave?.patch?.titleBorder?.radius === 12 &&
-      memoSlideBorderSave?.patch?.title === 'Слайд памятки',
-    JSON.stringify(memoSlideBorderSave?.patch ?? null),
-  );
-
-  memoSlideRoot.unmount();
-  await tick();
 
   // --- Термин глоссария: заголовок (titleBorder) и определение (border) ---
   const termBorderSaves = [];
@@ -3308,7 +3081,7 @@ try {
   check(
     'карточка: на пустом слайде «Теории» первым пунктом предлагается «Карточка»',
     emptyCardTypes[0]?.textContent.trim() === 'Карточка' &&
-      emptyCardTypes.length === 10 &&
+      emptyCardTypes.length === 9 &&
       emptyCardTypes.at(-1)?.textContent.trim() === 'Диалог',
     emptyCardTypes.map((item) => item.textContent.trim()).join('|'),
   );
@@ -3368,7 +3141,7 @@ try {
   const topTypes = [...(topAdder?.querySelectorAll('.content-types__item') ?? [])].map((item) => item.textContent.trim());
   check(
     'карточка: «плюсик» слайда предлагает «Карточку» последним пунктом',
-    topTypes.length === 10 && topTypes[0] === 'Текст' && topTypes.at(-1) === 'Карточка',
+    topTypes.length === 9 && topTypes[0] === 'Текст' && topTypes.at(-1) === 'Карточка',
     topTypes.join('|'),
   );
 
@@ -3496,7 +3269,7 @@ try {
 
   // --- Заливка шапки карточки — общей кнопкой «Заливка» (подзадача 1 ТЗ) ---
   // Своей панели цветов у карточки нет: шапка — такое же место кнопки
-  // «Заливка», как заголовок слайда, памятки или термина. Клик по шапке
+  // «Заливка», как заголовок слайда или термина. Клик по шапке
   // (название, иконка, стрелка) делает её местом заливки: заливка (цвет,
   // градиент, прозрачность) пишется в header.fill — тем же форматом, что
   // data.fill фрагмента, — а текст шапки всегда по контрасту (header.color
@@ -3639,7 +3412,7 @@ try {
   const bodyTypes = [...(bodyAdder?.querySelectorAll('.content-types__item') ?? [])].map((item) => item.textContent.trim());
   check(
     'карточка: «плюсик» тела предлагает «Подкарточку» вместо «Карточки»',
-    bodyTypes.length === 10 && bodyTypes.at(-1) === 'Подкарточка' && !bodyTypes.includes('Карточка'),
+    bodyTypes.length === 9 && bodyTypes.at(-1) === 'Подкарточка' && !bodyTypes.includes('Карточка'),
     bodyTypes.join('|'),
   );
 
@@ -3679,7 +3452,7 @@ try {
   check(
     'карточка: в теле подкарточки «Карточки» и «Подкарточки» нет (третий уровень запрещён)',
     Boolean(subBlock) &&
-      subBlockTypes.length === 9 &&
+      subBlockTypes.length === 8 &&
       !subBlockTypes.includes('Карточка') &&
       !subBlockTypes.includes('Подкарточка'),
     subBlockTypes.join('|'),
@@ -4009,9 +3782,9 @@ try {
   const limitMenuItems = [...limitHost.querySelectorAll('.menu__item')].map((item) => item.textContent.trim());
   check(
     'карточка: при исчерпанном лимите (20) «Карточки» и «Подкарточки» в меню нет',
-    limitSlideTypes.length === 9 &&
+    limitSlideTypes.length === 8 &&
       !limitSlideTypes.includes('Карточка') &&
-      limitBodyTypes.length === 9 &&
+      limitBodyTypes.length === 8 &&
       !limitBodyTypes.includes('Подкарточка') &&
       limitMenuItems.join('|') === 'Свернуть',
     JSON.stringify({
@@ -4034,15 +3807,15 @@ try {
     type: 'doc',
     content: [{ type: 'paragraph', content: [{ type: 'text', text }] }],
   });
-  const dupTypes = ['text', 'important', 'image', 'video', 'audio', 'table', 'checklist', 'code', 'replica', 'card'];
+  const dupTypes = ['text', 'checklist', 'image', 'video', 'audio', 'table', 'code', 'replica', 'card'];
   const dupContents = dupTypes.map((type, index) => ({
     id: `dup-${type}`,
     slideId: 'slide-dup',
     type,
     // Данные по умолчанию те же, что готовит normalizeContentData (utils/helpers.js)
-    data: normalizeContentData(type, type === 'text' || type === 'important' ? dupDoc(`Фрагмент ${type}`) : {}),
+    data: normalizeContentData(type, type === 'text' ? dupDoc(`Фрагмент ${type}`) : {}),
     dataVersion: 2,
-    // Текст и «Важное» — в одном ряду (50 + 50): копия текста встаёт в тот же ряд
+    // Текст и чек-лист — в одном ряду (50 + 50): копия текста встаёт в тот же ряд
     width: index < 2 ? 50 : 100,
     order: index,
   }));
@@ -4145,8 +3918,8 @@ try {
     (node) => node.getAttribute('aria-label'),
   );
   check(
-    'дублирование: меню «⋮» с пунктом «Дублировать» есть у всех 10 типов контента',
-    dupMenuLabels.length === 10 &&
+    'дублирование: меню «⋮» с пунктом «Дублировать» есть у всех 9 типов контента',
+    dupMenuLabels.length === 9 &&
       dupMenuLabels.every((label) => label?.startsWith('Действия с фрагментом «')) &&
       dupTypes.every(
         (type) => dupMenuItems(`dup-${type}`).map((item) => item.textContent.trim()).join('|') === 'Дублировать',
@@ -4219,7 +3992,7 @@ try {
   await waitFor(() => Boolean(dupCardNode('dup-checklist-copy')));
   await tick();
 
-  // Сохранения соседних «Текста» и «Важного» (Tiptap отдаёт документ при
+  // Сохранения соседних фрагментов (Tiptap отдаёт документ при
   // монтировании) к правке чек-листа отношения не имеют — считаем только его
   const dupChecklistUpdates = dupCalls.update.filter((call) => call.contentId === 'dup-checklist');
   const dupFlushSave = dupChecklistUpdates[0];

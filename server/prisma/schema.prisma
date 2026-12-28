@@ -87,7 +87,7 @@ model TheorySlide {
 model TheoryContent {
   id          String   @id @default(cuid())
   slideId     String
-  type        String // text | image | video | table | important | checklist | code | replica
+  type        String // card | text | table | image | video | audio | checklist | code | replica
   data        Json
   dataVersion Int      @default(1) // константа сервера CURRENT_DATA_VERSION
   width       Int      @default(100) // ширина колонки в ряду слайда: 33 | 50 | 66 | 100 (Шаг 9)

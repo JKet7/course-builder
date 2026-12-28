@@ -839,7 +839,7 @@ try {
   );
 
   // «Плюсик» последнего ряда вставлял фрагмент туда же, куда нижний (в конец),
-  // и в памятке/глоссарии они стояли друг под другом. Теперь «плюсик» есть
+  // и в глоссарии они стояли друг под другом. Теперь «плюсик» есть
   // только у ряда, за которым идёт продолжение: 100 + (50 + 50) — один рядный.
   check(
     'grid: последний ряд без «плюсика» (нет дубля с нижним)',
@@ -5418,6 +5418,12 @@ try {
                       width: 100,
                       data: { url: '/uploads/fire-talk.ogg', title: 'Разбор пожара', duration: 3725, align: 'center' },
                     },
+                    {
+                      id: 'pb-f3',
+                      type: 'audio',
+                      width: 100,
+                      data: { url: 'https://example.org/signal.mp3', title: '', duration: 125, align: 'center' },
+                    },
                   ],
                 },
               },
@@ -5546,7 +5552,7 @@ try {
   check('print: сам документ на месте', plainPrintHtml.includes('Что делать при пожаре?'));
 
   // Рамка в печати (ТЗ «Рамка», п. 5.2, подзадача 9): заголовки — titleBorder,
-  // карточка памятки и определение термина — border. Лист белый, тёмная тема
+  // определение термина — border. Лист белый, тёмная тема
   // приложения рамку не затемняет (BorderDarkContext = false).
   const printBorderCourse = {
     id: 'print-course',
@@ -5621,21 +5627,8 @@ try {
     printBorderHtml.slice(printBorderHtml.indexOf('print-slide__title'), printBorderHtml.indexOf('print-slide__title') + 200),
   );
   check(
-    'print (border): рамка заголовка слайда памятки',
-    printBorderHtml.includes(`<h3 class="print-memo__title" style="${borderTitleCssFrame}">`),
-    printBorderHtml.slice(printBorderHtml.indexOf('print-memo__title'), printBorderHtml.indexOf('print-memo__title') + 200),
-  );
-  check(
-    'print (border): рамка карточки памятки и её заголовка',
-    printBorderHtml.includes(`<article class="print-memo__card" style="${borderCssFrame}">`) &&
-      printBorderHtml.includes(
-        '<div class="print-memo__card-title memo-title--border" style="border:1px dotted #0CA678;border-radius:8px">',
-      ),
-    printBorderHtml.slice(printBorderHtml.indexOf('print-memo__card"'), printBorderHtml.indexOf('print-memo__card"') + 320),
-  );
-  check(
     'print (border): рамка заголовка термина и его определения',
-    printBorderHtml.includes('print-glossary__term memo-title--border') &&
+    printBorderHtml.includes('print-glossary__term doc-title--border') &&
       printBorderHtml.includes(`style="${borderTitleCssFrame}"`) &&
       printBorderHtml.includes(`<div class="print-glossary__definition" style="${borderCssFrame}">`),
     printBorderHtml.slice(
@@ -5977,7 +5970,7 @@ try {
     audioBadHtml.includes('Нужна прямая ссылка на аудиофайл') && !audioBadHtml.includes('audio-bubble__play'),
   );
 
-  // Тело карточки «Памятка»/«Глоссарий»: сервер отвечает 400 на всё тело, если
+  // Тело термина глоссария: сервер отвечает 400 на всё тело, если
   // в нём есть аудио с пустым url, поэтому черновик отфильтровывается при
   // отправке, но остаётся в форме (п. 6.5 ТЗ).
   const audioBody = {
@@ -6104,10 +6097,11 @@ try {
           {
             id: 'content-2',
             slideId: 'slide-1',
-            type: 'important',
+            type: 'checklist',
             data: {
-              ...docWith('Важное правило'),
-              important: { background: '#FEF3C7', borderColor: '', borderWidth: 2, radius: 8 },
+              title: 'Проверка',
+              columns: 1,
+              items: [{ id: 'i1', text: 'Взять огнетушитель', checked: false }],
             },
             dataVersion: 1,
             width: 100,
@@ -6178,7 +6172,7 @@ try {
   check(
     'содержание слайда (dom): клик ставит content-card--found и активный пункт',
     Boolean(foundCard?.classList.contains('content-card--found')) &&
-      activeAfterClick?.getAttribute('data-content-type') === 'important' &&
+      activeAfterClick?.getAttribute('data-content-type') === 'checklist' &&
       activeAfterClick?.classList.contains('is-active'),
     foundCard?.className ?? 'карточка не найдена',
   );

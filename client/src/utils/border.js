@@ -4,8 +4,8 @@
  *
  * Формат совпадает с server/src/utils/border.js:
  *   color  — цвет рамки #RRGGBB ('' — рамки нет),
- *   width  — толщина 1–2 px (как у «Важного»),
- *   radius — скругление 8–12 px (как у «Важного»),
+ *   width  — толщина 1–2 px,
+ *   radius — скругление 8–12 px,
  *   style  — тип линии: solid | dashed | dotted.
  *
  * Фон в «Рамке» не настраивается — им занимается «Заливка» (utils/fill.js):
@@ -31,7 +31,7 @@ export const BORDER_STYLE_LABELS = {
  */
 export const BORDER_SYSTEM_COLORS = SYSTEM_COLORS;
 
-/** Пределы толщины и скругления (совпадает с сервером и «Важным»). */
+/** Пределы толщины и скругления (совпадает с сервером). */
 export const BORDER_LIMITS = { width: [1, 2], radius: [8, 12] };
 
 /** Пустая рамка: «Без рамки». */
