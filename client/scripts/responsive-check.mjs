@@ -756,6 +756,43 @@ check(
   `${rule(print, '.slide-outline')} | ${rule(print, '.content-card--found')}`,
 );
 
+// ТЗ «Добавление строки выше выделения + перетаскивание строк и столбцов», п. 4.2:
+// на телефоне (≤640px) таблица листается по горизонтали внутри .table-editor,
+// ячейки не уже 90px, а заголовки-ручки (1…N, A, B…) остаются на месте, но
+// компактнее — ширину забирают ячейки
+const phoneHeadRule = phone.match(/\.table-editor__head[^{]*\{([^}]*)\}/)?.[1] ?? '';
+const phoneHeadNumberRule =
+  phone.match(/\.table-editor__head--row[^{]*\{([^}]*)\}/)?.[1] ?? '';
+
+check(
+  'таблица на 640px: сетка листается по горизонтали, ячейки не уже 90px',
+  has(rule(phone, '.table-editor'), 'overflow-x', 'auto') &&
+    has(rule(phone, '.table-editor__cell'), 'min-width', '90px'),
+  `${rule(phone, '.table-editor')} | ${rule(phone, '.table-editor__cell')}`,
+);
+
+check(
+  'таблица на 640px: заголовки-ручки компактнее — 11px, номер строки и угол 24px, буква 32px',
+  has(phoneHeadRule, 'font-size', '11px') &&
+    has(phoneHeadRule, 'padding', '1px 4px') &&
+    has(phoneHeadNumberRule, 'width', '24px') &&
+    has(phoneHeadNumberRule, 'min-width', '24px') &&
+    has(rule(phone, '.table-editor__head--col'), 'min-width', '32px'),
+  `${phoneHeadRule} | ${phoneHeadNumberRule} | ${rule(phone, '.table-editor__head--col')}`,
+);
+
+check(
+  'таблица на 480px: заголовки-ручки не переопределяются',
+  !narrow.includes('.table-editor'),
+  'в блоке 480 правил таблицы нет — работают правила 640',
+);
+
+check(
+  'печать: заголовков-ручек и призрака перетаскивания нет',
+  !print.includes('table-editor') && !print.includes('row-drag-ghost'),
+  'print.css: правил .table-editor и .row-drag-ghost нет',
+);
+
 const failed = results.filter((result) => !result.ok);
 for (const result of results) {
   console.log(`${result.ok ? 'PASS' : 'FAIL'}  ${result.name}${result.detail ? ` — ${result.detail}` : ''}`);

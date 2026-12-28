@@ -1,4 +1,6 @@
 import ToolbarDropdown from './ToolbarDropdown.jsx';
+import { useCellCommands } from './useCellCommands.js';
+import { CELL_COMMAND } from '../../../utils/cellCommands.js';
 
 const STYLES = [
   { key: 'paragraph', label: 'Обычный текст', hint: 'Ctrl+Shift+N' },
@@ -20,41 +22,44 @@ function currentStyle(editor) {
 
 /** Выбор стиля текста (обычный/заголовки 1–3). */
 export default function TextStyleGroup({ editor }) {
-  const ready = Boolean(editor) && !editor.isDestroyed;
-  const active = currentStyle(editor);
+  // При выделении ячеек стиль абзаца применяется к каждой выделенной ячейке
+  // (п. 3, 6 ТЗ); активный Tiptap тогда к ячейкам отношения не имеет
+  const { cells, ready, run } = useCellCommands(editor);
+  const style = cells ? { key: 'cells', label: 'Стиль ячеек' } : currentStyle(editor);
 
   const apply = (key) => {
-    if (!ready) return;
-
     if (key === 'paragraph') {
-      editor.chain().focus().setParagraph().run();
+      run(CELL_COMMAND.BLOCK, { level: 0 }, () => editor.chain().focus().setParagraph().run());
       return;
     }
 
-    editor
-      .chain()
-      .focus()
-      .toggleHeading({ level: Number(key.slice(1)) })
-      .run();
+    const level = Number(key.slice(1));
+    run(CELL_COMMAND.BLOCK, { level }, () =>
+      editor
+        .chain()
+        .focus()
+        .toggleHeading({ level })
+        .run(),
+    );
   };
 
   return (
-    <ToolbarDropdown icon="type" label={active.label} title="Стиль текста" disabled={!ready} className="tool-dropdown--wide">
+    <ToolbarDropdown icon="type" label={style.label} title="Стиль текста" disabled={!ready} className="tool-dropdown--wide">
       {({ close }) => (
         <div className="tool-menu">
-          {STYLES.map((style) => (
+          {STYLES.map((item) => (
             <button
-              key={style.key}
+              key={item.key}
               type="button"
               role="menuitem"
-              className={active.key === style.key ? 'tool-menu__item is-active' : 'tool-menu__item'}
+              className={!cells && style.key === item.key ? 'tool-menu__item is-active' : 'tool-menu__item'}
               onClick={() => {
-                apply(style.key);
+                apply(item.key);
                 close();
               }}
             >
-              <span className="tool-menu__label">{style.label}</span>
-              <span className="tool-menu__hint">{style.hint}</span>
+              <span className="tool-menu__label">{item.label}</span>
+              <span className="tool-menu__hint">{item.hint}</span>
             </button>
           ))}
         </div>

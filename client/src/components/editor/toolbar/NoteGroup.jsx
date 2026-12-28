@@ -2,6 +2,9 @@ import { useCallback, useEffect, useState } from 'react';
 import NotePopover from './NotePopover.jsx';
 import ToolbarButton from './ToolbarButton.jsx';
 import { useNoteStore } from '../../../store/noteStore.js';
+import { useTableSelectionStore } from '../../../store/tableSelectionStore.js';
+import { CELL_COMMAND } from '../../../utils/cellCommands.js';
+import { useCellCommands } from './useCellCommands.js';
 import {
   findInlineNote,
   getNoteAtSelection,
@@ -47,17 +50,40 @@ function anchorFor(editor, from, to) {
  * кнопка работает с ним: такое поле сообщает о себе через noteStore.
  */
 export default function NoteGroup({ editor }) {
+  const { cells } = useCellCommands(editor);
   const ready = Boolean(editor) && !editor.isDestroyed;
   const [popover, setPopover] = useState(null);
   const noteTarget = useNoteStore((state) => state.target);
 
-  const activeNote = ready && editor.isFocused ? getNoteAtSelection(editor) : null;
+  const activeNote = !cells && ready && editor.isFocused ? getNoteAtSelection(editor) : null;
   // Выделение в Tiptap действует, только пока в нём стоит курсор: иначе кнопка
   // работала бы со старым выделением текста, хотя пользователь уже в таблице.
   const hasSelection = Boolean(activeNote) || (ready && editor.isFocused && !editor.state.selection.empty);
   const plainTarget = ready && editor.isFocused ? null : noteTarget;
 
+  /** Куда повесить поле примечания для выделения ячеек: курсор в ячейке или центр экрана. */
+  const cellsAnchor = () => {
+    if (ready && editor.isFocused) {
+      const { from, to } = editor.state.selection;
+      return anchorFor(editor, from, to);
+    }
+    return anchorFor(null, 0, 0);
+  };
+
   const openCreate = useCallback(() => {
+    // Выделено несколько ячеек таблицы: поле одно на всё выделение, примечание
+    // получает текст каждой непустой ячейки (п. 3, 6 ТЗ); пустые пропускаются
+    if (cells) {
+      setPopover({
+        mode: 'create',
+        noteId: null,
+        text: '',
+        anchor: cellsAnchor(),
+        create: (text) => useTableSelectionStore.getState().applyToSelectedCells(CELL_COMMAND.NOTE, { text }),
+      });
+      return;
+    }
+
     if (hasSelection && editor && !editor.isDestroyed) {
       const { from, to } = editor.state.selection;
       setPopover({ mode: 'create', noteId: null, text: '', anchor: anchorFor(editor, from, to) });
@@ -72,7 +98,7 @@ export default function NoteGroup({ editor }) {
       anchor: plainTarget.anchor,
       create: plainTarget.create,
     });
-  }, [editor, hasSelection, plainTarget]);
+  }, [cells, editor, hasSelection, plainTarget, ready]);
 
   const openEdit = useCallback(
     (noteId) => {
@@ -136,7 +162,7 @@ export default function NoteGroup({ editor }) {
     if (popover?.noteId && removeInlineNote(editor, popover.noteId)) close();
   };
 
-  const canCreate = Boolean(activeNote) || hasSelection || Boolean(plainTarget);
+  const canCreate = Boolean(activeNote) || hasSelection || Boolean(plainTarget) || cells;
 
   return (
     <>

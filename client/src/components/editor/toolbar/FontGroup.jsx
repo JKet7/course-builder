@@ -1,4 +1,6 @@
 import ToolbarButton from './ToolbarButton.jsx';
+import { useCellCommands } from './useCellCommands.js';
+import { CELL_COMMAND } from '../../../utils/cellCommands.js';
 
 const FONT_FAMILIES = ['Montserrat', 'Arial', 'Times New Roman', 'Calibri', 'Courier New'];
 const MIN_SIZE = 8;
@@ -6,20 +8,23 @@ const MAX_SIZE = 72;
 
 /** Гарнитура и размер шрифта (метка textStyle). */
 export default function FontGroup({ editor }) {
-  const ready = Boolean(editor) && !editor.isDestroyed;
-  const attrs = ready ? editor.getAttributes('textStyle') : {};
+  // При выделении ячеек таблицы команда идёт в обработчик таблицы (п. 6 ТЗ)
+  const { cells, editorReady, ready, run } = useCellCommands(editor);
+  const attrs = editorReady && !cells ? editor.getAttributes('textStyle') : {};
   const family = attrs.fontFamily ?? '';
   const size = Number.parseInt(attrs.fontSize, 10) || 14;
 
   const applyFamily = (value) => {
-    if (!ready) return;
-    editor.chain().focus().setMark('textStyle', { fontFamily: value || null }).run();
+    run(CELL_COMMAND.FONT_FAMILY, { fontFamily: value }, () =>
+      editor.chain().focus().setMark('textStyle', { fontFamily: value || null }).run(),
+    );
   };
 
   const applySize = (value) => {
-    if (!ready) return;
     const next = Math.min(Math.max(value, MIN_SIZE), MAX_SIZE);
-    editor.chain().focus().setMark('textStyle', { fontSize: `${next}pt` }).run();
+    run(CELL_COMMAND.FONT_SIZE, { fontSize: next }, () =>
+      editor.chain().focus().setMark('textStyle', { fontSize: `${next}pt` }).run(),
+    );
   };
 
   return (

@@ -11,7 +11,7 @@ import {
   BORDER_FRAGMENT_TYPES,
   applyFragmentBorder,
   applyFragmentCardBorder,
-  borderStyle,
+  borderProps,
   fragmentBorder,
   fragmentCardBorder,
 } from '../../utils/border.js';
@@ -582,8 +582,11 @@ function ContentCard({
   });
   // Тёмная тема затемняет рамку карточки, как и остальные рамки (п. 5.4 ТЗ)
   const borderDark = useBorderDark();
-  const cardBorderStyle = borderStyle(cardBorder, { dark: borderDark });
-  const cardBordered = Object.keys(cardBorderStyle).length > 0;
+  // Рамка карточки фрагмента (data.cardBorder): полная — инлайновым border,
+  // частичная (ТЗ «Рамка по отдельным сторонам», п. 3.3) — классами
+  // .border-partial--* и переменными --border-* (полосы рисуют псевдоэлементы)
+  const cardFrame = borderProps(cardBorder, { dark: borderDark });
+  const cardBordered = Object.keys(cardFrame.style).length > 0;
 
   // Клик мимо фрагмента (и не по панели инструментов с её палитрой) снимает
   // цель: кнопка снова неактивна, пока не выбран другой фрагмент или поле
@@ -677,12 +680,14 @@ function ContentCard({
         // рисует сам блок карточки (.card-block) из общих «Заливки» и «Рамки»
         content.type === 'card' ? 'content-card--card' : '',
         highlighted ? 'content-card--found' : '',
+        // Классы частичной рамки (полная рамка их не добавляет)
+        cardFrame.className,
       ]
         .filter(Boolean)
         .join(' ')}
       data-content-id={content.id}
       data-align={mediaAlign ?? undefined}
-      style={{ gridColumn: `span ${span}`, ...cardBorderStyle }}
+      style={{ gridColumn: `span ${span}`, ...cardFrame.style }}
       draggable={canEdit}
       onDragStart={onDragStart}
       onDragEnd={onDragEnd}

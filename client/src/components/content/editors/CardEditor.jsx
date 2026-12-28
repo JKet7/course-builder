@@ -8,7 +8,7 @@ import Menu from '../../ui/Menu.jsx';
 import { useBorderDark } from '../../../store/borderStore.js';
 import { dragOverGrid, dropOnGrid, useContentDragStore } from '../../../store/contentDragStore.js';
 import { useFillDark } from '../../../store/fillStore.js';
-import { borderStyle, fragmentBorder, fragmentCardBorder } from '../../../utils/border.js';
+import { borderProps, fragmentBorder, fragmentCardBorder } from '../../../utils/border.js';
 import {
   CARD_ICON_OPTIONS,
   cardForSave,
@@ -289,9 +289,13 @@ export default function CardEditor({
     commit({ ...current, contents: [...ordered, ...rest] });
   };
 
+  // Рамка карточки-контейнера (data.border): полная — инлайновым border,
+  // частичная (ТЗ «Рамка по отдельным сторонам», п. 3.3) — классами
+  // .border-partial--* и переменными --border-* (borderProps)
+  const cardFrame = borderProps(border, { dark: borderDark });
   const cardStyle = {
     ...fillStyle(fill, { dark: fillDark }),
-    ...borderStyle(border, { dark: borderDark }),
+    ...cardFrame.style,
   };
 
   // Шапка (подзадача 1 ТЗ): по умолчанию залита цветом темы, текст — по
@@ -388,7 +392,9 @@ export default function CardEditor({
 
   return (
     <div
-      className={`card-block${collapsed ? ' card-block--collapsed' : ''}`}
+      className={['card-block', collapsed ? 'card-block--collapsed' : '', cardFrame.className]
+        .filter(Boolean)
+        .join(' ')}
       style={cardStyle}
       onDragOver={handleCardDragOver}
       onDrop={handleCardDrop}

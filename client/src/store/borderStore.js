@@ -18,6 +18,11 @@ import { BORDER_DEFAULT, normalizeBorder } from '../utils/border.js';
  *
  * Цель: { id, kind, border, apply } — `kind` нужен для читаемых имён в
  * проверках, `apply(border)` записывает рамку в данные своего места.
+ *
+ * Стороны рамки (ТЗ «Рамка по отдельным сторонам») едут в том же объекте
+ * рамки: менять `sides` в панели — та же запись apply(border), а `kind`
+ * подсказывает, рисуются ли стороны в этом месте (utils/border.js,
+ * supportsBorderSides).
  */
 
 const STORAGE_KEY = 'course-builder:border:last';
@@ -41,9 +46,16 @@ function writeLast(border) {
   }
 }
 
-/** Одна и та же рамка: стор не перерисовывает кнопку по мелочам. */
+/**
+ * Одна и та же рамка: стор не перерисовывает кнопку по мелочам.
+ * Стороны сравниваются строкой — они уже в каноническом порядке.
+ */
 const sameBorder = (a, b) =>
-  a.color === b.color && a.width === b.width && a.radius === b.radius && a.style === b.style;
+  a.color === b.color &&
+  a.width === b.width &&
+  a.radius === b.radius &&
+  a.style === b.style &&
+  a.sides.join() === b.sides.join();
 
 export const useBorderStore = create((set, get) => ({
   /** Последняя выбранная рамка — полоска под кнопкой (п. 1.2 ТЗ) */

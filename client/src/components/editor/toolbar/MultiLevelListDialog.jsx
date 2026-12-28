@@ -109,17 +109,29 @@ function LevelRow({ index, level, onChange }) {
  * Окно настройки многоуровневого списка (Правка 4).
  * Настройки хранятся в самом списке (атрибуты levels/listId),
  * поэтому у каждого списка может быть свой формат уровней.
+ *
+ * При выделении нескольких ячеек таблицы (`cells`, ТЗ «Общее редактирование
+ * нескольких ячеек таблицы», п. 3) курсора в списке нет: настройки получает
+ * каждый список каждой выделенной ячейки — их применяет `onApplyCells`.
  */
-export default function MultiLevelListDialog({ editor, onClose }) {
-  const [levels, setLevels] = useState(() => getCurrentListLevels(editor));
+export default function MultiLevelListDialog({ editor, cells = false, onApplyCells, onClose }) {
+  const [levels, setLevels] = useState(() =>
+    cells ? normalizeListLevels(DEFAULT_LIST_LEVELS) : getCurrentListLevels(editor),
+  );
   const [error, setError] = useState('');
-  // Настройки применяются к списку, в котором стоит курсор
-  const inList = Boolean(getRootListAtSelection(editor));
+  // Настройки применяются к списку, в котором стоит курсор (или ко всем спискам ячеек)
+  const inList = cells || Boolean(getRootListAtSelection(editor));
 
   const patchLevel = (index, values) =>
     setLevels((current) => current.map((level, item) => (item === index ? { ...level, ...values } : level)));
 
   const handleApply = () => {
+    if (cells) {
+      onApplyCells?.(levels);
+      onClose();
+      return;
+    }
+
     if (!applyListLevels(editor, levels)) {
       setError('Поставьте курсор в список, который нужно настроить');
       return;

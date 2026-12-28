@@ -622,6 +622,185 @@ try {
     JSON.stringify(resizedFilled.cellFills),
   );
 
+  // ТЗ «Удалить строку» (п. 3, 5): удаляются все выделенные строки — utils/table.js
+  const rowsTable = table.normalizeTableData({
+    columns: 3,
+    rows: 4,
+    headerRow: true,
+    cells: [
+      ['Заголовок', 'B1', 'C1'],
+      ['A2', 'B2', 'C2'],
+      ['A3', 'B3', 'C3'],
+      ['A4', 'B4', 'C4'],
+    ],
+  });
+  const rowsOf = (data) => data.cells.map((row) => row.map((doc) => table.docToPlainText(doc)).join('|'));
+  const rectSelection = (row, col, lastRow = row, lastCol = col) => ({
+    anchor: { row, col },
+    focus: { row: lastRow, col: lastCol },
+    keys: null,
+  });
+
+  check(
+    'rows: курсор в ячейке — удаляется её строка',
+    JSON.stringify(table.selectedRows(rowsTable, rectSelection(1, 2))) === '[1]' &&
+      JSON.stringify(table.selectedRows(rowsTable, rectSelection(2, 0))) === '[2]',
+    JSON.stringify(table.selectedRows(rowsTable, rectSelection(1, 2))),
+  );
+  check(
+    'rows: диапазон в одной строке — удаляется эта строка',
+    JSON.stringify(table.selectedRows(rowsTable, rectSelection(1, 0, 1, 2))) === '[1]',
+  );
+  check(
+    'rows: несколько выделенных строк — удаляются все',
+    JSON.stringify(table.selectedRows(rowsTable, rectSelection(1, 0, 2, 2))) === '[1,2]',
+  );
+  check(
+    'rows: несмежный набор (Ctrl+клик) — строки своих ячеек',
+    JSON.stringify(
+      table.selectedRows(rowsTable, { anchor: { row: 0, col: 0 }, focus: { row: 0, col: 0 }, keys: ['0:0', '3:1'] }),
+    ) === '[0,3]',
+  );
+
+  const twoRows = table.deleteTableRows(rowsTable, [1, 2]);
+  check(
+    'rows: две строки удалены, остальные сдвинулись вверх',
+    twoRows.rows === 2 && rowsOf(twoRows).join(';') === 'Заголовок|B1|C1;A4|B4|C4',
+    JSON.stringify(rowsOf(twoRows)),
+  );
+  const partialRows = table.deleteTableRows(rowsTable, table.selectedRows(rowsTable, rectSelection(1, 1, 2, 2)));
+  check(
+    'rows: частичное выделение 2×2 удаляет строки целиком',
+    partialRows.rows === 2 && rowsOf(partialRows).join(';') === 'Заголовок|B1|C1;A4|B4|C4',
+    JSON.stringify(rowsOf(partialRows)),
+  );
+  check(
+    'rows: курсор встаёт на строку выше удалённых',
+    table.cursorRowAfterDelete(rowsTable, [2]) === 1 &&
+      table.cursorRowAfterDelete(rowsTable, [1, 2]) === 0 &&
+      table.cursorRowAfterDelete(rowsTable, [0]) === 0,
+    JSON.stringify([
+      table.cursorRowAfterDelete(rowsTable, [2]),
+      table.cursorRowAfterDelete(rowsTable, [1, 2]),
+      table.cursorRowAfterDelete(rowsTable, [0]),
+    ]),
+  );
+
+  const headerGone = table.deleteTableRows(rowsTable, [0]);
+  check(
+    'rows: заголовок переезжает на следующую строку',
+    headerGone.rows === 3 && headerGone.headerRow === true && rowsOf(headerGone)[0] === 'A2|B2|C2',
+    JSON.stringify(rowsOf(headerGone)[0]),
+  );
+
+  const emptyRows = table.deleteTableRows(rowsTable, [0, 1, 2, 3]);
+  check(
+    'rows: последняя строка удалена — таблица пустая',
+    emptyRows.rows === 0 &&
+      emptyRows.cells.length === 0 &&
+      emptyRows.merges.length === 0 &&
+      emptyRows.cellFills.length === 0 &&
+      table.cursorRowAfterDelete(rowsTable, [0, 1, 2, 3]) === null,
+    JSON.stringify({ rows: emptyRows.rows, cells: emptyRows.cells.length }),
+  );
+  check(
+    'rows: пустой список строк ничего не меняет',
+    table.deleteTableRows(rowsTable, []) === rowsTable && table.deleteTableRows(rowsTable, [7]) === rowsTable,
+  );
+  check(
+    'rows: пустая таблица принимается normalizeTableData, объединений нет',
+    table.normalizeTableData({ columns: 2, rows: 0, headerRow: true }).rows === 0 &&
+      table.normalizeTableData({ columns: 2, rows: 0, merges: [{ row: 0, col: 0, rowSpan: 1, colSpan: 2 }] }).merges
+        .length === 0,
+  );
+  const grown = table.resizeTable(emptyRows, 1, 3);
+  check(
+    'rows: строка добавляется в пустую таблицу',
+    grown.rows === 1 &&
+      grown.cells.length === 1 &&
+      grown.cells[0].length === 3 &&
+      grown.cells[0].every((doc) => table.isCellDoc(doc)),
+    JSON.stringify(rowsOf(grown)),
+  );
+
+  // Объединённые ячейки (п. 3.6): сжатие, обрезка, удаление
+  const mergedRows = table.normalizeTableData({
+    columns: 2,
+    rows: 3,
+    headerRow: true,
+    cells: [
+      ['Итог', ''],
+      ['', ''],
+      ['Низ', ''],
+    ],
+    merges: [{ row: 0, col: 0, rowSpan: 2, colSpan: 2 }],
+    cellFills: [
+      [{ color: '#dbeafe' }, null],
+      [null, null],
+      [null, null],
+    ],
+  });
+
+  const topGone = table.deleteTableRows(mergedRows, [0]);
+  check(
+    'rows: удалена верхняя строка объединения — объединение сжалось и сдвинулось',
+    topGone.rows === 2 &&
+      topGone.merges.length === 1 &&
+      topGone.merges[0].row === 0 &&
+      topGone.merges[0].rowSpan === 1 &&
+      topGone.merges[0].colSpan === 2,
+    JSON.stringify(topGone.merges),
+  );
+  check(
+    'rows: текст и заливка объединения переехали на новую верхнюю строку',
+    table.docToPlainText(topGone.cells[0][0]) === 'Итог' && topGone.cellFills[0][0]?.color === '#DBEAFE',
+    JSON.stringify({ text: table.docToPlainText(topGone.cells[0][0]), fill: topGone.cellFills[0] }),
+  );
+  const innerGone = table.deleteTableRows(mergedRows, [1]);
+  check(
+    'rows: удалена строка внутри объединения — объединение сжалось',
+    innerGone.rows === 2 && innerGone.merges[0]?.rowSpan === 1 && innerGone.merges[0]?.colSpan === 2,
+    JSON.stringify(innerGone.merges),
+  );
+  const mergeGone = table.deleteTableRows(mergedRows, [0, 1]);
+  check(
+    'rows: все строки объединения удалены — объединение удалено',
+    mergeGone.merges.length === 0 && mergeGone.rows === 1 && rowsOf(mergeGone)[0] === 'Низ|',
+    JSON.stringify({ merges: mergeGone.merges, rows: rowsOf(mergeGone) }),
+  );
+  check(
+    'rows: объединение 1×1 после удаления строки уходит из merges',
+    table.deleteTableRows(
+      table.normalizeTableData({
+        columns: 2,
+        rows: 2,
+        cells: [
+          ['Столбец', ''],
+          ['', ''],
+        ],
+        merges: [{ row: 0, col: 0, rowSpan: 2, colSpan: 1 }],
+      }),
+      [1],
+    ).merges.length === 0,
+  );
+
+  const shiftedFills = table.deleteTableRows(filledTable, [0]);
+  check(
+    'rows: заливка переезжает вместе со строками',
+    shiftedFills.rows === 1 &&
+      shiftedFills.cellFills.length === 1 &&
+      shiftedFills.cellFills[0][0] === null &&
+      shiftedFills.cellFills[0][1].color === '#FEF3C7',
+    JSON.stringify(shiftedFills.cellFills),
+  );
+  check(
+    'rows: TSV и навигация работают по новой сетке',
+    table.tableToTsv(twoRows) === 'Заголовок\tB1\tC1\nA4\tB4\tC4' &&
+      table.nextInOrder(twoRows, { row: 1, col: 2 }, 1).row === 1 &&
+      table.nextAnchor(twoRows, { row: 0, col: 0 }, 'down').row === 1,
+    JSON.stringify(twoRows.cells.length),
+  );
+
   const plainNote = createPlainNote({ field: 'cell', ref: '0-1', from: 2, to: 10, word: '  Пожарная  ', text: '  Термин  ' });
   check(
     'notes: примечание обычного текста нормализуется',
@@ -4779,6 +4958,948 @@ try {
 
   useUiStore.setState({ uiMode: 'edit' });
   renRoot.unmount();
+  await tick();
+
+  /* ===== Удаление строк в TableEditor (ТЗ «Удалить строку», п. 3, 4) ===== */
+
+  // Живой рендер редактора таблицы: кнопка «Удалить строку» / «Удалить строки»,
+  // перенос курсора на строку выше, пустая таблица и добавление строки с нуля,
+  // отмена удаления одним шагом (Ctrl+Z) с возвратом курсора.
+  const { default: TableEditor } = await vite.ssrLoadModule('/src/components/content/editors/TableEditor.jsx');
+  const { useTableSelectionStore } = await vite.ssrLoadModule('/src/store/tableSelectionStore.js');
+
+  const rowDelCellDoc = (text) => ({
+    type: 'doc',
+    content: [{ type: 'paragraph', ...(text ? { content: [{ type: 'text', text }] } : {}) }],
+  });
+  const rowDelGrid = () => ({
+    columns: 3,
+    rows: 4,
+    headerRow: true,
+    cells: [
+      [rowDelCellDoc('Шаг'), rowDelCellDoc('Срок'), rowDelCellDoc('Кто')],
+      [rowDelCellDoc('Первый'), rowDelCellDoc('1 день'), rowDelCellDoc('Инженер')],
+      [rowDelCellDoc('Второй'), rowDelCellDoc('2 дня'), rowDelCellDoc('Мастер')],
+      [rowDelCellDoc('Третий'), rowDelCellDoc('3 дня'), rowDelCellDoc('Бригадир')],
+    ],
+    merges: [],
+  });
+
+  const rowDelHost = document.createElement('div');
+  document.body.appendChild(rowDelHost);
+  const rowDelRoot = createRoot(rowDelHost);
+
+  let rowDelData = null;
+  rowDelRoot.render(
+    createElement(TableEditor, {
+      content: { id: 'table-rows', type: 'table', data: rowDelGrid() },
+      noteOffset: 0,
+      onChange: (next) => {
+        rowDelData = next;
+      },
+    }),
+  );
+
+  await waitFor(() => Boolean(rowDelHost.querySelector('.table-editor__table')));
+  await tick();
+
+  const rowDelCells = () => [...rowDelHost.querySelectorAll('td.table-editor__cell')];
+  const rowDelRows = () => rowDelData.cells.map((row) => row.map((doc) => table.docToPlainText(doc)).join('|'));
+  const rowDelButton = () =>
+    [...rowDelHost.querySelectorAll('.content-editor-form button')].find((node) =>
+      node.textContent.trim().startsWith('Удалить строк'),
+    ) ?? null;
+  const rowDelSelected = () =>
+    rowDelHost.querySelector('td.table-editor__cell.is-selected')?.getAttribute('aria-label') ?? null;
+  const rowDelMouseDown = (node, options = {}) =>
+    node.dispatchEvent(new dom.window.MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 0, ...options }));
+  const rowDelKey = (node, key, options = {}) =>
+    node.dispatchEvent(new dom.window.KeyboardEvent('keydown', { bubbles: true, cancelable: true, key, ...options }));
+
+  check(
+    'rows (live): кнопка «Удалить строку» есть и активна',
+    Boolean(rowDelButton()) && rowDelButton().textContent.trim() === 'Удалить строку' && !rowDelButton().disabled,
+    rowDelButton()?.textContent.trim() ?? 'кнопки нет',
+  );
+
+  // Курсор в ячейке 3×2 (строка «Второй») — удаляется её строка целиком
+  rowDelMouseDown(rowDelCells()[7]);
+  await tick();
+  rowDelButton().click();
+  await waitFor(() => Boolean(rowDelData && rowDelData.rows === 3));
+  await tick();
+  check(
+    'rows (live): удалена строка активной ячейки, остальные сдвинулись вверх',
+    rowDelData.rows === 3 &&
+      rowDelRows().join(';') === 'Шаг|Срок|Кто;Первый|1 день|Инженер;Третий|3 дня|Бригадир' &&
+      rowDelCells().length === 9,
+    rowDelRows().join(';'),
+  );
+  check(
+    'rows (live): курсор встал на строку выше удалённой, в ту же колонку (п. 3.3 ТЗ)',
+    rowDelSelected() === 'Ячейка 2×2',
+    rowDelSelected() ?? 'выделения нет',
+  );
+
+  // Отмена удаления: один шаг истории возвращает и строки, и курсор (п. 3.7 ТЗ)
+  rowDelKey(rowDelHost.querySelector('.table-editor'), 'z', { ctrlKey: true });
+  await waitFor(() => Boolean(rowDelData && rowDelData.rows === 4));
+  await tick();
+  check(
+    'rows (live): Ctrl+Z возвращает удалённую строку одной операцией',
+    rowDelData.rows === 4 &&
+      rowDelRows().join(';') === 'Шаг|Срок|Кто;Первый|1 день|Инженер;Второй|2 дня|Мастер;Третий|3 дня|Бригадир' &&
+      rowDelCells().length === 12,
+    rowDelRows().join(';'),
+  );
+  check(
+    'rows (live): отмена возвращает курсор на прежнюю ячейку',
+    rowDelSelected() === 'Ячейка 3×2',
+    rowDelSelected() ?? 'выделения нет',
+  );
+
+  // Диапазон Shift+кликом по строкам 1–2 (не целиком строки: колонки 0 и 2)
+  rowDelMouseDown(rowDelCells()[3]);
+  await tick();
+  rowDelMouseDown(rowDelCells()[8], { shiftKey: true });
+  await tick();
+  check(
+    'rows (live): при мультивыделении подпись кнопки — «Удалить строки»',
+    rowDelButton().textContent.trim() === 'Удалить строки',
+    rowDelButton().textContent.trim(),
+  );
+
+  rowDelButton().click();
+  await waitFor(() => Boolean(rowDelData && rowDelData.rows === 2));
+  await tick();
+  check(
+    'rows (live): частичное выделение удаляет строки целиком (п. 3.2 ТЗ)',
+    rowDelData.rows === 2 &&
+      rowDelRows().join(';') === 'Шаг|Срок|Кто;Третий|3 дня|Бригадир' &&
+      rowDelCells().length === 6,
+    rowDelRows().join(';'),
+  );
+  check(
+    'rows (live): курсор на строке выше удалённых, подпись кнопки снова в единственном числе',
+    rowDelSelected() === 'Ячейка 1×1' && rowDelButton().textContent.trim() === 'Удалить строку',
+    `${rowDelSelected() ?? 'выделения нет'} / ${rowDelButton().textContent.trim()}`,
+  );
+
+  // Ctrl+A и удаление: последнюю строку удалить можно — таблица пустая (п. 3.4 ТЗ)
+  rowDelKey(rowDelHost.querySelector('.table-editor'), 'a', { ctrlKey: true });
+  await tick();
+  check(
+    'rows (live): Ctrl+A выделяет все строки и даёт «Удалить строки»',
+    rowDelButton().textContent.trim() === 'Удалить строки',
+    rowDelButton().textContent.trim(),
+  );
+
+  rowDelButton().click();
+  await waitFor(() => Boolean(rowDelData && rowDelData.rows === 0));
+  await tick();
+  const rowDelEmpty = rowDelHost.querySelector('.table-editor__empty');
+  check(
+    'rows (live): последняя строка удалена — таблица пустая',
+    rowDelData.rows === 0 &&
+      rowDelData.cells.length === 0 &&
+      rowDelCells().length === 0 &&
+      Boolean(rowDelEmpty) &&
+      rowDelEmpty.textContent.includes('Таблица пуста') &&
+      rowDelButton().disabled === true,
+    JSON.stringify({
+      rows: rowDelData.rows,
+      cells: rowDelCells().length,
+      empty: Boolean(rowDelEmpty),
+      disabled: rowDelButton().disabled,
+    }),
+  );
+
+  // Отмена из пустого состояния (п. 3.4, 3.7 ТЗ): Ctrl+Z возвращает удалённые
+  // строки одним шагом — редактор остаётся на том же .table-editor, а Ctrl+Y
+  // повторяет удаление
+  rowDelKey(rowDelHost.querySelector('.table-editor'), 'z', { ctrlKey: true });
+  await waitFor(() => Boolean(rowDelData && rowDelData.rows === 2));
+  await tick();
+  check(
+    'rows (live): Ctrl+Z из пустой таблицы возвращает удалённые строки',
+    rowDelData.rows === 2 &&
+      rowDelRows().join(';') === 'Шаг|Срок|Кто;Третий|3 дня|Бригадир' &&
+      rowDelCells().length === 6,
+    rowDelRows().join(';'),
+  );
+
+  rowDelKey(rowDelHost.querySelector('.table-editor'), 'y', { ctrlKey: true });
+  await waitFor(() => Boolean(rowDelData && rowDelData.rows === 0));
+  await tick();
+  check(
+    'rows (live): Ctrl+Y повторяет удаление всех строк',
+    rowDelData.rows === 0 &&
+      rowDelCells().length === 0 &&
+      Boolean(rowDelHost.querySelector('.table-editor__empty')),
+    JSON.stringify({ rows: rowDelData.rows, cells: rowDelCells().length }),
+  );
+
+  const rowDelAddButton = [...rowDelHost.querySelectorAll('.table-editor__empty button')].find((node) =>
+    node.textContent.includes('Добавить строку'),
+  );
+  check('rows (live): в пустой таблице есть кнопка «Добавить строку»', Boolean(rowDelAddButton));
+
+  rowDelAddButton?.click();
+  await waitFor(() => Boolean(rowDelData && rowDelData.rows === 1));
+  await tick();
+  check(
+    'rows (live): строка добавляется в пустую таблицу',
+    rowDelData.rows === 1 && rowDelCells().length === 3 && rowDelData.cells[0].length === 3,
+    JSON.stringify({ rows: rowDelData.rows, cells: rowDelCells().length }),
+  );
+
+  rowDelRoot.unmount();
+  useTableSelectionStore.setState({ selection: null, handler: null });
+  await tick();
+
+  /* ===== Строка выше выделения и перетаскивание строк и столбцов ===== */
+
+  // ТЗ «Добавление строки выше выделения + перетаскивание строк и столбцов в
+  // таблице»: «Строка» встаёт над верхней выделенной строкой (курсор — в новую
+  // строку, в ту же колонку), «Колонка» — слева от активного столбца. Заголовки
+  // 1…N и A, B, C… — ручки перестановки: указателем (призрак, линия места
+  // вставки, подсветка, body.row-dragging), с клавиатуры (пробел/Enter → стрелки
+  // → Enter/Esc, подсказка через aria-describedby, ход — в роли status) и на
+  // тач-экране долгим нажатием 350 мс. Перестановка — один шаг истории.
+
+  const headCellDoc = (text) => ({
+    type: 'doc',
+    content: [{ type: 'paragraph', ...(text ? { content: [{ type: 'text', text }] } : {}) }],
+  });
+  const headGrid = () => ({
+    columns: 3,
+    rows: 4,
+    headerRow: true,
+    cells: [
+      [headCellDoc('Шаг'), headCellDoc('Срок'), headCellDoc('Кто')],
+      [headCellDoc('Первый'), headCellDoc('1 день'), headCellDoc('Инженер')],
+      [headCellDoc('Второй'), headCellDoc('2 дня'), headCellDoc('Мастер')],
+      [headCellDoc('Третий'), headCellDoc('3 дня'), headCellDoc('Бригадир')],
+    ],
+    merges: [],
+  });
+  // Исходный порядок ячеек одной строкой: сверка «порядок не изменился» и «как было»
+  const headStart = 'Шаг|Срок|Кто;Первый|1 день|Инженер;Второй|2 дня|Мастер;Третий|3 дня|Бригадир';
+
+  const headMount = async (data, id, wrap = false) => {
+    // wrap — редактор внутри перетаскиваемой карточки, как в ContentGrid
+    // (article.content-card с draggable): родной drag блока не должен
+    // начинаться из таблицы
+    let card = null;
+    if (wrap) {
+      card = document.createElement('div');
+      card.className = 'content-card';
+      card.setAttribute('draggable', 'true');
+      document.body.appendChild(card);
+    }
+    const hostNode = document.createElement('div');
+    (card ?? document.body).appendChild(hostNode);
+    const rootNode = createRoot(hostNode);
+    const state = { data: null };
+    rootNode.render(
+      createElement(TableEditor, {
+        content: { id, type: 'table', data },
+        noteOffset: 0,
+        onChange: (next) => {
+          state.data = next;
+        },
+      }),
+    );
+    await waitFor(() => Boolean(hostNode.querySelector('.table-editor__table')));
+    // Слушатели жеста перетаскивания ставятся эффектом после первой отрисовки
+    await tick();
+    await tick();
+    return { hostNode, rootNode, state, card };
+  };
+
+  const headTexts = (value) =>
+    value ? value.cells.map((row) => row.map((doc) => table.docToPlainText(doc)).join('|')).join(';') : '';
+  const headCellsOf = (hostNode) => [...hostNode.querySelectorAll('td.table-editor__cell')];
+  const headSelected = (hostNode) =>
+    hostNode.querySelector('td.table-editor__cell.is-selected')?.getAttribute('aria-label') ?? null;
+  const headButton = (hostNode, title) =>
+    [...hostNode.querySelectorAll('.content-editor-form button')].find((node) =>
+      (node.getAttribute('title') ?? '').startsWith(title),
+    ) ?? null;
+  const headMouseDown = (node, options = {}) =>
+    node.dispatchEvent(new dom.window.MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 0, ...options }));
+  const headKey = (node, key, options = {}) =>
+    node.dispatchEvent(new dom.window.KeyboardEvent('keydown', { bubbles: true, cancelable: true, key, ...options }));
+
+  const ins = await headMount(headGrid(), 'table-heads-insert');
+  const insRow = () => headButton(ins.hostNode, 'Добавить строку выше');
+  const insCol = () => headButton(ins.hostNode, 'Добавить столбец слева');
+
+  check(
+    'вставка (live): кнопки «Строка» и «Колонка» активны и объясняют, куда встанет новая',
+    insRow()?.textContent?.trim() === 'Строка' &&
+      insCol()?.textContent?.trim() === 'Колонка' &&
+      insRow()?.title.includes('выше выделенной') === true &&
+      insCol()?.title.includes('слева от выделенного') === true &&
+      insRow()?.disabled === false &&
+      insCol()?.disabled === false,
+    `${insRow()?.title ?? 'кнопки «Строка» нет'} | ${insCol()?.title ?? 'кнопки «Колонка» нет'}`,
+  );
+
+  // Курсор в ячейке 3×2 («Второй») — новая строка встаёт на её место
+  headMouseDown(headCellsOf(ins.hostNode)[7]);
+  await tick();
+  insRow().click();
+  await waitFor(() => Boolean(ins.state.data && ins.state.data.rows === 5));
+  await tick();
+  check(
+    'вставка (live): «Строка» добавляет строку выше активной, прежняя сдвигается вниз (п. 3.1 ТЗ)',
+    ins.state.data.rows === 5 &&
+      headTexts(ins.state.data) === 'Шаг|Срок|Кто;Первый|1 день|Инженер;||;Второй|2 дня|Мастер;Третий|3 дня|Бригадир' &&
+      headCellsOf(ins.hostNode).length === 15,
+    headTexts(ins.state.data),
+  );
+  check(
+    'вставка (live): курсор встал в новую строку, в ту же колонку (п. 3.1 ТЗ)',
+    headSelected(ins.hostNode) === 'Ячейка 3×2',
+    headSelected(ins.hostNode) ?? 'выделения нет',
+  );
+
+  // Отмена вставки: один шаг истории возвращает и строки, и курсор
+  headKey(ins.hostNode.querySelector('.table-editor'), 'z', { ctrlKey: true });
+  await waitFor(() => Boolean(ins.state.data && ins.state.data.rows === 4));
+  await tick();
+  check(
+    'вставка (live): Ctrl+Z убирает новую строку одной операцией и возвращает курсор',
+    ins.state.data.rows === 4 &&
+      headTexts(ins.state.data) === headStart &&
+      headSelected(ins.hostNode) === 'Ячейка 3×2',
+    `${headTexts(ins.state.data)} / ${headSelected(ins.hostNode) ?? 'выделения нет'}`,
+  );
+  ins.rootNode.unmount();
+  await tick();
+
+  const ins2 = await headMount(headGrid(), 'table-heads-range');
+  const ins2Row = () => headButton(ins2.hostNode, 'Добавить строку выше');
+  const ins2Col = () => headButton(ins2.hostNode, 'Добавить столбец слева');
+
+  // Диапазон Shift+кликом по строкам 2–4 (не целиком строки): новая строка — над
+  // верхней выделенной (п. 3.2 ТЗ), курсор — в колонку начала выделения
+  headMouseDown(headCellsOf(ins2.hostNode)[3]);
+  await tick();
+  headMouseDown(headCellsOf(ins2.hostNode)[10], { shiftKey: true });
+  await tick();
+  ins2Row().click();
+  await waitFor(() => Boolean(ins2.state.data && ins2.state.data.rows === 5));
+  await tick();
+  check(
+    'вставка (live): при выделении нескольких строк строка встаёт над верхней выделенной (п. 3.2 ТЗ)',
+    ins2.state.data.rows === 5 &&
+      headTexts(ins2.state.data) ===
+        'Шаг|Срок|Кто;||;Первый|1 день|Инженер;Второй|2 дня|Мастер;Третий|3 дня|Бригадир',
+    headTexts(ins2.state.data),
+  );
+  check(
+    'вставка (live): курсор — в новую строку, в колонку начала выделения',
+    headSelected(ins2.hostNode) === 'Ячейка 2×1',
+    headSelected(ins2.hostNode) ?? 'выделения нет',
+  );
+
+  headKey(ins2.hostNode.querySelector('.table-editor'), 'z', { ctrlKey: true });
+  await waitFor(() => Boolean(ins2.state.data && ins2.state.data.rows === 4));
+  await tick();
+
+  // Курсор в ячейке 1×2 («Срок») — столбец встаёт слева от неё (п. 3.3 ТЗ)
+  headMouseDown(headCellsOf(ins2.hostNode)[1]);
+  await tick();
+  ins2Col().click();
+  await waitFor(() => Boolean(ins2.state.data && ins2.state.data.columns === 4));
+  await tick();
+  check(
+    'вставка (live): «Колонка» добавляет столбец слева от активного (п. 3.3 ТЗ)',
+    ins2.state.data.columns === 4 &&
+      headTexts(ins2.state.data) ===
+        'Шаг||Срок|Кто;Первый||1 день|Инженер;Второй||2 дня|Мастер;Третий||3 дня|Бригадир',
+    headTexts(ins2.state.data),
+  );
+  check(
+    'вставка (live): курсор остаётся на той же координате — это и есть новый пустой столбец',
+    headSelected(ins2.hostNode) === 'Ячейка 1×2',
+    headSelected(ins2.hostNode) ?? 'выделения нет',
+  );
+
+  headKey(ins2.hostNode.querySelector('.table-editor'), 'z', { ctrlKey: true });
+  await waitFor(() => Boolean(ins2.state.data && ins2.state.data.columns === 3));
+  await tick();
+  check(
+    'вставка (live): Ctrl+Z убирает и новый столбец — таблица прежняя',
+    ins2.state.data.columns === 3 &&
+      headTexts(ins2.state.data) === headStart &&
+      headCellsOf(ins2.hostNode).length === 12,
+    headTexts(ins2.state.data),
+  );
+
+  ins2.rootNode.unmount();
+  await tick();
+
+  // Пустая таблица (rows: 0): «Строка» даёт первую строку, курсор — в 1×1
+  const empty = await headMount(
+    { columns: 3, rows: 0, headerRow: true, cells: [], merges: [] },
+    'table-heads-empty',
+  );
+  check(
+    'вставка (live): у пустой таблицы «Строка» активна, а сетки и заголовков нет',
+    Boolean(empty.hostNode.querySelector('.table-editor__empty')) &&
+      empty.hostNode.querySelectorAll('th.table-editor__head').length === 0 &&
+      headButton(empty.hostNode, 'Добавить строку выше')?.disabled === false,
+    JSON.stringify({
+      empty: Boolean(empty.hostNode.querySelector('.table-editor__empty')),
+      heads: empty.hostNode.querySelectorAll('th.table-editor__head').length,
+    }),
+  );
+
+  headButton(empty.hostNode, 'Добавить строку выше').click();
+  await waitFor(() => Boolean(empty.state.data && empty.state.data.rows === 1));
+  await tick();
+  check(
+    'вставка (live): в пустую таблицу добавляется первая строка, курсор — в 1×1',
+    empty.state.data.rows === 1 &&
+      headTexts(empty.state.data) === '||' &&
+      headSelected(empty.hostNode) === 'Ячейка 1×1' &&
+      Boolean(empty.hostNode.querySelector('tbody th.table-editor__head--row')) &&
+      Boolean(empty.hostNode.querySelector('thead th.table-editor__head--col')),
+    headTexts(empty.state.data),
+  );
+
+  empty.rootNode.unmount();
+  await tick();
+
+  // Лимиты таблицы (30 строк, 6 колонок): кнопки вставки гаснут
+  const limit = await headMount(
+    {
+      columns: 6,
+      rows: 30,
+      headerRow: true,
+      cells: Array.from({ length: 30 }, () => Array.from({ length: 6 }, () => headCellDoc(''))),
+      merges: [],
+    },
+    'table-heads-limit',
+  );
+  // Подсказка о размере — вторая на форме: первая принадлежит EditorField
+  const limitHint =
+    [...limit.hostNode.querySelectorAll('.content-field__hint')]
+      .map((node) => node.textContent.trim())
+      .find((text) => text.includes('не больше')) ?? '';
+  check(
+    'вставка (live): на пределе 30×6 кнопки «Строка» и «Колонка» выключены',
+    headButton(limit.hostNode, 'Добавить строку выше')?.disabled === true &&
+      headButton(limit.hostNode, 'Добавить столбец слева')?.disabled === true &&
+      limitHint === '30 × 6 · не больше 30 строк и 6 колонок',
+    limitHint || 'подсказки нет',
+  );
+
+  limit.rootNode.unmount();
+  useTableSelectionStore.setState({ selection: null, handler: null });
+  await tick();
+
+  /* ----- Перетаскивание заголовков указателем ----- */
+
+  const drag = await headMount(headGrid(), 'table-heads-drag');
+  const dragGrid = () => drag.hostNode.querySelector('.table-editor');
+  const dragRows = () => [...drag.hostNode.querySelectorAll('tbody tr')];
+  const dragRowHead = (index) => drag.hostNode.querySelector(`tbody th[data-row="${index}"]`);
+  const dragColHead = (index) => drag.hostNode.querySelector(`thead th[data-column="${index}"]`);
+  const dragGhost = () => document.querySelector('.row-drag-ghost');
+  const dragNotice = () => drag.hostNode.querySelector('.table-editor__notice')?.textContent.trim() ?? '';
+  // Вежливая область для скринридера — рядом с сеткой, а не внутри неё
+  const dragLive = () => drag.hostNode.querySelector('.visually-hidden[role="status"]');
+
+  // Строки — по 50 px от 100 (центр i-й — rowCenter(i)), столбцы — по 120 px
+  // от 100: середина j-го столбца 160 + j * 120
+  stubRowRects(drag.hostNode, 'tbody tr');
+  const colCenter = (index) => 160 + index * 120;
+  [...drag.hostNode.querySelectorAll('thead th[data-column]')].forEach((cell, index) => {
+    const left = 100 + index * 120;
+    cell.getBoundingClientRect = () => {
+      const rect = { top: 40, bottom: 70, left, right: left + 120, width: 120, height: 30, x: left, y: 40 };
+      rect.toJSON = () => rect;
+      return rect;
+    };
+  });
+
+  // Строку 3 («Второй») ведут за номер: сдвиг на 5 px берёт её, сдвиг на 8 px
+  // уже ищет место вставки, над строкой 2 оно «до» (первая половина строки)
+  dragRowHead(2).dispatchEvent(pointerEvent('pointerdown', { x: 12, y: rowCenter(2), pointerId: 11 }));
+  document.dispatchEvent(pointerEvent('pointermove', { x: 12, y: rowCenter(2) + 8, pointerId: 11 }));
+  await waitFor(() => Boolean(dragGhost()));
+  // Классы строки и body ставит эффект после перерисовки — ждём кадр
+  await tick();
+  check(
+    'перетаскивание (live): сдвиг берёт строку — призрак «Строка 3», подсветка и body.row-dragging',
+    dragGhost()?.textContent === 'Строка 3' &&
+      dragGhost()?.getAttribute('aria-hidden') === 'true' &&
+      dragGhost()?.style.left === '12px' &&
+      dragGhost()?.style.top === `${rowCenter(2) + 8}px` &&
+      dragRows()[2].classList.contains('is-dragging') &&
+      document.body.classList.contains('row-dragging'),
+    `${dragGhost()?.textContent ?? 'призрака нет'} / ${dragRows()[2].className} / ${document.body.className}`,
+  );
+
+  document.dispatchEvent(pointerEvent('pointermove', { x: 12, y: 160, pointerId: 11 }));
+  await tick();
+  check(
+    'перетаскивание (live): над строкой 2 — линия места вставки, призрак едет за указателем',
+    dragRows()[1].classList.contains('is-drop-before') &&
+      dragGhost()?.style.top === '160px' &&
+      dragGhost()?.style.left === '12px',
+    `${dragRows()[1].className} / ${dragGhost()?.style.top ?? 'призрака нет'}`,
+  );
+
+  document.dispatchEvent(pointerEvent('pointerup', { x: 12, y: 160, pointerId: 11 }));
+  await waitFor(() => Boolean(drag.state.data && headTexts(drag.state.data).startsWith('Шаг|Срок|Кто;Второй')));
+  await tick();
+  check(
+    'перетаскивание (live): бросок переставляет строки — «Второй» встаёт на место 2',
+    headTexts(drag.state.data) ===
+      'Шаг|Срок|Кто;Второй|2 дня|Мастер;Первый|1 день|Инженер;Третий|3 дня|Бригадир' &&
+      drag.state.data.rows === 4,
+    headTexts(drag.state.data),
+  );
+  check(
+    'перетаскивание (live): после броска призрака нет, подсветка и body.row-dragging сняты',
+    !dragGhost() &&
+      !document.body.classList.contains('row-dragging') &&
+      !dragGrid().querySelector('.is-dragging') &&
+      !dragGrid().querySelector('.is-drop-before'),
+    `${Boolean(dragGhost())} / ${document.body.className} / ${dragGrid().querySelectorAll('.is-dragging').length}`,
+  );
+  check(
+    'перетаскивание (live): сообщение о перестановке и курсор в переставленной строке (п. 5 ТЗ)',
+    dragNotice() === 'Строка 3 переставлена на место 2' &&
+      dragGrid().querySelector('.is-selected')?.getAttribute('aria-label') === 'Ячейка 2×1',
+    `${dragNotice() || 'сообщения нет'} / ${dragGrid().querySelector('.is-selected')?.getAttribute('aria-label') ?? 'выделения нет'}`,
+  );
+
+  headKey(dragGrid(), 'z', { ctrlKey: true });
+  await waitFor(() => Boolean(drag.state.data && headTexts(drag.state.data) === headStart));
+  await tick();
+  check(
+    'перетаскивание (live): Ctrl+Z возвращает порядок строк одной операцией',
+    headTexts(drag.state.data) === headStart,
+    headTexts(drag.state.data),
+  );
+
+  // Столбец C ведут за букву влево: у столбца A линия «до» — бросок ставит C первым
+  dragColHead(2).dispatchEvent(pointerEvent('pointerdown', { x: colCenter(2), y: 55, pointerId: 12 }));
+  document.dispatchEvent(pointerEvent('pointermove', { x: colCenter(2) - 10, y: 55, pointerId: 12 }));
+  await waitFor(() => Boolean(dragGhost()));
+  check(
+    'перетаскивание (live): столбец берётся за букву — призрак «Столбец C» и подсветка столбца',
+    dragGhost()?.textContent === 'Столбец C' &&
+      dragColHead(2).classList.contains('is-dragging') &&
+      dragGrid().querySelectorAll('td.table-editor__cell.is-dragging').length === 4,
+    `${dragGhost()?.textContent ?? 'призрака нет'} / ${dragGrid().querySelectorAll('td.is-dragging').length}`,
+  );
+
+  document.dispatchEvent(pointerEvent('pointermove', { x: 110, y: 55, pointerId: 12 }));
+  await tick();
+  check(
+    'перетаскивание (live): слева от столбца A линия места вставки и у заголовка, и у ячеек',
+    dragColHead(0).classList.contains('is-drop-before') &&
+      dragGrid().querySelectorAll('td.table-editor__cell.is-drop-before').length === 4,
+    dragColHead(0).className,
+  );
+
+  document.dispatchEvent(pointerEvent('pointerup', { x: 110, y: 55, pointerId: 12 }));
+  await waitFor(() => Boolean(drag.state.data && headTexts(drag.state.data).startsWith('Кто|Шаг|Срок')));
+  await tick();
+  check(
+    'перетаскивание (live): бросок переставляет столбцы — «C» встаёт первым',
+    headTexts(drag.state.data) ===
+      'Кто|Шаг|Срок;Инженер|Первый|1 день;Мастер|Второй|2 дня;Бригадир|Третий|3 дня' &&
+      drag.state.data.columns === 3,
+    headTexts(drag.state.data),
+  );
+  check(
+    'перетаскивание (live): сообщение о столбце и курсор в переставленном столбце (п. 5 ТЗ)',
+    dragNotice() === 'Столбец C переставлен на место 1' &&
+      /^Ячейка \d+×1$/.test(dragGrid().querySelector('.is-selected')?.getAttribute('aria-label') ?? ''),
+    `${dragNotice() || 'сообщения нет'} / ${dragGrid().querySelector('.is-selected')?.getAttribute('aria-label') ?? 'выделения нет'}`,
+  );
+
+  headKey(dragGrid(), 'z', { ctrlKey: true });
+  await waitFor(() => Boolean(drag.state.data && headTexts(drag.state.data) === headStart));
+  await tick();
+  check(
+    'перетаскивание (live): Ctrl+Z возвращает порядок столбцов и текст ячеек',
+    headTexts(drag.state.data) === headStart && drag.state.data.columns === 3,
+    headTexts(drag.state.data),
+  );
+
+  /* ----- Доступность и клавиатура ----- */
+
+  const headHintId = dragRowHead(0)?.getAttribute('aria-describedby') ?? null;
+  const headHint = headHintId ? drag.hostNode.querySelector(`[id="${headHintId}"]`) : null;
+  check(
+    'заголовки (live): сетка — role="group" с подписью «Таблица 4×3»',
+    dragGrid().getAttribute('role') === 'group' && dragGrid().getAttribute('aria-label') === 'Таблица 4×3',
+    `${dragGrid().getAttribute('role')} / ${dragGrid().getAttribute('aria-label')}`,
+  );
+  check(
+    'заголовки (live): подсказка о перестановке связана с заголовками через aria-describedby',
+    Boolean(headHintId) &&
+      headHint?.textContent.trim().startsWith('Заголовок строки или столбца в фокусе') === true &&
+      dragColHead(0)?.getAttribute('aria-describedby') === headHintId &&
+      dragRowHead(0)?.getAttribute('title')?.includes('Перетащите') === true &&
+      dragColHead(0)?.getAttribute('title')?.includes('Перетащите') === true &&
+      dragRowHead(0)?.getAttribute('tabindex') === '0',
+    `${headHintId ?? 'нет aria-describedby'} / ${headHint?.textContent.trim().slice(0, 40) ?? 'нет подсказки'}`,
+  );
+  check(
+    'заголовки (live): для программ чтения с экрана есть вежливая область role="status"',
+    Boolean(dragLive()) && dragLive().getAttribute('aria-live') === 'polite',
+    dragLive()?.outerHTML.slice(0, 60) ?? 'области нет',
+  );
+
+  // Пробел берёт строку 1, стрелки вниз ведут её без истории (предпросмотр),
+  // Enter фиксирует перестановку и кладёт в историю один снимок «как было»
+  dragRowHead(0).focus();
+  headKey(dragRowHead(0), ' ');
+  await tick();
+  check(
+    'клавиатура (live): пробел берёт строку — подсветка is-grabbed и подсказка в role="status"',
+    dragRowHead(0)?.classList.contains('is-grabbed') === true &&
+      dragLive()?.textContent.includes('Строка взята') === true &&
+      document.activeElement === dragRowHead(0),
+    `${dragRowHead(0)?.className} / ${dragLive()?.textContent ?? 'области нет'}`,
+  );
+
+  headKey(dragRowHead(0), 'ArrowDown');
+  await tick();
+  check(
+    'клавиатура (live): стрелка вниз двигает строку сразу — порядок и «Позиция 2 из 4» (п. 4.1 ТЗ)',
+    headTexts(drag.state.data).startsWith('Первый|1 день|Инженер;Шаг|Срок|Кто') &&
+      dragRowHead(1)?.classList.contains('is-grabbed') === true &&
+      dragLive()?.textContent === 'Позиция 2 из 4' &&
+      document.activeElement === dragRowHead(1),
+    `${dragLive()?.textContent ?? 'области нет'} / ${headTexts(drag.state.data)}`,
+  );
+
+  headKey(dragRowHead(1), 'ArrowDown');
+  await tick();
+  check(
+    'клавиатура (live): второй шаг вниз — строка на позиции 3 из 4',
+    headTexts(drag.state.data) ===
+      'Первый|1 день|Инженер;Второй|2 дня|Мастер;Шаг|Срок|Кто;Третий|3 дня|Бригадир' &&
+      dragLive()?.textContent === 'Позиция 3 из 4' &&
+      dragRowHead(2)?.classList.contains('is-grabbed') === true,
+    `${dragLive()?.textContent ?? 'области нет'} / ${headTexts(drag.state.data)}`,
+  );
+
+  headKey(dragRowHead(2), 'Enter');
+  await tick();
+  check(
+    'клавиатура (live): Enter фиксирует перестановку — сообщение, фокус на месте, подсказка очищена',
+    dragNotice() === 'Строка 1 переставлена на место 3' &&
+      dragLive()?.textContent === '' &&
+      dragRowHead(2)?.classList.contains('is-grabbed') === false &&
+      document.activeElement === dragRowHead(2) &&
+      headTexts(drag.state.data).startsWith('Первый|1 день|Инженер;Второй|2 дня|Мастер;Шаг|Срок|Кто'),
+    `${dragNotice() || 'сообщения нет'} / ${dragLive()?.textContent ?? 'области нет'} / ${document.activeElement?.tagName}`,
+  );
+
+  headKey(dragGrid(), 'z', { ctrlKey: true });
+  await waitFor(() => Boolean(drag.state.data && headTexts(drag.state.data) === headStart));
+  await tick();
+  check(
+    'клавиатура (live): Ctrl+Z отменяет перестановку целиком, одним шагом истории',
+    headTexts(drag.state.data) === headStart,
+    headTexts(drag.state.data),
+  );
+
+  // Esc возвращает порядок, бывший до «взятия», и фокус на прежний заголовок
+  dragRowHead(1).focus();
+  headKey(dragRowHead(1), 'Enter');
+  await tick();
+  headKey(dragRowHead(1), 'ArrowUp');
+  await tick();
+  const escPreview = headTexts(drag.state.data);
+  headKey(dragRowHead(0), 'Escape');
+  await tick();
+  check(
+    'клавиатура (live): Esc возвращает порядок до «взятия» и фокус на прежнем заголовке',
+    escPreview.startsWith('Первый|1 день|Инженер;Шаг') &&
+      headTexts(drag.state.data) === headStart &&
+      document.activeElement === dragRowHead(1) &&
+      !dragGrid().querySelector('.is-grabbed'),
+    `${escPreview} → ${headTexts(drag.state.data)} / ${document.activeElement?.tagName ?? 'фокуса нет'}`,
+  );
+
+  /* ----- Тач: долгое нажатие вместо сдвига ----- */
+
+  // До долгого нажатия палец листает таблицу: сдвиг больше 10 px — это
+  // прокрутка (п. 4.3 ТЗ), заголовок не берётся даже по прошествии 350 мс
+  dragRowHead(1).dispatchEvent(
+    pointerEvent('pointerdown', { x: 12, y: rowCenter(1), pointerId: 21, pointerType: 'touch' }),
+  );
+  await tick();
+  document.dispatchEvent(
+    pointerEvent('pointermove', { x: 12, y: rowCenter(1) + 14, pointerId: 21, pointerType: 'touch' }),
+  );
+  await new Promise((resolve) => setTimeout(resolve, 420));
+  check(
+    'тач (live): сдвиг больше 10 px до долгого нажатия — прокрутка, а не перестановка (п. 4.3 ТЗ)',
+    !dragGhost() && !dragGrid().querySelector('.is-dragging') && headTexts(drag.state.data) === headStart,
+    `${Boolean(dragGhost())} / ${headTexts(drag.state.data)}`,
+  );
+
+  // Долгое нажатие 350 мс берёт строку 2 без сдвига; дальше палец ведёт её так
+  // же, как мышь
+  dragRowHead(1).dispatchEvent(
+    pointerEvent('pointerdown', { x: 12, y: rowCenter(1), pointerId: 22, pointerType: 'touch' }),
+  );
+  await tick();
+  const pressBeforeLongPress = Boolean(dragGhost());
+  await new Promise((resolve) => setTimeout(resolve, 420));
+  await waitFor(() => Boolean(dragGhost()));
+  check(
+    'тач (live): долгое нажатие 350 мс берёт строку — призрак появляется без сдвига',
+    !pressBeforeLongPress &&
+      dragGhost()?.textContent === 'Строка 2' &&
+      dragRows()[1].classList.contains('is-dragging'),
+    `${pressBeforeLongPress} / ${dragGhost()?.textContent ?? 'призрака нет'}`,
+  );
+
+  document.dispatchEvent(pointerEvent('pointermove', { x: 12, y: 110, pointerId: 22, pointerType: 'touch' }));
+  await tick();
+  check(
+    'тач (live): после «взятия» палец ведёт строку — линия места вставки над первой строкой',
+    dragRows()[0].classList.contains('is-drop-before'),
+    dragRows()[0].className,
+  );
+
+  document.dispatchEvent(pointerEvent('pointerup', { x: 12, y: 110, pointerId: 22, pointerType: 'touch' }));
+  await waitFor(() => Boolean(drag.state.data && headTexts(drag.state.data).startsWith('Первый|1 день|Инженер;Шаг')));
+  await tick();
+  const touchMoved = 'Первый|1 день|Инженер;Шаг|Срок|Кто;Второй|2 дня|Мастер;Третий|3 дня|Бригадир';
+  check(
+    'тач (live): бросок пальцем переставляет строку — «Первый» встаёт первым, призрак снят',
+    headTexts(drag.state.data) === touchMoved &&
+      !dragGhost() &&
+      !document.body.classList.contains('row-dragging'),
+    headTexts(drag.state.data),
+  );
+
+  // Прерванный жест (pointercancel — телефон начал прокрутку) порядок не меняет
+  dragRowHead(0).dispatchEvent(pointerEvent('pointerdown', { x: 12, y: rowCenter(0), pointerId: 23 }));
+  document.dispatchEvent(pointerEvent('pointermove', { x: 12, y: rowCenter(0) + 10, pointerId: 23 }));
+  await waitFor(() => Boolean(dragGhost()));
+  document.dispatchEvent(pointerEvent('pointercancel', { x: 12, y: rowCenter(0) + 10, pointerId: 23 }));
+  await tick();
+  check(
+    'перетаскивание (live): pointercancel отменяет бросок — порядок прежний, призрак и подсветка сняты',
+    !dragGhost() &&
+      !document.body.classList.contains('row-dragging') &&
+      !dragGrid().querySelector('.is-dragging') &&
+      headTexts(drag.state.data) === touchMoved,
+    `${Boolean(dragGhost())} / ${headTexts(drag.state.data)}`,
+  );
+
+  drag.rootNode.unmount();
+  useTableSelectionStore.setState({ selection: null, handler: null });
+  await tick();
+
+  /* ----- Нажатие на заголовок: весь столбец или вся строка ----- */
+
+  // Как в Google Таблицах: нажал на букву B — выделился весь столбец B (и его
+  // буква подсвечена), нажал на номер строки — выделилась вся строка. С этим
+  // выделением работают счётчик и панель инструментов
+  const pick = await headMount(headGrid(), 'table-heads-select');
+  const pickGrid = () => pick.hostNode.querySelector('.table-editor');
+  const pickColHead = (index) => pick.hostNode.querySelector(`thead th[data-column="${index}"]`);
+  const pickRowHead = (index) => pick.hostNode.querySelector(`tbody th[data-row="${index}"]`);
+  const pickCells = () => [...pick.hostNode.querySelectorAll('td.table-editor__cell')];
+  const pickSelected = () =>
+    pickCells()
+      .filter((node) => node.classList.contains('is-selected'))
+      .map((node) => node.getAttribute('aria-label'))
+      .join(',');
+  const pickCounter = () => pick.hostNode.querySelector('.table-editor__counter')?.textContent.trim() ?? '';
+
+  pickColHead(1).dispatchEvent(pointerEvent('pointerdown', { x: colCenter(1), y: 55, pointerId: 41 }));
+  await tick();
+  check(
+    'заголовок (live): нажатие на букву B выделяет весь столбец B, буква подсвечена',
+    pickSelected() === 'Ячейка 1×2,Ячейка 2×2,Ячейка 3×2,Ячейка 4×2' &&
+      pickColHead(1).classList.contains('is-active') === true &&
+      pickColHead(0).classList.contains('is-active') === false &&
+      pickCounter() === 'Выбрано 4 ячейки',
+    `${pickSelected() || 'выделения нет'} / ${pickColHead(1).className} / ${pickCounter() || 'счётчика нет'}`,
+  );
+  document.dispatchEvent(pointerEvent('pointerup', { x: colCenter(1), y: 55, pointerId: 41 }));
+  await tick();
+
+  pickRowHead(2).dispatchEvent(pointerEvent('pointerdown', { x: 12, y: rowCenter(2), pointerId: 42 }));
+  await tick();
+  check(
+    'заголовок (live): нажатие на номер строки выделяет всю строку, номер подсвечен',
+    pickSelected() === 'Ячейка 3×1,Ячейка 3×2,Ячейка 3×3' &&
+      pickRowHead(2).classList.contains('is-active') === true &&
+      pickRowHead(0).classList.contains('is-active') === false &&
+      pickCounter() === 'Выбрано 3 ячейки',
+    `${pickSelected() || 'выделения нет'} / ${pickRowHead(2).className} / ${pickCounter() || 'счётчика нет'}`,
+  );
+  document.dispatchEvent(pointerEvent('pointerup', { x: 12, y: rowCenter(2), pointerId: 42 }));
+  await tick();
+
+  // По ТЗ заголовок не тянется, пока ячейка открыта (курсор в Tiptap), но
+  // нажатие на заголовок и есть выход из ячейки: она закрывается, столбец
+  // выделяется — и в этом же нажатии его уже можно тащить. jsdom не знает
+  // раскладки: ProseMirror просит у узлов прямоугольники символов
+  // (getClientRects), когда открытая ячейка ставит курсор в конец, — без них
+  // его scrollIntoView падает. Даём ему ненулевой прямоугольник
+  if (!dom.window.Node.prototype.getClientRects) {
+    const box = { top: 0, left: 0, bottom: 1, right: 1, width: 1, height: 1, x: 0, y: 0 };
+    dom.window.Node.prototype.getClientRects = () => [{ ...box }];
+  }
+  headMouseDown(pickCells()[1]);
+  pickGrid().dispatchEvent(new dom.window.MouseEvent('mouseup', { bubbles: true, cancelable: true, button: 0 }));
+  await waitFor(() => Boolean(pick.hostNode.querySelector('td.table-editor__cell.is-editing')));
+  const cellWasOpen = Boolean(pick.hostNode.querySelector('td.table-editor__cell.is-editing'));
+
+  stubRowRects(pick.hostNode, 'tbody tr');
+  [...pick.hostNode.querySelectorAll('thead th[data-column]')].forEach((cell, index) => {
+    const left = 100 + index * 120;
+    cell.getBoundingClientRect = () => {
+      const rect = { top: 40, bottom: 70, left, right: left + 120, width: 120, height: 30, x: left, y: 40 };
+      rect.toJSON = () => rect;
+      return rect;
+    };
+  });
+
+  pickColHead(0).dispatchEvent(pointerEvent('pointerdown', { x: colCenter(0), y: 55, pointerId: 43 }));
+  await tick();
+  document.dispatchEvent(pointerEvent('pointermove', { x: colCenter(0) + 8, y: 55, pointerId: 43 }));
+  await waitFor(() => Boolean(document.querySelector('.row-drag-ghost')));
+  check(
+    'заголовок (live): нажатие на заголовок закрывает открытую ячейку и тем же нажатием берёт столбец',
+    cellWasOpen &&
+      !pick.hostNode.querySelector('td.table-editor__cell.is-editing') &&
+      document.querySelector('.row-drag-ghost')?.textContent === 'Столбец A' &&
+      pickSelected() === 'Ячейка 1×1,Ячейка 2×1,Ячейка 3×1,Ячейка 4×1',
+    `${cellWasOpen} / ${document.querySelector('.row-drag-ghost')?.textContent ?? 'призрака нет'} / ${pickSelected()}`,
+  );
+  document.dispatchEvent(pointerEvent('pointermove', { x: colCenter(1), y: 55, pointerId: 43 }));
+  await tick();
+  document.dispatchEvent(pointerEvent('pointerup', { x: colCenter(1), y: 55, pointerId: 43 }));
+  await waitFor(() => Boolean(pick.state.data && headTexts(pick.state.data).startsWith('Срок|Шаг|Кто')));
+  await tick();
+  check(
+    'заголовок (live): бросок этого же нажатия переставляет столбец A на место 2',
+    headTexts(pick.state.data) ===
+      'Срок|Шаг|Кто;1 день|Первый|Инженер;2 дня|Второй|Мастер;3 дня|Третий|Бригадир',
+    headTexts(pick.state.data),
+  );
+
+  pick.rootNode.unmount();
+  useTableSelectionStore.setState({ selection: null, handler: null });
+  await tick();
+
+  /* ----- Блок (карточка) не перетаскивается из таблицы ----- */
+
+  // Фрагмент в ContentGrid — карточка с draggable: родной drag с заголовка
+  // увозил бы всю таблицу вместо перестановки столбца (Chromium шлёт
+  // pointercancel — и жест столбца умирает, не начавшись). Монтируем редактор
+  // внутрь такого же перетаскиваемого предка
+  const block = await headMount(headGrid(), 'table-heads-block', true);
+  const blockColHead = (index) => block.hostNode.querySelector(`thead th[data-column="${index}"]`);
+  const blockGhost = () => document.querySelector('.row-drag-ghost');
+
+  stubRowRects(block.hostNode, 'tbody tr');
+  [...block.hostNode.querySelectorAll('thead th[data-column]')].forEach((cell, index) => {
+    const left = 100 + index * 120;
+    cell.getBoundingClientRect = () => {
+      const rect = { top: 40, bottom: 70, left, right: left + 120, width: 120, height: 30, x: left, y: 40 };
+      rect.toJSON = () => rect;
+      return rect;
+    };
+  });
+
+  blockColHead(2).dispatchEvent(pointerEvent('pointerdown', { x: colCenter(2), y: 55, pointerId: 51 }));
+  await tick();
+  check(
+    'блок (live): пока кнопка нажата на букве C, карточка не тянется родным drag',
+    block.card.draggable === false,
+    `draggable=${block.card.draggable}`,
+  );
+
+  // Даже если браузер всё же начнёт родной drag блока (dragstart приходит на
+  // карточку, а не на заголовок), перехват на документе его гасит: призрак
+  // блока не мелькнёт, а жест столбца не умрёт от pointercancel
+  const blockedDrag = new dom.window.Event('dragstart', { bubbles: true, cancelable: true });
+  block.card.dispatchEvent(blockedDrag);
+  await tick();
+  check(
+    'блок (live): dragstart из таблицы погашен на перехвате',
+    blockedDrag.defaultPrevented === true,
+    `defaultPrevented=${blockedDrag.defaultPrevented}`,
+  );
+
+  document.dispatchEvent(pointerEvent('pointermove', { x: colCenter(2) - 10, y: 55, pointerId: 51 }));
+  await waitFor(() => Boolean(blockGhost()));
+  // Подсветку столбца ставит перерисовка после взятия — ждём кадр
+  await tick();
+  check(
+    'блок (live): из того же нажатия столбец C спокойно берётся — призрак и подсветка столбца',
+    blockGhost()?.textContent === 'Столбец C' &&
+      block.hostNode.querySelectorAll('td.table-editor__cell.is-dragging').length === 4,
+    `${blockGhost()?.textContent ?? 'призрака нет'} / ${block.hostNode.querySelectorAll('td.is-dragging').length}`,
+  );
+
+  document.dispatchEvent(pointerEvent('pointermove', { x: 110, y: 55, pointerId: 51 }));
+  await tick();
+  document.dispatchEvent(pointerEvent('pointerup', { x: 110, y: 55, pointerId: 51 }));
+  await waitFor(() => Boolean(block.state.data && headTexts(block.state.data).startsWith('Кто|Шаг|Срок')));
+  await tick();
+  check(
+    'блок (live): столбец C встаёт первым — таблица на месте, блок не уехал',
+    blockGhost() === null &&
+      headTexts(block.state.data) ===
+        'Кто|Шаг|Срок;Инженер|Первый|1 день;Мастер|Второй|2 дня;Бригадир|Третий|3 дня',
+    headTexts(block.state.data),
+  );
+  check(
+    'блок (live): после отпускания кнопки карточку снова можно тащить',
+    block.card.draggable === true,
+    `draggable=${block.card.draggable}`,
+  );
+
+  // С шапки карточки (вне таблицы) блок по-прежнему перетаскивается: гасим
+  // родной drag только из таблицы
+  const cardDrag = new dom.window.Event('dragstart', { bubbles: true, cancelable: true });
+  block.card.dispatchEvent(cardDrag);
+  check(
+    'блок (live): dragstart с шапки карточки не погашен — блок тащится как раньше',
+    cardDrag.defaultPrevented === false,
+    `defaultPrevented=${cardDrag.defaultPrevented}`,
+  );
+
+  // Правая кнопка мыши родного drag не начинает: её контекстное меню не должно
+  // оставлять карточку без перетаскивания
+  blockColHead(0).dispatchEvent(pointerEvent('pointerdown', { x: colCenter(0), y: 55, pointerId: 52, button: 2 }));
+  await tick();
+  const rightButtonDraggable = block.card.draggable;
+  document.dispatchEvent(pointerEvent('pointerup', { x: colCenter(0), y: 55, pointerId: 52, button: 2 }));
+  await tick();
+  check(
+    'блок (live): нажатие правой кнопкой не выключает drag карточки',
+    rightButtonDraggable === true && block.card.draggable === true,
+    `во время нажатия draggable=${rightButtonDraggable}, после=${block.card.draggable}`,
+  );
+
+  block.rootNode.unmount();
+  block.card.remove();
+  useTableSelectionStore.setState({ selection: null, handler: null });
   await tick();
 } finally {
   await vite.close();

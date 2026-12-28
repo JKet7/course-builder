@@ -7,6 +7,7 @@ import LinksGroup from './LinksGroup.jsx';
 import ListGroup from './ListGroup.jsx';
 import NoteGroup from './NoteGroup.jsx';
 import TextStyleGroup from './TextStyleGroup.jsx';
+import { useCellCommands } from './useCellCommands.js';
 
 /**
  * Панель инструментов редактора (одна на блок, закреплена сверху).
@@ -19,6 +20,9 @@ import TextStyleGroup from './TextStyleGroup.jsx';
 export default function Toolbar({ editor, onAddContent, types }) {
   const [, forceUpdate] = useReducer((value) => value + 1, 0);
   const toolbarRef = useRef(null);
+  // Панель работает и без активного редактора, пока в таблице выделено
+  // несколько ячеек (ТЗ «Общее редактирование нескольких ячеек таблицы», п. 6)
+  const { ready } = useCellCommands(editor);
 
   // Тулбар во всю ширину строки, поэтому закреплённые панели содержания
   // (теория, тест, глоссарий) должны отступать ещё и на его высоту — иначе при
@@ -83,7 +87,7 @@ export default function Toolbar({ editor, onAddContent, types }) {
       <LinksGroup editor={editor} />
       <NoteGroup editor={editor} />
 
-      {!editor && <span className="toolbar__hint">Нет активного текстового поля</span>}
+      {!ready && <span className="toolbar__hint">Нет активного текстового поля</span>}
     </div>
   );
 }

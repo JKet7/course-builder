@@ -12,7 +12,13 @@ import {
   setChecklistItemChecked,
 } from '../../utils/checklistProgress.js';
 import { safeCodeText } from '../../utils/code.js';
-import { BORDER_MARK_TYPE, borderStyle, fragmentBorder, fragmentCardBorder } from '../../utils/border.js';
+import {
+  BORDER_MARK_TYPE,
+  borderProps,
+  borderStyle,
+  fragmentBorder,
+  fragmentCardBorder,
+} from '../../utils/border.js';
 import {
   cardHasContent,
   cardHeaderStyle,
@@ -264,18 +270,24 @@ function EmptyHint({ children }) {
  * только рамку. Фон, градиент, прозрачность, цвет текста и рамка — те же, что
  * в редакторе (utils/fill.js, utils/border.js). Без заливки и рамки обёртки
  * нет: разметка остаётся прежней.
+ *
+ * Рамка по сторонам (ТЗ «Рамка по отдельным сторонам», п. 3.3): полная рамка
+ * остаётся инлайновым border, частичная приходит классами .border-partial--*
+ * и переменными --border-* (borderProps) — полосы со скруглёнными концами
+ * рисуют псевдоэлементы (styles/globals.css).
  */
 function FragmentFill({ data, modifier = '', children }) {
   const dark = useFillDark();
   const borderDark = useBorderDark();
-  const style = {
-    ...fillStyle(fragmentFill(data), { dark }),
-    ...borderStyle(fragmentBorder(data), { dark: borderDark }),
-  };
+  const frame = borderProps(fragmentBorder(data), {
+    dark: borderDark,
+    baseClassName: `content-fill${modifier ? ` ${modifier}` : ''}`,
+  });
+  const style = { ...fillStyle(fragmentFill(data), { dark }), ...frame.style };
   if (Object.keys(style).length === 0) return children;
 
   return (
-    <div className={`content-fill${modifier ? ` ${modifier}` : ''}`} style={style}>
+    <div className={frame.className} style={style}>
       {children}
     </div>
   );
@@ -495,6 +507,16 @@ function AudioView({ data }) {
  * таблицу, поэтому вокруг всей таблицы рисуется плашка FragmentFill, а ячейки
  * и диапазоны ячеек рамкой не обводятся. У таблицы data.fill пустая (заливка
  * ячеек — в cellFills), так что плашка несёт только рамку.
+ *
+ * Пустая таблица (ТЗ «Удалить строку», п. 3.4): строк нет (rows: 0) — вместо
+ * тела выводится подсказка «Таблица пуста», как у медиа без источника; рамка
+ * фрагмента при этом остаётся на месте.
+ *
+ * Заголовков строк (1…N) и столбцов (A, B, C…) и перетаскивания за них здесь
+ * нет (ТЗ «Перетаскивание», п. 4.1): это ручки редактора (TableEditor). Чтение
+ * и печать рисуют ту же таблицу по новому порядку cells/merges — строка 0
+ * остаётся заголовком, если headerRow, но ручек и подсветки перестановки в
+ * разметке нет вовсе.
  */
 function TableView({ data, noteOffset = 0, onLinkClick }) {
   const { tip, openTip, closeTip } = useNoteTip();
@@ -516,6 +538,11 @@ function TableView({ data, noteOffset = 0, onLinkClick }) {
   return (
     <FragmentFill data={data}>
       <div className="content-table-wrap">
+        {/* Пустая таблица (ТЗ «Удалить строку», п. 3.4): последнюю строку удалить
+            можно, поэтому без строк остаётся пустое состояние — как у медиа без
+            источника («Аудио не добавлено») */}
+        {cells.length === 0 && <p className="content-empty">Таблица пуста</p>}
+        {cells.length > 0 && (
         <table className="content-table">
         <tbody>
           {cells.map((row, rowIndex) => (
@@ -559,6 +586,7 @@ function TableView({ data, noteOffset = 0, onLinkClick }) {
           ))}
         </tbody>
         </table>
+        )}
 
         {tip && <NoteTip tip={tip} onClose={closeTip} />}
       </div>
@@ -857,9 +885,13 @@ function CardView({
     running += countContentNotes(item);
   }
 
+  // Рамка карточки-контейнера (data.border): полная — инлайновым border,
+  // частичная — классами .border-partial--* и переменными --border-* (п. 3.3
+  // ТЗ), полосы рисуют псевдоэлементы — заливка не обрезается
+  const frame = borderProps(fragmentBorder(data), { dark: borderDark });
   const style = {
     ...fillStyle(fragmentFill(data), { dark: fillDark }),
-    ...borderStyle(fragmentBorder(data), { dark: borderDark }),
+    ...frame.style,
   };
 
   // Шапка (подзадача 1 ТЗ): по умолчанию залита цветом темы, текст — по
@@ -875,7 +907,9 @@ function CardView({
 
   return (
     <div
-      className={`card-block${collapsed ? ' card-block--collapsed' : ''}`}
+      className={['card-block', collapsed ? 'card-block--collapsed' : '', frame.className]
+        .filter(Boolean)
+        .join(' ')}
       data-card-depth={cardDepth}
       style={style}
     >
@@ -916,20 +950,23 @@ function CardView({
                 {row.items.map((item, index) => {
                   const offset = offsets.get(item.id) ?? noteOffset;
                   const found = highlightContentId === item.id;
-                  const frame = borderStyle(fragmentCardBorder(item.data), { dark: borderDark });
+                  // Своя рамка вложенного фрагмента (data.cardBorder): полная —
+                  // инлайновым border, частичная — классами .border-partial--*
+                  const cellFrame = borderProps(fragmentCardBorder(item.data), { dark: borderDark });
 
                   return (
                     <div
                       key={item.id}
                       className={[
                         'card-block__cell',
-                        Object.keys(frame).length > 0 ? 'card-block__cell--bordered' : '',
+                        Object.keys(cellFrame.style).length > 0 ? 'card-block__cell--bordered' : '',
                         found ? 'card-block__cell--found' : '',
+                        cellFrame.className,
                       ]
                         .filter(Boolean)
                         .join(' ')}
                       data-content-id={item.id}
-                      style={{ gridColumn: `span ${row.spans[index]}`, ...frame }}
+                      style={{ gridColumn: `span ${row.spans[index]}`, ...cellFrame.style }}
                     >
                       {renderContent ? (
                         renderContent(item, offset)

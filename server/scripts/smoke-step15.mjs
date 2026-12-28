@@ -169,7 +169,7 @@ await prisma.theoryContent.createMany({
         header: { icon: 'book', showToggle: true },
         padding: 24,
         fill: { color: '#FFE9A8', color2: '', direction: 'down', opacity: 100 },
-        border: { color: '#4B3F9E', width: 2, radius: 12, style: 'dashed' },
+        border: { color: '#4B3F9E', width: 2, radius: 12, style: 'dashed', sides: ['left'] },
         cardBorder: emptyBorder,
         contents: [
           { id: 'p1', type: 'text', width: 100, data: textDoc('Текст в карточке') },
@@ -479,6 +479,11 @@ check(
     cardDoc?.data?.border?.width === 2 &&
     cardDoc?.data?.cardBorder?.style === 'solid',
   { fill: cardDoc?.data?.fill, border: cardDoc?.data?.border, cardBorder: cardDoc?.data?.cardBorder },
+);
+check(
+  'карточка: стороны рамки sides доехали до печати (частичная рамка)',
+  cardDoc?.data?.border?.sides?.join(',') === 'left' && cardDoc?.data?.border?.color === '#4B3F9E',
+  { border: cardDoc?.data?.border },
 );
 check(
   'карточка: текст внутри сохранён',

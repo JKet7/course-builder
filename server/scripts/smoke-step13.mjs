@@ -779,7 +779,9 @@ const cardArchive = buildArchive(
                     },
                   ],
                   fill: { color: '#FFF3BF' },
-                  border: { color: '#4B3F9E', width: 2, style: 'solid' },
+                  // Рамка по отдельным сторонам (ТЗ «Рамка по отдельным сторонам»):
+                  // sides едет в архиве как есть.
+                  border: { color: '#4B3F9E', width: 2, style: 'solid', sides: ['left'] },
                 },
               },
             ],
@@ -814,6 +816,11 @@ check(
     importedCard.data?.border?.color === '#4B3F9E' &&
     importedCard.data?.contents?.map((content) => content.type).join(',') === 'text,card',
   importedCardContents,
+);
+check(
+  'архив с карточкой: стороны рамки sides доехали до данных',
+  importedCard?.data?.border?.sides?.join(',') === 'left' && importedCard.data.cardBorder?.sides?.length === 4,
+  { border: importedCard?.data?.border, cardBorder: importedCard?.data?.cardBorder },
 );
 check(
   'архив с карточкой: подкарточка во всю ширину, её чек-лист сохранён',

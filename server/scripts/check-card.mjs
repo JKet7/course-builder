@@ -389,6 +389,40 @@ check(
   JSON.stringify(nestedStyled.ok ? innerCard.data : nestedStyled),
 );
 
+// Стороны рамки (ТЗ «Рамка по отдельным сторонам»): sides едет и у карточки, и у
+// подкарточки, и у рамки карточки фрагмента (data.cardBorder) — со своим sides.
+const SIDES_BORDER = { color: '#8b8bf0', width: 2, radius: 12, style: 'solid', sides: ['left'] };
+const sidesCard = normalizeContentData('card', {
+  border: SIDES_BORDER,
+  cardBorder: SIDES_BORDER,
+  contents: [
+    { type: 'card', data: { title: 'Подкарточка', border: SIDES_BORDER, cardBorder: SIDES_BORDER, contents: [] } },
+    { id: 'f-sides', type: 'text', data: { ...doc('Текст'), cardBorder: SIDES_BORDER }, width: 100 },
+  ],
+});
+const sidesInner = sidesCard.ok ? sidesCard.data.contents[0] : null;
+check(
+  'стороны рамки: карточка, подкарточка и рамка карточки фрагмента сохраняют sides',
+  sidesCard.ok &&
+    sidesCard.data.border.sides.join(',') === 'left' &&
+    sidesCard.data.cardBorder.sides.join(',') === 'left' &&
+    sidesInner.data.border.sides.join(',') === 'left' &&
+    sidesInner.data.cardBorder.sides.join(',') === 'left' &&
+    sidesCard.data.contents[1].data.cardBorder.sides.join(',') === 'left',
+  JSON.stringify(sidesCard.ok ? [sidesCard.data.border, sidesInner?.data.cardBorder] : sidesCard),
+);
+const sidesJunkCard = normalizeContentData('card', {
+  border: { color: '#8b8bf0', sides: ['left', 'left', 'диагональ'] },
+  contents: [],
+});
+check(
+  'стороны рамки: мусор и дубли в sides карточки отбрасываются, старые данные — полная рамка',
+  sidesJunkCard.ok &&
+    sidesJunkCard.data.border.sides.join(',') === 'left' &&
+    sidesJunkCard.data.cardBorder.sides.join(',') === 'top,right,bottom,left',
+  JSON.stringify(sidesJunkCard.ok ? [sidesJunkCard.data.border, sidesJunkCard.data.cardBorder] : sidesJunkCard),
+);
+
 // --- Лимит карточек на слайд: 20, считая вложенные (п. 2, 7 ТЗ) ---------------------
 
 const slideCard = () => ({

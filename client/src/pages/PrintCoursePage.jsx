@@ -9,7 +9,7 @@ import { useAuthStore } from '../store/authStore.js';
 import { FillDarkContext, useFillDark } from '../store/fillStore.js';
 import { BorderDarkContext, useBorderDark } from '../store/borderStore.js';
 import { usePrintStore } from '../store/printStore.js';
-import { borderStyle } from '../utils/border.js';
+import { borderProps, borderStyle } from '../utils/border.js';
 import { fillStyle } from '../utils/fill.js';
 import {
   buildContentRows,
@@ -126,15 +126,23 @@ function PrintContents({ contents, noteOffset = 0 }) {
   return rows.map((row) => (
     <div className="print-row" key={row.items.map((item) => item.id).join('-')}>
       {row.items.map((content, index) => {
-        // Карточка обводится целиком — своя рамка у любого фрагмента
-        const cardBorder = borderStyle(content.data?.cardBorder, { dark: borderDark });
-        const cardBordered = Object.keys(cardBorder).length > 0;
+        // Карточка обводится целиком — своя рамка у любого фрагмента; частичная
+        // (ТЗ «Рамка по отдельным сторонам», п. 3.3, 3.4) печатается теми же
+        // классами .border-partial--* и переменными --border-* (print.css)
+        const cardFrame = borderProps(content.data?.cardBorder, { dark: borderDark });
+        const cardBordered = Object.keys(cardFrame.style).length > 0;
 
         return (
           <div
             key={content.id}
-            className={`print-cell${cardBordered ? ' print-cell--border' : ''}`}
-            style={{ gridColumn: `span ${row.spans[index]}`, ...cardBorder }}
+            className={[
+              'print-cell',
+              cardBordered ? 'print-cell--border' : '',
+              cardFrame.className,
+            ]
+              .filter(Boolean)
+              .join(' ')}
+            style={{ gridColumn: `span ${row.spans[index]}`, ...cardFrame.style }}
           >
             <PrintContent content={content} noteOffset={noteOffsets.get(content.id) ?? 0} />
           </div>

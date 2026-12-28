@@ -1,7 +1,15 @@
 import { useBorderDark, useBorderStore } from '../../../store/borderStore.js';
 import { useThemeStore } from '../../../store/themeStore.js';
 import { DEFAULT_THEME_COLORS } from '../../../utils/themes.js';
-import { BORDER_DEFAULT, borderColorValue, borderTitle, hasBorder, normalizeBorder } from '../../../utils/border.js';
+import {
+  BORDER_DEFAULT,
+  BORDER_SIDES,
+  borderColorValue,
+  borderTitle,
+  hasBorder,
+  normalizeBorder,
+  supportsBorderSides,
+} from '../../../utils/border.js';
 import Icon from '../../ui/Icon.jsx';
 import BorderPalette from './BorderPalette.jsx';
 import ToolbarDropdown from './ToolbarDropdown.jsx';
@@ -19,6 +27,11 @@ import ToolbarDropdown from './ToolbarDropdown.jsx';
  * Выбор в палитре применяется сразу и запоминается как последний (как у
  * «Заливки»); «Без рамки» снимает рамку, но последний цвет не стирает —
  * иначе толщина и скругление следующей рамки начинали бы с нуля.
+ *
+ * Стороны рамки (ТЗ «Рамка по отдельным сторонам», п. 3.1): блок сторон
+ * панель показывает только там, где полосы по сторонам действительно
+ * рисуются — тело фрагмента и карточка (supportsBorderSides). В остальных
+ * местах рамка остаётся полной: стороны уходят в данные все четыре, как было.
  */
 export default function BorderGroup() {
   const last = useBorderStore((state) => state.last);
@@ -37,17 +50,30 @@ export default function BorderGroup() {
   const place = enabled ? normalizeBorder(target.border) : BORDER_DEFAULT;
   const chosen = hasBorder(place);
   // Место без рамки: цвет не выбран («Без рамки»), а толщина, скругление и
-  // тип линии — из последнего выбора, чтобы не настраивать их заново
-  const shown = chosen ? place : { ...normalizeBorder(last), color: '' };
+  // тип линии — из последнего выбора, чтобы не настраивать их заново; стороны
+  // не отмечены ни одной — как в Word «Границы» (п. 3.1 ТЗ)
+  const shown = chosen ? place : { ...normalizeBorder(last), color: '', sides: [] };
   const bar = borderColorValue(place, { dark });
   const title = borderTitle(place);
+  // Стороны выбираются только там, где полосами рисуются: тело фрагмента и
+  // карточка (ТЗ «Рамка по отдельным сторонам», п. 3.1)
+  const allowSides = enabled && supportsBorderSides(target.kind);
 
   // Выбор в палитре: сразу в место и в память последнего выбора
   const pick = (next) => {
-    const value = normalizeBorder(next);
+    const remembered = normalizeBorder(last);
+    // Место без сторон (выделенный текст, облачко реплики, заголовок, термин)
+    // рисует рамку вокруг — стороны всегда все четыре
+    const value = normalizeBorder(allowSides ? next : { ...next, sides: BORDER_SIDES });
     applyBorder(value);
-    // Настройки без цвета (пока рамки нет) не стирают выбранный ранее цвет
-    setLast({ ...value, color: value.color || normalizeBorder(last).color });
+    // Настройки без цвета (пока рамки нет) не стирают выбранный ранее цвет;
+    // снятые все стороны в памяти остаются сторонами по умолчанию — иначе
+    // следующая рамка не включилась бы выбором цвета
+    setLast({
+      ...value,
+      color: value.color || remembered.color,
+      sides: value.sides.length ? value.sides : [...BORDER_SIDES],
+    });
   };
 
   return (
@@ -70,6 +96,7 @@ export default function BorderGroup() {
         <BorderPalette
           border={shown}
           palette={palette}
+          showSides={allowSides}
           onPick={pick}
           onClear={() => applyBorder(BORDER_DEFAULT)}
           onClose={close}

@@ -40,6 +40,21 @@ export function isCellDoc(value) {
   return Boolean(value) && typeof value === 'object' && !Array.isArray(value) && value.type === 'doc';
 }
 
+/**
+ * Буква столбца для заголовка сетки (ТЗ «Перетаскивание»): 0 → «A», 5 → «F»,
+ * 26 → «AA». Нумерация как в Google Таблицах, чтобы заголовки столбцов и
+ * номера строк были привычными.
+ */
+export function columnLabel(index) {
+  let rest = Math.max(0, Math.trunc(Number(index) || 0));
+  let label = '';
+  do {
+    label = String.fromCharCode(65 + (rest % 26)) + label;
+    rest = Math.floor(rest / 26) - 1;
+  } while (rest >= 0);
+  return label;
+}
+
 /** Целое число в диапазоне [min, max]; иначе — значение по умолчанию. */
 function clampInt(value, min, max, fallback) {
   const number = Number(value);
@@ -186,6 +201,8 @@ export function anchorOf(merges, row, column) {
 export function normalizeMerges(merges, rows, columns) {
   const list = Array.isArray(merges) ? merges : [];
   const result = [];
+  // Пустая таблица (rows: 0 — ТЗ «Удалить строку», п. 3.4): объединений нет
+  if (rows <= 0 || columns <= 0) return result;
 
   for (const item of list) {
     if (!item || typeof item !== 'object') continue;
@@ -222,7 +239,8 @@ function clearCovered(cells, merges) {
 export function normalizeTableData(data, limits = TABLE_LIMITS) {
   const source = data && typeof data === 'object' ? data : {};
   const columns = clampInt(source.columns, 1, limits.columns, 2);
-  const rows = clampInt(source.rows, 1, limits.rows, 2);
+  // 0 строк — пустая таблица (ТЗ «Удалить строку», п. 3.4): последнюю строку удалить можно
+  const rows = clampInt(source.rows, 0, limits.rows, 2);
 
   const legacyNotes = (Array.isArray(source.notes) ? source.notes : []).filter((note) => note?.field === 'cell');
   const legacyLinks = (Array.isArray(source.links) ? source.links : []).filter((link) => link?.field === 'cell');
@@ -279,6 +297,285 @@ export function resizeTable(data, rows, columns) {
   return { ...data, rows, columns, cells: clearCovered(cells, merges), merges, cellFills };
 }
 
+/* --------------------------------------- вставка строки и столбца (ТЗ «Строка выше») */
+
+/** Строка ячейки нужной ширины: недостающие и битые — пустые документы. */
+function rowCells(data, row, columns) {
+  return Array.from({ length: columns }, (_, column) => {
+    const value = data.cells?.[row]?.[column];
+    return isCellDoc(value) ? value : emptyCellDoc();
+  });
+}
+
+/**
+ * Вставка пустой строки на позицию `at` (ТЗ «Добавление строки выше выделения»,
+ * п. 3.2): новая строка становится строкой `at`, прежние строки сдвигаются вниз.
+ *
+ * Объединения ниже вставки сдвигаются на +1, объединение, пересекающее место
+ * вставки (rowSpan > 1), растягивается на строку — как в Google Таблицах, новая
+ * строка попадает внутрь него. Заголовок (`headerRow`) — свойство нулевой
+ * строки: вставка на 0 делает заголовком новую строку, старая шапка уходит в
+ * тело (п. 3.2 ТЗ). Пустая таблица (rows: 0) получает первую строку; на лимите
+ * строк возвращается та же таблица — кнопка в панели при этом заблокирована.
+ */
+export function insertTableRow(data, at = 0, limits = TABLE_LIMITS) {
+  if (!data) return data;
+
+  const rows = Math.max(0, Number(data.rows) || 0);
+  const columns = Number(data.columns) || 0;
+  const max = Number(limits?.rows) || TABLE_LIMITS.rows;
+  if (columns < 1 || rows >= max) return data;
+
+  const index = clampInt(at, 0, rows, rows);
+  const total = rows + 1;
+
+  const cells = [];
+  const fills = normalizeCellFills(data.cellFills, rows, columns);
+  const cellFills = [];
+  for (let row = 0; row < total; row += 1) {
+    if (row === index) {
+      cells.push(Array.from({ length: columns }, () => emptyCellDoc()));
+      cellFills.push(Array.from({ length: columns }, () => null));
+      continue;
+    }
+    const from = row > index ? row - 1 : row;
+    cells.push(rowCells(data, from, columns));
+    cellFills.push(fills[from].slice());
+  }
+
+  const merges = [];
+  for (const merge of data.merges ?? []) {
+    const bottom = merge.row + merge.rowSpan - 1;
+    if (merge.row >= index) merges.push({ ...merge, row: merge.row + 1 });
+    else if (bottom >= index) merges.push({ ...merge, rowSpan: merge.rowSpan + 1 });
+    else merges.push({ ...merge });
+  }
+
+  const normalized = normalizeMerges(merges, total, columns);
+  return {
+    ...data,
+    rows: total,
+    cells: clearCovered(cells, normalized),
+    merges: normalized,
+    cellFills: clearCoveredFills(cellFills, normalized),
+  };
+}
+
+/**
+ * Вставка пустого столбца на позицию `at` (ТЗ, п. 3.3: «Добавить столбец» —
+ * слева от активного, как «Вставить столбец слева» в Google Таблицах).
+ * Правила те же, что у строки: ячейки и заливка сдвигаются, объединения правее
+ * вставки сдвигаются на +1, пересекающие место вставки растягиваются на столбец.
+ */
+export function insertTableColumn(data, at = 0, limits = TABLE_LIMITS) {
+  if (!data) return data;
+
+  const rows = Math.max(0, Number(data.rows) || 0);
+  const columns = Number(data.columns) || 0;
+  const max = Number(limits?.columns) || TABLE_LIMITS.columns;
+  if (columns < 1 || columns >= max) return data;
+
+  const index = clampInt(at, 0, columns - 1, columns - 1);
+  const total = columns + 1;
+
+  const fills = normalizeCellFills(data.cellFills, rows, columns);
+  const cells = [];
+  const cellFills = [];
+  for (let row = 0; row < rows; row += 1) {
+    const line = [];
+    const lineFills = [];
+    for (let column = 0; column < total; column += 1) {
+      if (column === index) {
+        line.push(emptyCellDoc());
+        lineFills.push(null);
+        continue;
+      }
+      const from = column > index ? column - 1 : column;
+      const value = data.cells?.[row]?.[from];
+      line.push(isCellDoc(value) ? value : emptyCellDoc());
+      lineFills.push(fills[row][from] ?? null);
+    }
+    cells.push(line);
+    cellFills.push(lineFills);
+  }
+
+  const merges = [];
+  for (const merge of data.merges ?? []) {
+    const right = merge.col + merge.colSpan - 1;
+    if (merge.col >= index) merges.push({ ...merge, col: merge.col + 1 });
+    else if (right >= index) merges.push({ ...merge, colSpan: merge.colSpan + 1 });
+    else merges.push({ ...merge });
+  }
+
+  const normalized = normalizeMerges(merges, rows, total);
+  return {
+    ...data,
+    columns: total,
+    cells: clearCovered(cells, normalized),
+    merges: normalized,
+    cellFills: clearCoveredFills(cellFills, normalized),
+  };
+}
+
+/* ------------------------------------ перестановка строк и столбцов (ТЗ «Перетаскивание») */
+
+/**
+ * Проверка порядка перестановки: массив длины `size`, в котором каждое число
+ * 0…size-1 встречается ровно один раз (order[newIndex] = oldIndex). Битый
+ * порядок — null: перестановка с ним не делается, таблица остаётся прежней.
+ */
+function orderIndices(order, size) {
+  if (!Array.isArray(order) || order.length !== size) return null;
+
+  const seen = new Set();
+  const result = [];
+  for (const value of order) {
+    const index = Number(value);
+    if (!Number.isInteger(index) || index < 0 || index >= size || seen.has(index)) return null;
+    seen.add(index);
+    result.push(index);
+  }
+
+  return result;
+}
+
+/**
+ * Объединения после перестановки строк (`axis: 'row'`) или столбцов
+ * (`axis: 'col'`): объединение сохраняется, если все его ряды (столбцы)
+ * остались соседними, — тогда оно просто переезжает на новое место. Если
+ * перестановка разорвала объединение (его ряды разъехались), оно рвётся:
+ * ячейки становятся обычными, текст остаётся там, куда переехал бывший
+ * верхний левый угол. Возвращаются новые объединения и переносы содержимого
+ * (`from*` → `to*`) для случая, когда верхний левый угол объединения оказался
+ * не первым его рядом (например, ряды объединения поменялись местами).
+ */
+function permuteMerges(merges, order, axis) {
+  const positions = new Map();
+  order.forEach((from, to) => positions.set(from, to));
+
+  const list = [];
+  const moves = [];
+
+  for (const merge of merges) {
+    if (!merge || typeof merge !== 'object') continue;
+
+    const start = axis === 'row' ? merge.row : merge.col;
+    const span = axis === 'row' ? merge.rowSpan : merge.colSpan;
+
+    let first = Infinity;
+    let last = -Infinity;
+    let broken = false;
+    for (let offset = 0; offset < span; offset += 1) {
+      const to = positions.get(start + offset);
+      if (to === undefined) {
+        broken = true;
+        break;
+      }
+      if (to < first) first = to;
+      if (to > last) last = to;
+    }
+    if (broken || last - first + 1 !== span) continue;
+
+    list.push(axis === 'row' ? { ...merge, row: first } : { ...merge, col: first });
+
+    const anchor = positions.get(start);
+    const fromRow = axis === 'row' ? anchor : merge.row;
+    const fromCol = axis === 'row' ? merge.col : anchor;
+    const toRow = axis === 'row' ? first : merge.row;
+    const toCol = axis === 'row' ? merge.col : first;
+    if (fromRow !== toRow || fromCol !== toCol) moves.push({ fromRow, fromCol, toRow, toCol });
+  }
+
+  return { merges: list, moves };
+}
+
+/** Перенос содержимого и заливки верхнего левого угла объединения на новое место. */
+function applyMergeMoves(cells, cellFills, moves) {
+  for (const move of moves) {
+    if (cells[move.toRow] && cellFills[move.toRow]) {
+      const source = cells[move.fromRow]?.[move.fromCol];
+      cells[move.toRow][move.toCol] = isCellDoc(source) ? source : emptyCellDoc();
+      cellFills[move.toRow][move.toCol] = cellFills[move.fromRow]?.[move.fromCol] ?? null;
+    }
+    if (cells[move.fromRow]) cells[move.fromRow][move.fromCol] = emptyCellDoc();
+    if (cellFills[move.fromRow]) cellFills[move.fromRow][move.fromCol] = null;
+  }
+}
+
+/**
+ * Перестановка строк таблицы (`order[newRow] = oldRow`) — ТЗ «Перетаскивание»:
+ * строку тянут за заголовок, порядок cells / merges / cellFills меняется.
+ * Объединения пересчитываются по границам (permuteMerges): остались соседними —
+ * переезжают целиком, разъехались — рвутся. Закрытые ячейки объединений
+ * очищаются как обычно. `headerRow` — свойство таблицы, а не строки, поэтому
+ * флаг не меняется. Тот же порядок (или битый) — та же таблица: лишнего шага
+ * истории и перерисовки нет; пустая таблица (rows: 0) тоже не меняется.
+ */
+export function permuteRows(data, order) {
+  if (!data) return data;
+
+  const rows = Math.max(0, Number(data.rows) || 0);
+  const columns = Number(data.columns) || 0;
+  if (rows < 1 || columns < 1) return data;
+
+  const indices = orderIndices(order, rows);
+  if (!indices) return data;
+  if (indices.every((value, index) => value === index)) return data;
+
+  const fills = normalizeCellFills(data.cellFills, rows, columns);
+  const cells = indices.map((from) => rowCells(data, from, columns));
+  const cellFills = indices.map((from) => fills[from].slice());
+
+  const { merges, moves } = permuteMerges(data.merges ?? [], indices, 'row');
+  const normalized = normalizeMerges(merges, rows, columns);
+  applyMergeMoves(cells, cellFills, moves);
+
+  return {
+    ...data,
+    cells: clearCovered(cells, normalized),
+    merges: normalized,
+    cellFills: clearCoveredFills(cellFills, normalized),
+  };
+}
+
+/**
+ * Перестановка столбцов таблицы (`order[newCol] = oldCol`) — то же, что
+ * permuteRows, по другой оси: cells / cellFills переставляются внутри каждой
+ * строки, объединения пересчитываются по границам столбцов. Ширина таблицы
+ * (`columns`) не меняется.
+ */
+export function permuteColumns(data, order) {
+  if (!data) return data;
+
+  const rows = Math.max(0, Number(data.rows) || 0);
+  const columns = Number(data.columns) || 0;
+  if (rows < 1 || columns < 1) return data;
+
+  const indices = orderIndices(order, columns);
+  if (!indices) return data;
+  if (indices.every((value, index) => value === index)) return data;
+
+  const fills = normalizeCellFills(data.cellFills, rows, columns);
+  const cells = Array.from({ length: rows }, (_, row) =>
+    indices.map((from) => {
+      const value = data.cells?.[row]?.[from];
+      return isCellDoc(value) ? value : emptyCellDoc();
+    }),
+  );
+  const cellFills = Array.from({ length: rows }, (_, row) => indices.map((from) => fills[row][from] ?? null));
+
+  const { merges, moves } = permuteMerges(data.merges ?? [], indices, 'col');
+  const normalized = normalizeMerges(merges, rows, columns);
+  applyMergeMoves(cells, cellFills, moves);
+
+  return {
+    ...data,
+    cells: clearCovered(cells, normalized),
+    merges: normalized,
+    cellFills: clearCoveredFills(cellFills, normalized),
+  };
+}
+
 /** Записать документ в ячейку (объединённая ячейка пишется в верхнюю левую). */
 export function setCellDoc(data, row, column, doc) {
   const anchor = anchorOf(data.merges, row, column);
@@ -320,6 +617,115 @@ export function selectionAnchors(merges, rect) {
   }
 
   return [...seen.values()];
+}
+
+/* ---------------------------------- несмежное выделение (Ctrl+клик, п. 2.2 ТЗ) */
+
+/**
+ * ТЗ «Общее редактирование нескольких ячеек таблицы», п. 2.2.
+ *
+ * Выделение ячеек — прямоугольник anchor→focus и, если он есть, набор
+ * несмежных ячеек `keys` (ключи "row:col"). Пока keys === null, выделение
+ * прямоугольное, как раньше: его рисует isInRect. Ctrl+клик «растворяет»
+ * прямоугольник в наборе — в нём те же ячейки плюс/минус нажатая, — и дальше
+ * подсвечиваются только ячейки набора. Anchor и focus не меняются: Shift+клик
+ * по-прежнему отсчитывает прямоугольник от прежнего якоря, а Ctrl-набор при
+ * этом сбрасывается (keys: null).
+ */
+
+/** Ключ ячейки в наборе выделения. */
+export function cellKey(row, column) {
+  return `${row}:${column}`;
+}
+
+/** Ячейка по ключу набора: { row, col } или null (битый ключ). */
+export function keyCell(key) {
+  const [row, column] = String(key ?? '').split(':');
+  const rowIndex = Number(row);
+  const columnIndex = Number(column);
+  if (!Number.isInteger(rowIndex) || !Number.isInteger(columnIndex)) return null;
+  if (rowIndex < 0 || columnIndex < 0) return null;
+
+  return { row: rowIndex, col: columnIndex };
+}
+
+/** Ключи всех ячеек прямоугольника. */
+export function rectKeys(rect) {
+  return rectCells(rect).map((cell) => cellKey(cell.row, cell.col));
+}
+
+/**
+ * Набор ключей без повторов и без ячеек, закрытых объединением: у объединённой
+ * ячейки в наборе только её верхняя левая (п. 5 ТЗ) — текста у закрытых нет.
+ */
+export function normalizeKeys(merges, keys) {
+  const seen = new Set();
+  const result = [];
+
+  for (const key of Array.isArray(keys) ? keys : []) {
+    const cell = keyCell(key);
+    if (!cell) continue;
+
+    const anchor = anchorOf(merges, cell.row, cell.col);
+    const anchorKey = cellKey(anchor.row, anchor.col);
+    if (seen.has(anchorKey)) continue;
+
+    seen.add(anchorKey);
+    result.push(anchorKey);
+  }
+
+  return result;
+}
+
+/** Ключи выделения: прямоугольник (keys === null) или набор несмежных ячеек. */
+export function selectionKeys(data, selection) {
+  const merges = data?.merges;
+  if (Array.isArray(selection?.keys)) return normalizeKeys(merges, selection.keys);
+  if (!selection?.anchor || !selection?.focus) return [];
+
+  return normalizeKeys(merges, rectKeys(selectionRect(selection.anchor, selection.focus)));
+}
+
+/** Ячейки выделения по порядку: [{ row, col }] — верхние левые, без повторов. */
+export function selectionCellList(data, selection) {
+  return selectionKeys(data, selection)
+    .map(keyCell)
+    .filter(Boolean);
+}
+
+/** Сколько ячеек выделено (объединённая считается один раз, п. 5 ТЗ). */
+export function selectionCount(data, selection) {
+  return selectionKeys(data, selection).length;
+}
+
+/** Входит ли ячейка в выделение (у объединённой — по верхней левой). */
+export function isCellSelected(data, selection, row, column) {
+  const anchor = anchorOf(data?.merges, row, column);
+  return selectionKeys(data, selection).includes(cellKey(anchor.row, anchor.col));
+}
+
+/**
+ * Ctrl+клик (Cmd+клик): ячейка добавляется в набор или убирается из него
+ * (п. 2.2 ТЗ). Прямоугольник при этом растворяется в наборе: в нём те же
+ * ячейки плюс/минус нажатая, поэтому клик по ячейке внутри диапазона
+ * разбивает сплошную подсветку на отдельные ячейки. Anchor и focus остаются
+ * прежними — от них Shift+клик строит новый прямоугольник.
+ */
+export function toggleCellSelection(data, selection, row, column) {
+  const anchor = anchorOf(data?.merges, row, column);
+  const key = cellKey(anchor.row, anchor.col);
+  const keys = selectionKeys(data, selection);
+
+  return {
+    ...selection,
+    keys: keys.includes(key) ? keys.filter((item) => item !== key) : [...keys, key],
+  };
+}
+
+/** Shift+клик: прямоугольник от прежнего якоря, Ctrl-набор сбрасывается (п. 2.2 ТЗ). */
+export function extendCellSelection(data, selection, row, column) {
+  const anchor = anchorOf(data?.merges, row, column);
+  return { anchor: selection?.anchor ?? anchor, focus: anchor, keys: null };
 }
 
 /** Можно ли объединить выделение: минимум две ячейки и ни одного «выхода» за границы. */
@@ -390,6 +796,136 @@ export function clearRect(data, rect) {
   );
 
   return { ...data, cells };
+}
+
+/**
+ * Очистить перечисленные ячейки: Delete по несмежному выделению (п. 2.2 ТЗ).
+ * Ключи — как в наборе выделения ("row:col"); ячейки, закрытые объединением,
+ * не трогаем, у объединённой чистится верхняя левая.
+ */
+export function clearCells(data, keys) {
+  const targets = new Set(normalizeKeys(data?.merges, keys));
+  if (targets.size === 0) return data;
+
+  const cells = data.cells.map((line, rowIndex) =>
+    line.map((doc, columnIndex) =>
+      targets.has(cellKey(rowIndex, columnIndex)) && !isCovered(data.merges, rowIndex, columnIndex)
+        ? emptyCellDoc()
+        : doc,
+    ),
+  );
+
+  return { ...data, cells };
+}
+
+/* -------------------------------------- удаление строк (ТЗ «Удалить строку») */
+
+/**
+ * Строки, которые удалит команда «Удалить строку» (ТЗ «Удалить строку», п. 3).
+ *
+ * Диапазон (anchor→focus) удаляет все строки, которые накрывает, — даже если
+ * выделение не целиком в этих строках (п. 3.2, как в Google Таблицах).
+ * Несмежный набор (Ctrl+клик, `keys`) — строки своих ячеек: у объединённой
+ * ячейки это строка её верхней левой, закрытых строк у набора нет.
+ */
+export function selectedRows(data, selection) {
+  const rows = new Set();
+  if (!data) return [];
+
+  if (Array.isArray(selection?.keys)) {
+    for (const cell of selectionCellList(data, selection)) {
+      if (cell.row >= 0 && cell.row < data.rows) rows.add(cell.row);
+    }
+  } else if (selection?.anchor && selection?.focus) {
+    const rect = selectionRect(selection.anchor, selection.focus);
+    for (let row = rect.top; row <= rect.bottom; row += 1) {
+      if (row >= 0 && row < data.rows) rows.add(row);
+    }
+  }
+
+  return [...rows].sort((a, b) => a - b);
+}
+
+/** Номера строк в пределах таблицы: [2, 0, 99] → [0, 2] (без повторов). */
+function rowIndexes(data, rows) {
+  const list = Array.isArray(rows) ? rows : [rows];
+  const result = new Set();
+
+  for (const value of list) {
+    const row = Number(value);
+    if (Number.isInteger(row) && row >= 0 && row < data.rows) result.add(row);
+  }
+
+  return [...result].sort((a, b) => a - b);
+}
+
+/**
+ * Удалить строки таблицы (ТЗ «Удалить строку», п. 3.2–3.6).
+ *
+ * Строки уходят целиком, оставшиеся сдвигаются вверх. Объединения
+ * пересчитываются: строка внутри объединения сжимает его, объединение без
+ * живых строк и одиночная ячейка 1×1 в список не попадают (как normalizeMerges).
+ * Если удалена верхняя строка объединения, а сам диапазон остался, текст и
+ * заливка переезжают на новую верхнюю строку — как в Google Таблицах.
+ * Строка заголовка — обычная: после удаления строки 0 заголовок переезжает на
+ * следующую (заголовок — всегда первая строка, п. 3.5). Пустой список строк
+ * возвращает ту же таблицу, удаление всех строк даёт rows: 0 (п. 3.4).
+ */
+export function deleteTableRows(data, rows) {
+  const doomed = rowIndexes(data, rows);
+  if (doomed.length === 0) return data;
+
+  const total = data.rows - doomed.length;
+  const kept = [];
+  for (let row = 0; row < data.rows; row += 1) if (!doomed.includes(row)) kept.push(row);
+  const moved = (row) => kept.filter((item) => item < row).length;
+
+  const cells = kept.map((row) => (data.cells?.[row] ?? []).slice());
+  const fills = normalizeCellFills(data.cellFills, data.rows, data.columns);
+  const cellFills = kept.map((row) => fills[row].slice());
+
+  const merges = [];
+  for (const merge of data.merges ?? []) {
+    const alive = [];
+    for (let row = merge.row; row < merge.row + merge.rowSpan; row += 1) {
+      if (!doomed.includes(row)) alive.push(row);
+    }
+    if (alive.length === 0) continue;
+    if (alive.length === 1 && merge.colSpan === 1) continue;
+
+    const row = moved(alive[0]);
+    merges.push({ row, col: merge.col, rowSpan: alive.length, colSpan: merge.colSpan });
+
+    if (!alive.includes(merge.row)) {
+      cells[row][merge.col] = data.cells[merge.row][merge.col];
+      cellFills[row][merge.col] = fills[merge.row][merge.col];
+    }
+  }
+
+  const normalized = normalizeMerges(merges, total, data.columns);
+  return {
+    ...data,
+    rows: total,
+    cells: clearCovered(cells, normalized),
+    merges: normalized,
+    cellFills: clearCoveredFills(cellFills, normalized),
+  };
+}
+
+/**
+ * Строка, на которой окажется курсор после удаления (ТЗ «Удалить строку»,
+ * п. 3.3): строка выше удалённых, а если удалена верхняя — первая оставшаяся.
+ * null — строк не осталось (п. 3.4, пустая таблица).
+ */
+export function cursorRowAfterDelete(data, rows) {
+  const doomed = rowIndexes(data, rows);
+  if (doomed.length === 0) return null;
+
+  const total = data.rows - doomed.length;
+  if (total <= 0) return null;
+
+  // Строки выше первой удалённой остались на месте — она и есть «строка выше»
+  return Math.max(0, Math.min(doomed[0] - 1, total - 1));
 }
 
 /* ------------------------------------------- заливка ячеек (ТЗ «Заливка») */
@@ -477,6 +1013,41 @@ export function applyRectFill(data, rect, fill) {
 
   const fills = normalizeCellFills(data?.cellFills, data.rows, data.columns).map((row, rowIndex) =>
     row.map((cell, columnIndex) => (isAnchor(rowIndex, columnIndex) ? next : cell)),
+  );
+
+  return { ...data, cellFills: clearCoveredFills(fills, data.merges ?? []) };
+}
+
+/**
+ * Текущая заливка набора ячеек (ТЗ «Общее редактирование нескольких ячеек
+ * таблицы», п. 4): набор — не обязательно прямоугольник (Ctrl+клик), поэтому
+ * заливка считается по ключам, а не по охватывающему диапазону. Если ячейки
+ * покрашены по-разному, заливки нет — следующий цвет ляжет на весь набор.
+ */
+export function cellsFill(data, keys) {
+  const anchors = normalizeKeys(data?.merges, keys)
+    .map(keyCell)
+    .filter(Boolean);
+  if (anchors.length === 0) return FILL_DEFAULT;
+
+  const first = cellFillAt(data, anchors[0].row, anchors[0].col) ?? FILL_DEFAULT;
+  const common = anchors.every((cell) => sameFill(cellFillAt(data, cell.row, cell.col) ?? FILL_DEFAULT, first));
+
+  return common ? first : FILL_DEFAULT;
+}
+
+/**
+ * Залить набор ячеек (п. 3, 4 ТЗ): каждая выделенная ячейка целиком, у
+ * объединённой заливка остаётся у верхней левой и красит всю её область
+ * (п. 5 ТЗ). Пустая заливка снимает фон (п. 4.3 ТЗ «Заливка»).
+ */
+export function applyCellsFill(data, keys, fill) {
+  const next = normalizeCellFill(fill);
+  const targets = new Set(normalizeKeys(data?.merges, keys));
+  if (targets.size === 0) return data;
+
+  const fills = normalizeCellFills(data?.cellFills, data.rows, data.columns).map((row, rowIndex) =>
+    row.map((cell, columnIndex) => (targets.has(cellKey(rowIndex, columnIndex)) ? next : cell)),
   );
 
   return { ...data, cellFills: clearCoveredFills(fills, data.merges ?? []) };

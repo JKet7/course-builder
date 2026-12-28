@@ -109,6 +109,9 @@ const titleFillOf = (value) => (value === undefined || value === null ? null : n
  * тот же, что у data.border фрагмента. Старый архив поля не знает — рамка по
  * умолчанию (null), а мусор в цвете, толщине, скруглении и типе линии
  * заменяется значениями по умолчанию, как у фрагментов.
+ *
+ * Стороны рамки (ТЗ «Рамка по отдельным сторонам»): `sides` нормализует тот же
+ * normalizeBorder — старый архив без `sides` читается как полная рамка.
  */
 const borderOf = (value) => (value === undefined || value === null ? null : normalizeBorder(value));
 

@@ -388,8 +388,10 @@ await prisma.theoryContent.create({
         },
       ],
       fill: { color: '#FFF3BF', color2: '', direction: 'down', opacity: 100 },
-      border: { color: '#4B3F9E', width: 2, radius: 10, style: 'solid' },
-      cardBorder: { color: '', width: 1, radius: 10, style: 'solid' },
+      // Рамка по отдельным сторонам (ТЗ «Рамка по отдельным сторонам»): sides
+      // едет в архиве как есть и возвращается при импорте.
+      border: { color: '#4B3F9E', width: 2, radius: 10, style: 'solid', sides: ['left'] },
+      cardBorder: { color: '', width: 1, radius: 10, style: 'solid', sides: ['top', 'bottom'] },
     },
   },
 });
@@ -618,6 +620,12 @@ check(
     framedCard.data?.border?.width === 2 &&
     framedCard.data?.contents?.map((content) => content.type).join(',') === 'text,card',
   theoryJson.slides[2].contents,
+);
+check(
+  'теория: стороны рамки sides экспортируются в архив (рамка и рамка карточки)',
+  framedCard?.data?.border?.sides?.join(',') === 'left' &&
+    framedCard?.data?.cardBorder?.sides?.join(',') === 'top,bottom',
+  { border: framedCard?.data?.border, cardBorder: framedCard?.data?.cardBorder },
 );
 check(
   'теория: подкарточка во всю ширину, её чек-лист на месте',

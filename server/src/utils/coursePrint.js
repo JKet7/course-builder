@@ -112,6 +112,10 @@ function toPrintCardData(data) {
  * без `fileId`/`mimeType`/`size` и без плеера. Карточка (ТЗ «Карточка», п. 3.4)
  * едет фрагментом с `data.contents` — без лишних полей и с вложениями внутри.
  * Остальные типы едут как есть.
+ *
+ * Рамка (`data.border`, `data.cardBorder`, `titleBorder`) едет без изменений,
+ * поэтому `sides` — рамка по отдельным сторонам (ТЗ «Рамка по отдельным
+ * сторонам») — попадает в печатную модель так же, как в редактор.
  */
 function toPrintContent(content) {
   if (content?.type === 'card') {

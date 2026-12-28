@@ -11,6 +11,7 @@
     "check:responsive": "node scripts/responsive-check.mjs",
     "check:search": "node scripts/search-check.mjs",
     "check:editor": "node scripts/editor-check.mjs",
+    "check:table": "node scripts/table-cells-check.mjs",
     "check:theme": "node scripts/theme-check.mjs",
     "check:fill": "node scripts/fill-check.mjs",
     "check:border": "node scripts/border-check.mjs",

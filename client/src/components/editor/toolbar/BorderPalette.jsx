@@ -1,9 +1,14 @@
 import {
   BORDER_LIMITS,
+  BORDER_SIDES,
+  BORDER_SIDE_LABELS,
+  BORDER_SIDE_PRESETS,
   BORDER_STYLES,
   BORDER_STYLE_LABELS,
   BORDER_SYSTEM_COLORS,
+  borderPresetId,
   normalizeBorder,
+  toggleBorderSide,
 } from '../../../utils/border.js';
 import ColorCustomRow from '../../ui/ColorCustomRow.jsx';
 import RecentColors from '../../ui/RecentColors.jsx';
@@ -21,11 +26,25 @@ import RecentColors from '../../ui/RecentColors.jsx';
  *
  * Цвет фона здесь не настраивается — фон только в «Заливке» (п. 2.2 ТЗ).
  *
+ * Стороны (ТЗ «Рамка по отдельным сторонам», п. 3.1, Word-стиль): блок
+ * «Стороны» — четыре чипа-многоселекта, «Пресеты» — «Все стороны» и «Только
+ * …», «Нет рамки». Мини-схем контейнера нет. Блок показывается там, где полосы
+ * по сторонам рисуются (showSides — тело фрагмента и карточка): у выделенного
+ * текста, облачка реплики, заголовка и термина рамка остаётся полной. Цвет
+ * один на все включённые стороны; толщина и скругление — прежние.
+ *
  * Значение не хранится внутри: палитра показывает рамку места (`border`) и
  * отдаёт каждое изменение наверх через `onPick` — тогда Ctrl+Z и «Без рамки»
  * сразу видны в самой палитре.
  */
-export default function BorderPalette({ border, palette, onPick, onClear, onClose }) {
+export default function BorderPalette({
+  border,
+  palette,
+  onPick,
+  onClear,
+  onClose,
+  showSides = true,
+}) {
   const value = normalizeBorder(border);
 
   const [widthMin, widthMax] = BORDER_LIMITS.width;
@@ -33,11 +52,73 @@ export default function BorderPalette({ border, palette, onPick, onClear, onClos
   // Нативному color-picker нужен конкретный цвет: пока своего нет — цвет темы
   const shown = value.color || palette[0] || '#FFFFFF';
 
-  const patch = (changes) => onPick({ ...value, ...changes });
+  const patch = (changes) => {
+    const next = { ...value, ...changes };
+
+    // Рамки нет (стороны сняты) — выбор цвета включает все стороны: иначе
+    // пустой список сторон так и оставил бы рамку без цвета (п. 3.1 ТЗ,
+    // «по умолчанию при первом включении рамки — все четыре стороны»)
+    if ('color' in changes && !('sides' in changes) && value.sides.length === 0) {
+      next.sides = [...BORDER_SIDES];
+    }
+
+    onPick(next);
+  };
+
+  // Чип или пресет сторон: пока цвета нет, рамка включается первым цветом
+  // темы; пустой список сторон — рамки нет (нормализация сбросит и цвет)
+  const pickSides = (sides) => onPick({ ...value, sides, color: value.color || shown });
 
   return (
     <div className="tool-colors tool-border">
       <span className="tool-colors__title">Рамка</span>
+
+      {showSides && (
+        <>
+          <span className="tool-border__label">Стороны</span>
+          <div className="tool-border__sides" role="group" aria-label="Стороны рамки">
+            {BORDER_SIDES.map((side) => {
+              const active = value.sides.includes(side);
+
+              return (
+                <button
+                  key={side}
+                  type="button"
+                  className={`tool-border__side${active ? ' is-active' : ''}`}
+                  title={BORDER_SIDE_LABELS[side]}
+                  aria-label={`Сторона рамки: ${BORDER_SIDE_LABELS[side]}`}
+                  aria-pressed={active}
+                  onClick={() => pickSides(toggleBorderSide(value, side))}
+                >
+                  {BORDER_SIDE_LABELS[side]}
+                </button>
+              );
+            })}
+          </div>
+
+          <span className="tool-border__label">Пресеты</span>
+          <div className="tool-border__presets" role="group" aria-label="Пресеты сторон рамки">
+            {BORDER_SIDE_PRESETS.map((preset) => {
+              // Подсвечен только пресет выбранной рамки: пока рамки нет,
+              // стороны в палитре не отмечены (как в Word «Границы»)
+              const active = value.color !== '' && borderPresetId(value) === preset.id;
+
+              return (
+                <button
+                  key={preset.id}
+                  type="button"
+                  className={`tool-border__preset${active ? ' is-active' : ''}`}
+                  title={preset.label}
+                  aria-pressed={active}
+                  onClick={() => pickSides(preset.sides)}
+                >
+                  {preset.label}
+                </button>
+              );
+            })}
+          </div>
+        </>
+      )}
 
       <RecentColors
         titleClassName="tool-border__label"

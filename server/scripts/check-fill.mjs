@@ -77,6 +77,26 @@ check(
 );
 check('fill: мусор вместо цвета — без заливки', normalize('code', { fill: { color: 'зелёный' } }).fill.color === '');
 
+// Заливка и рамка по отдельным сторонам (ТЗ «Рамка по отдельным сторонам»):
+// заливка не обрезается сторонами — оба объекта живут в data вместе, полоса
+// рисуется поверх заливки. Сервер обязан сохранить и fill, и border.sides.
+const filledPartial = normalize('text', {
+  ...doc,
+  fill: { color: '#fde8f3' },
+  border: { color: '#8b8bf0', width: 2, radius: 12, sides: ['left'] },
+});
+check(
+  'fill: заливка и частичная рамка сохраняются вместе (заливка не обрезается)',
+  filledPartial.fill.color === '#FDE8F3' && filledPartial.border.sides.join(',') === 'left' && filledPartial.border.color === '#8B8BF0',
+  JSON.stringify({ fill: filledPartial.fill, border: filledPartial.border }),
+);
+const filledNoBorder = normalize('text', { ...doc, fill: { color: '#fde8f3' }, border: { color: '#8b8bf0', sides: [] } });
+check(
+  'fill: пустой sides снимает рамку, заливка остаётся',
+  filledNoBorder.border.color === '' && filledNoBorder.fill.color === '#FDE8F3',
+  JSON.stringify({ fill: filledNoBorder.fill, border: filledNoBorder.border }),
+);
+
 // --- Таблица: заливка ячеек -------------------------------------------------
 
 const table = normalize('table', {

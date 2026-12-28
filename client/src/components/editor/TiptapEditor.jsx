@@ -14,6 +14,7 @@ import {
   MultiLevelBulletList,
   MultiLevelOrderedList,
 } from './extensions/multiLevelList.js';
+import { PendingMarks } from './extensions/pendingMarks.js';
 import { TextFill } from './extensions/textFill.js';
 import { useTextFillTarget } from './useTextFillTarget.js';
 import { TextBorder } from './extensions/textBorder.js';
@@ -41,15 +42,18 @@ let borderFieldCounter = 0;
  * noteOffset — сколько примечаний уже было на слайде до этого фрагмента (номера сквозные).
  * Заливка выделенного текста (ТЗ «Заливка») — метка TextFill.
  * Рамка выделенного текста (ТЗ «Рамка») — метка TextBorder.
+ * «Повисшие» метки пустой ячейки (ТЗ «Общее редактирование нескольких ячеек
+ * таблицы», п. 3) — атрибут абзаца PendingMarks.
  * Экспортируется для scripts/editor-check.mjs.
  */
-export function buildExtensions(placeholder = 'Начните печатать текст…', noteOffset = 0) {
+export function buildExtensions(placeholder = 'Начните печатать текст…', noteOffset = 0, { trailingNode = true } = {}) {
   return [
     StarterKit.configure({
       heading: { levels: [1, 2, 3] },
       link: false,
       orderedList: false,
       bulletList: false,
+      ...(trailingNode ? {} : { trailingNode: false }),
     }),
     CourseLink,
     MultiLevelOrderedList,
@@ -62,6 +66,7 @@ export function buildExtensions(placeholder = 'Начните печатать �
     Highlight.configure({ multicolor: true }),
     TextFill,
     TextBorder,
+    PendingMarks,
     TextAlign.configure({ types: ['heading', 'paragraph'] }),
     Subscript,
     Superscript,
@@ -69,6 +74,16 @@ export function buildExtensions(placeholder = 'Начните печатать �
     InlineNoteNumbering.configure({ offset: Math.max(0, Number(noteOffset) || 0) }),
     Placeholder.configure({ placeholder }),
   ];
+}
+
+/**
+ * Расширения редактора ячейки таблицы: тот же набор, что у «Текста», но без
+ * «хвостового» абзаца (TrailingNode из StarterKit). Ячейка — маленький
+ * документ: если её содержимое заканчивается списком или заголовком, лишний
+ * пустой абзац в конце только мешает (он появляется сам после любой правки).
+ */
+export function buildCellExtensions(placeholder = '', noteOffset = 0) {
+  return buildExtensions(placeholder, noteOffset, { trailingNode: false });
 }
 
 /**

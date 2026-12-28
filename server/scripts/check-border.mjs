@@ -64,6 +64,39 @@ check(
     normalizeBorder([1, 2]).color === '',
 );
 
+// --- Стороны рамки (ТЗ «Рамка по отдельным сторонам») ----------------------
+
+const partial = normalizeBorder({ color: '#8B8BF0', width: 2, radius: 12, sides: ['left'] });
+check(
+  'border: одна сторона сохраняется',
+  partial.sides.join(',') === 'left' && hasBorder(partial) && partial.color === '#8B8BF0',
+  JSON.stringify(partial),
+);
+check(
+  'border: нет sides — все четыре стороны (старые данные)',
+  normalizeBorder({ color: '#8B8BF0' }).sides.join(',') === 'top,right,bottom,left' && empty.sides.length === 4,
+  JSON.stringify(normalizeBorder({ color: '#8B8BF0' })),
+);
+check(
+  'border: неизвестные стороны отбрасываются, дубли убираются',
+  normalizeBorder({ color: '#8B8BF0', sides: ['left', 'left', 'diagonal', 'top', 'left'] }).sides.join(',') === 'top,left',
+);
+check(
+  'border: порядок сторон канонический',
+  normalizeBorder({ color: '#8B8BF0', sides: ['left', 'bottom', 'right', 'top'] }).sides.join(',') === 'top,right,bottom,left',
+);
+const noSides = normalizeBorder({ color: '#8B8BF0', sides: [] });
+check(
+  'border: пустой sides — рамки нет',
+  noSides.color === '' && noSides.sides.length === 0 && !hasBorder(noSides),
+  JSON.stringify(noSides),
+);
+check(
+  'border: sides не массив — все четыре стороны',
+  normalizeBorder({ color: '#8B8BF0', sides: 'left' }).sides.length === 4 &&
+    normalizeBorder({ color: '#8B8BF0', sides: null }).sides.length === 4,
+);
+
 // --- Рамка в data контента (server/src/utils/content.js) --------------------
 
 const doc = { type: 'doc', content: [{ type: 'paragraph' }] };
@@ -73,6 +106,19 @@ const border = { color: '#e03131', width: 5, radius: 40, style: 'dashed' };
 const text = normalize('text', { ...doc, border: { color: '#2f71c8', style: 'dotted' } });
 check('border: рамка «Текста» сохраняется', text.border.color === '#2F71C8' && text.border.style === 'dotted' && text.type === 'doc');
 check('border: «Текст» без рамки — пустая рамка', normalize('text', doc).border.color === '');
+
+const sidesText = normalize('text', { ...doc, border: { color: '#8b8bf0', width: 2, radius: 12, sides: ['left'] } });
+check(
+  'border: стороны рамки «Текста» сохраняются',
+  sidesText.border.sides.join(',') === 'left' && sidesText.border.color === '#8B8BF0' && sidesText.type === 'doc',
+  JSON.stringify(sidesText.border),
+);
+const noSidesText = normalize('text', { ...doc, border: { color: '#8b8bf0', sides: [] } });
+check('border: «Текст» с пустым sides — рамки нет', noSidesText.border.color === '' && !hasBorder(noSidesText.border));
+check(
+  'border: старые данные без sides читаются как полная рамка',
+  normalize('text', { ...doc, border: { color: '#2f71c8' } }).border.sides.join(',') === 'top,right,bottom,left',
+);
 
 const table = normalize('table', { columns: 1, rows: 1, cells: [['Код']], border });
 check(
@@ -471,6 +517,49 @@ check(
   JSON.stringify(junkBorderArchive.ok ? junkBorderArchive.block.slides[0].titleBorder : junkBorderArchive),
 );
 
+// Стороны рамки (ТЗ «Рамка по отдельным сторонам»): sides едет в архив как есть,
+// старый архив без sides читается как полная рамка.
+const sidesBorder = { color: '#8b8bf0', width: 2, radius: 12, sides: ['left'] };
+const sidesArchive = buildBlockManifest(
+  {
+    type: 'theory',
+    title: 'Теория',
+    slides: [
+      {
+        title: 'Слайд',
+        contents: [
+          { type: 'image', data: { url: '', caption: 'Схема', border: sidesBorder, cardBorder: sidesBorder }, width: 100 },
+          { type: 'image', data: { url: '', caption: 'Старая', border: { color: '#2f71c8' } }, width: 100 },
+        ],
+      },
+    ],
+  },
+  noFile,
+);
+const exportedSides = slideFragments(sidesArchive.slides[0]);
+const importedSides = readBlockManifest(sidesArchive, new Set());
+const importedSidesFragments = importedSides.ok ? slideFragments(importedSides.block.slides[0]) : [];
+
+check(
+  'border: архив переносит стороны рамки и рамки карточки (round-trip)',
+  importedSides.ok &&
+    exportedSides[0].data.border.sides.join(',') === 'left' &&
+    exportedSides[0].data.cardBorder.sides.join(',') === 'left' &&
+    importedSidesFragments[0].data.border.sides.join(',') === 'left' &&
+    importedSidesFragments[0].data.cardBorder.sides.join(',') === 'left' &&
+    importedSidesFragments[0].data.border.color === '#8B8BF0',
+  JSON.stringify(
+    importedSides.ok
+      ? importedSidesFragments.map((item) => [item.data.border, item.data.cardBorder])
+      : importedSides,
+  ),
+);
+check(
+  'border: архив без sides читается как полная рамка',
+  importedSides.ok && importedSidesFragments[1].data.border.sides.join(',') === 'top,right,bottom,left',
+  JSON.stringify(importedSides.ok ? importedSidesFragments[1].data.border : importedSides),
+);
+
 // --- Печать (п. 5.2 ТЗ) ------------------------------------------------------
 // Печатная модель отдаёт те же поля: заголовки слайда и термина — titleBorder,
 // определение термина — border. Лист белый, поэтому клиент печатает рамку как
@@ -579,6 +668,82 @@ check(
     printCardModel.blocks[0].slides[0].contents[1].data.title === 'Запись' &&
     printCardModel.blocks[0].slides[0].contents[1].data.fileId === undefined,
   JSON.stringify(printCardModel.blocks[0].slides[0].contents.map((item) => item.data)),
+);
+
+// Стороны рамки в печати (ТЗ «Рамка по отдельным сторонам»): sides доезжает и у
+// фрагмента (data.border), и у карточки фрагмента (data.cardBorder, в том числе
+// у аудио), и у карточки-контейнера.
+const printSidesModel = toPrintCourse({
+  id: 'course-border-sides',
+  title: 'Курс с рамкой по сторонам',
+  description: '',
+  updatedAt: new Date('2026-12-26T10:00:00.000Z'),
+  blocks: [
+    {
+      id: 'ps-theory',
+      type: 'theory',
+      title: 'Теория',
+      description: '',
+      coverImage: '',
+      order: 0,
+      slides: [
+        {
+          id: 'ps-slide',
+          title: 'Слайд',
+          titleFill: null,
+          titleBorder: { color: '#8b8bf0', width: 2, radius: 12, sides: ['top', 'bottom'] },
+          order: 0,
+          contents: [
+            { id: 'ps-text', type: 'text', data: { ...doc, border: sidesBorder, cardBorder: sidesBorder }, width: 100 },
+            {
+              id: 'ps-audio',
+              type: 'audio',
+              data: { fileId: null, url: '/uploads/a.mp3', title: 'Запись', duration: 12, mimeType: '', size: 0, cardBorder: sidesBorder },
+              width: 100,
+            },
+            {
+              id: 'ps-card',
+              type: 'card',
+              data: {
+                ...defaultContentData('card'),
+                border: sidesBorder,
+                cardBorder: sidesBorder,
+                contents: [{ id: 'ps-inner', type: 'text', data: { ...doc, border: sidesBorder }, width: 100 }],
+              },
+              width: 100,
+            },
+          ],
+        },
+      ],
+    },
+  ],
+});
+const printSidesSlide = printSidesModel.blocks[0].slides[0];
+
+check(
+  'border: печать получает стороны рамки фрагмента и его карточки',
+  printSidesSlide.contents[0].data.border.sides.join(',') === 'left' &&
+    printSidesSlide.contents[0].data.cardBorder.sides.join(',') === 'left',
+  JSON.stringify(printSidesSlide.contents[0].data),
+);
+check(
+  'border: печать получает стороны рамки карточки у аудио',
+  printSidesSlide.contents[1].data.cardBorder.sides.join(',') === 'left' &&
+    printSidesSlide.contents[1].data.url === '/uploads/a.mp3' &&
+    printSidesSlide.contents[1].data.fileId === undefined,
+  JSON.stringify(printSidesSlide.contents[1].data),
+);
+check(
+  'border: печать получает стороны рамки карточки-контейнера и вложенного фрагмента',
+  printSidesSlide.contents[2].data.border.sides.join(',') === 'left' &&
+    printSidesSlide.contents[2].data.cardBorder.sides.join(',') === 'left' &&
+    printSidesSlide.contents[2].data.contents[0].data.border.sides.join(',') === 'left',
+  JSON.stringify(printSidesSlide.contents[2].data),
+);
+check(
+  'border: печать получает стороны рамки заголовка слайда',
+  printSidesSlide.titleBorder.sides.join(',') === 'top,bottom',
+  JSON.stringify(printSidesSlide.titleBorder),
 );
 
 // --- Отчёт -------------------------------------------------------------------

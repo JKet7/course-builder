@@ -1,8 +1,9 @@
 import { useEffect, useRef } from 'react';
 import { EditorContent, useEditor } from '@tiptap/react';
-import { buildExtensions, EMPTY_DOC } from '../../editor/TiptapEditor.jsx';
+import { buildCellExtensions, EMPTY_DOC } from '../../editor/TiptapEditor.jsx';
 import { useTextBorderTarget } from '../../editor/useTextBorderTarget.js';
 import { useTextFillTarget } from '../../editor/useTextFillTarget.js';
+import { applyPendingMarks, pendingMarksOf } from '../../../utils/cellCommands.js';
 import { useEditorStore } from '../../../store/editorStore.js';
 
 /** Сквозной счётчик ячеек: по нему сторы заливки и рамки отличают места. */
@@ -36,8 +37,12 @@ export default function CellEditor({
   const changeRef = useRef(onChange);
   changeRef.current = onChange;
 
+  // Документ на момент открытия ячейки: useEditor запоминает content один раз
+  const valueRef = useRef(value);
+  valueRef.current = value;
+
   const editor = useEditor({
-    extensions: buildExtensions('Текст ячейки…', noteOffset),
+    extensions: buildCellExtensions('Текст ячейки…', noteOffset),
     content: value ?? EMPTY_DOC,
     immediatelyRender: false,
     editorProps: {
@@ -88,11 +93,25 @@ export default function CellEditor({
     };
   }, [editor, setActiveEditor, releaseEditor]);
 
-  // Клик по ячейке сразу ставит курсор: ввод начинается без второго клика
+  // Клик по ячейке сразу ставит курсор: ввод начинается без второго клика.
+  // Метки, «повисшие» на пустой ячейке после общей команды (ТЗ «Общее
+  // редактирование нескольких ячеек таблицы», п. 3), навешиваем сразу: текст,
+  // набранный в ячейке, получит это форматирование.
   useEffect(() => {
     if (!editor || editor.isDestroyed) return;
     editor.commands.focus('end');
+    applyPendingMarks(editor, pendingMarksOf(valueRef.current));
   }, [editor]);
+
+  // Документ ячейки изменился снаружи — общая команда панели по выделенным
+  // ячейкам (п. 3, 6 ТЗ): показываем новый текст и метки в открытом редакторе,
+  // иначе он остался бы со старым содержимым и затёр бы команду при наборе.
+  // Свои же правки (onUpdate) приходят сюда тем же документом — их пропускаем.
+  useEffect(() => {
+    if (!editor || editor.isDestroyed || !value) return;
+    if (JSON.stringify(editor.getJSON()) === JSON.stringify(value)) return;
+    editor.commands.setContent(value, { emitUpdate: false });
+  }, [editor, value]);
 
   // Номера примечаний сквозные по слайду: offset уточняется, когда в соседних
   // ячейках появились примечания. Пустая транзакция перерисовывает декорации.

@@ -13,7 +13,7 @@ import { useFillDark } from '../../store/fillStore.js';
 import {
   BORDER_FRAGMENT_TYPES,
   applyFragmentBorder,
-  borderStyle,
+  borderProps,
   fragmentBorder,
   fragmentCardBorder,
 } from '../../utils/border.js';
@@ -143,13 +143,21 @@ export default function ContentEditor({
    * заливка (фон, градиент и цвет текста — utils/fill.js) и рамка
    * (utils/border.js). Без заливки и рамки обёртки нет: разметка остаётся
    * прежней.
+   *
+   * Рамка по сторонам (ТЗ «Рамка по отдельным сторонам», п. 3.3): полная —
+   * инлайновым border, частичная — классами .border-partial--* и переменными
+   * --border-* (borderProps), полосы рисуют псевдоэлементы (globals.css).
    */
   const fillBody = (node, modifier = '') => {
-    const style = { ...fillStyle(fill, { dark }), ...borderStyle(border, { dark: borderDark }) };
+    const frame = borderProps(border, {
+      dark: borderDark,
+      baseClassName: `content-fill${modifier ? ` ${modifier}` : ''}`,
+    });
+    const style = { ...fillStyle(fill, { dark }), ...frame.style };
     if (Object.keys(style).length === 0) return node;
 
     return (
-      <div className={`content-fill${modifier ? ` ${modifier}` : ''}`} style={style}>
+      <div className={frame.className} style={style}>
         {node}
       </div>
     );
@@ -192,7 +200,7 @@ export default function ContentEditor({
             noteOffset={noteOffset}
             onChange={queue}
             onActivate={onActivate}
-            frameStyle={borderStyle(border, { dark: borderDark })}
+            frame={borderProps(border, { dark: borderDark, baseClassName: 'content-fill' })}
             onBorderFallback={onBorderFallback}
           />
         );

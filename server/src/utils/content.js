@@ -513,6 +513,9 @@ function normalizeCell(value, notes, links) {
 
 /** Объединения после изменения размеров: без пересечений и выходов за границы. */
 function normalizeMerges(merges, rows, columns) {
+  // Пустая таблица (ТЗ «Удалить строку», п. 3.4): объединять нечего
+  if (rows <= 0 || columns <= 0) return [];
+
   const list = Array.isArray(merges) ? merges : [];
   const result = [];
 
@@ -555,7 +558,9 @@ function clearCoveredCells(cells, merges) {
 
 function normalizeTable(data) {
   const columns = asInt(data.columns, 1, CONTENT_LIMITS.tableColumns, 2);
-  const rows = asInt(data.rows, 1, CONTENT_LIMITS.tableRows, 2);
+  // Строк может не быть вовсе (ТЗ «Удалить строку», п. 3.4): пустую таблицу
+  // пользователь получает, удалив последнюю строку, и она должна доехать до БД
+  const rows = asInt(data.rows, 0, CONTENT_LIMITS.tableRows, 2);
   const source = Array.isArray(data.cells) ? data.cells : [];
   // Старый формат: примечания и ссылки лежали рядом с ячейками (data.notes/links)
   const notes = normalizeNotes(data.notes).filter((note) => note.field === 'cell');

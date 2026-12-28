@@ -2216,6 +2216,59 @@ code {
   color: var(--color-text-muted);
 }
 
+/* Стороны рамки (ТЗ «Рамка по отдельным сторонам», п. 3.1): четыре чипа-
+   многоселекта и пресеты — список «Границы» как в Word. Мини-схем контейнера
+   нет, подсветка включённого — цветом темы, как у «Типа линии». */
+.tool-border__sides {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.tool-border__side,
+.tool-border__preset {
+  padding: 5px 9px;
+  font: inherit;
+  font-size: 12px;
+  line-height: 1.1;
+  color: var(--color-text);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.tool-border__side:hover,
+.tool-border__preset:hover {
+  background: var(--color-surface-alt);
+}
+
+.tool-border__side:focus-visible,
+.tool-border__preset:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 1px;
+}
+
+.tool-border__side.is-active,
+.tool-border__preset.is-active {
+  color: var(--color-primary);
+  border-color: var(--color-primary);
+}
+
+/* Пресеты — по два в ряд: подписи «Только слева» и т.п. длиннее чипов */
+.tool-border__presets {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.tool-border__preset {
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .tool-border__row {
   display: flex;
   flex-wrap: wrap;
@@ -4594,6 +4647,64 @@ input.slide-head__title {
   border: 1px solid var(--color-border);
 }
 
+/* Заголовки строк (1…N) и столбцов (A, B, C…) — ТЗ «Перетаскивание»: та же
+   сетка, что у ячеек, компактнее и на подложке; цвета — переменные темы,
+   поэтому в тёмной теме заголовки читаются без отдельных правил */
+.table-editor__table th {
+  padding: 0;
+  border: 1px solid var(--color-border);
+  vertical-align: middle;
+}
+
+.table-editor__head {
+  padding: 2px 6px;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--color-text-muted);
+  text-align: center;
+  background: var(--color-surface-alt);
+  /* Заголовок — ручка перетаскивания: текст в нём не выделяется */
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.table-editor__head--row {
+  width: 28px;
+  min-width: 28px;
+  font-variant-numeric: tabular-nums;
+  /* Номер строки — ручка перетаскивания (ТЗ «Перетаскивание», п. 4.1) */
+  cursor: grab;
+}
+
+.table-editor__head--row:active {
+  cursor: grabbing;
+}
+
+.table-editor__head--col {
+  min-width: 44px;
+  /* Буква столбца — ручка перетаскивания (ТЗ «Перетаскивание», п. 4.1) */
+  cursor: grab;
+}
+
+.table-editor__head--col:active {
+  cursor: grabbing;
+}
+
+/* Угол над номерами строк — пустая клетка, как в Google Таблицах */
+.table-editor__head--corner {
+  width: 28px;
+  min-width: 28px;
+}
+
+/* Заголовок столбца или строки, выделенных целиком (клик по букве или по
+   номеру): подсвечен, как в Google Таблицах — видно, что выделено и что
+   поедет при перестановке. При обычном выделении ячеек класса нет */
+.table-editor__head.is-active {
+  color: var(--color-primary);
+  background: color-mix(in srgb, var(--color-primary) 12%, var(--color-surface));
+}
+
 .table-editor__cell {
   min-width: 140px;
 }
@@ -4615,6 +4726,68 @@ input.slide-head__title {
 
 .table-editor__cell.is-editing {
   box-shadow: inset 0 0 0 2px var(--color-primary);
+}
+
+/* Перетаскивание строки за заголовок (ТЗ «Перетаскивание», п. 4.1–4.2): взятая
+   строка подсвечена акцентом (призрак «Строка N» едет за курсором, стили
+   призрака и body.row-dragging общие со строками вопроса теста), а место
+   вставки показывает линия сверху (is-drop-before) или снизу (is-drop-after)
+   ряда. Селекторы сильнее .is-selected, чтобы линия была видна и на
+   выделенных ячейках. */
+.table-editor__table tr.is-dragging > *,
+.table-editor__table tr.is-grabbed > * {
+  background-color: color-mix(in srgb, var(--color-primary) 12%, var(--color-surface));
+}
+
+.table-editor__table tr.is-dragging > .table-editor__head,
+.table-editor__table tr.is-grabbed > .table-editor__head {
+  color: var(--color-primary);
+}
+
+.table-editor__table tr.is-drop-before > * {
+  box-shadow: inset 0 2px 0 0 var(--color-primary);
+}
+
+.table-editor__table tr.is-drop-after > * {
+  box-shadow: inset 0 -2px 0 0 var(--color-primary);
+}
+
+/* Перетаскивание столбца за заголовок: та же логика по другой оси — взятый
+   столбец (заголовок и его ячейки) подсвечен акцентом, место вставки
+   показывает линия слева (is-drop-before) или справа (is-drop-after). Правила
+   сильнее .is-selected, поэтому линия видна и на выделенных ячейках.
+   is-grabbed — заголовок взят с клавиатуры (Tab → пробел или Enter):
+   подсветка та же, что при перетаскивании. */
+.table-editor__head--col.is-dragging,
+.table-editor__head--col.is-grabbed,
+.table-editor__table td.is-dragging,
+.table-editor__table td.is-grabbed {
+  background-color: color-mix(in srgb, var(--color-primary) 12%, var(--color-surface));
+}
+
+.table-editor__head--col.is-dragging,
+.table-editor__head--col.is-grabbed {
+  color: var(--color-primary);
+}
+
+/* Заголовок в фокусе (Tab) и взятый с клавиатуры обводится акцентом внутри
+   клетки: рамка не сдвигает сетку, как и у строк вопроса теста */
+.table-editor__head--row:focus-visible,
+.table-editor__head--col:focus-visible,
+.table-editor__head--row.is-grabbed,
+.table-editor__head--col.is-grabbed {
+  outline: 2px solid var(--color-primary);
+  outline-offset: -2px;
+}
+
+.table-editor__head--col.is-drop-before,
+.table-editor__table td.is-drop-before {
+  box-shadow: inset 2px 0 0 0 var(--color-primary);
+}
+
+.table-editor__head--col.is-drop-after,
+.table-editor__table td.is-drop-after {
+  box-shadow: inset -2px 0 0 0 var(--color-primary);
 }
 
 /* Статичный вид ячейки: тот же Tiptap-документ, но без редактора */
@@ -4664,6 +4837,32 @@ input.slide-head__title {
   color: var(--color-text-muted);
   background: var(--color-surface-alt);
   border-radius: 8px;
+}
+
+/* Пустая таблица (ТЗ «Удалить строку», п. 3.4): строк нет — зовём добавить */
+.table-editor__empty {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  font-size: 13px;
+  color: var(--color-text-muted);
+  background: var(--color-surface-alt);
+  border: 1px dashed var(--color-border);
+  border-radius: 8px;
+}
+
+.table-editor__empty p {
+  margin: 0;
+}
+
+/* Счётчик выделенных ячеек (ТЗ «Общее редактирование ячеек», п. 2.3) */
+.table-editor__counter {
+  margin: 0 0 6px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--color-text-muted);
 }
 
 /* Ячейки в просмотре: те же возможности, что у фрагмента «Текст» */
@@ -5032,8 +5231,32 @@ input.slide-head__title {
     align-items: stretch;
   }
 
+  /* Таблица на телефоне (ТЗ «Перетаскивание», п. 4.2): сетка шире экрана и
+     листается по горизонтали внутри .table-editor — страница по горизонтали
+     не едет, остальные блоки остаются на месте */
+  .table-editor {
+    overflow-x: auto;
+  }
+
   .table-editor__cell {
     min-width: 90px;
+  }
+
+  /* Заголовки строк (1…N) и столбцов (A, B, C…) на ≤640px остаются ручками
+     перетаскивания, но компактнее: ширину забирают ячейки */
+  .table-editor__head {
+    padding: 1px 4px;
+    font-size: 11px;
+  }
+
+  .table-editor__head--row,
+  .table-editor__head--corner {
+    width: 24px;
+    min-width: 24px;
+  }
+
+  .table-editor__head--col {
+    min-width: 32px;
   }
 }
 

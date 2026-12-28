@@ -1805,6 +1805,38 @@ try {
       (step10Edit.match(/class="table-editor__cell(?=[ "])/g) ?? []).length === 4,
     (step10Edit.match(/class="table-editor__cell[^"]*"/g) ?? []).slice(0, 6),
   );
+
+  // ТЗ «Добавление строки выше выделения + перетаскивание строк и столбцов»:
+  // у сетки редактора появились заголовки — номера строк (1…N) и буквы столбцов
+  // (A, B, C…), они же ручки перестановки: в фокусе, с подсказкой о перестановке
+  // и с подписью для программ чтения с экрана
+  check(
+    'step10: у таблицы есть заголовки строк (1, 2) и столбцов (A, B), угол пустой',
+    (step10Edit.match(/table-editor__head--row/g) ?? []).length === 2 &&
+      (step10Edit.match(/table-editor__head--col/g) ?? []).length === 2 &&
+      (step10Edit.match(/table-editor__head--corner/g) ?? []).length === 1 &&
+      /class="table-editor__head table-editor__head--row"[^>]*>1</.test(step10Edit) &&
+      /class="table-editor__head table-editor__head--col"[^>]*>A</.test(step10Edit) &&
+      step10Edit.includes('aria-label="Строка 1"') &&
+      step10Edit.includes('aria-label="Столбец B"'),
+    (step10Edit.match(/class="table-editor__head[^"]*"/g) ?? []).join(' | '),
+  );
+  check(
+    'step10: заголовки — ручки перестановки: tabindex, подсказка и title',
+    /class="table-editor__head table-editor__head--row"[^>]*tabindex="0"[^>]*aria-describedby="[^"]+"/.test(step10Edit) &&
+      /class="table-editor__head table-editor__head--col"[^>]*tabindex="0"[^>]*aria-describedby="[^"]+"/.test(step10Edit) &&
+      step10Edit.includes('Заголовок строки или столбца в фокусе') &&
+      step10Edit.includes('Перетащите или возьмите с клавиатуры (пробел), чтобы переставить строку') &&
+      step10Edit.includes('Перетащите или возьмите с клавиатуры (пробел), чтобы переставить столбец'),
+    step10Edit.slice(step10Edit.indexOf('Заголовок строки или столбца'), step10Edit.indexOf('Заголовок строки или столбца') + 80),
+  );
+  check(
+    'step10: сетка таблицы — группа с подписью «Таблица 2×2» и областью status',
+    step10Edit.includes('role="group"') &&
+      step10Edit.includes('aria-label="Таблица 2×2"') &&
+      step10Edit.includes('aria-live="polite"'),
+    step10Edit.slice(step10Edit.indexOf('role="group"'), step10Edit.indexOf('role="group"') + 90),
+  );
   check(
     'step10: кнопки объединения и буфера обмена',
     step10Edit.includes('Объединить') &&
@@ -2193,6 +2225,100 @@ try {
     'table (view): без рамки плашки вокруг таблицы нет',
     plainTableHtml.includes('content-table-wrap') && !plainTableHtml.includes('content-fill'),
     plainTableHtml.slice(0, 320),
+  );
+
+  // ТЗ «Удалить строку», п. 3.4, 4: TableView по пересчитанным cells/merges после
+  // удаления строк, а пустая таблица (rows: 0) — без тела: подсказка «Таблица
+  // пуста», как у медиа без источника. Рамка фрагмента остаётся на месте.
+  const tableUtils = await vite.ssrLoadModule('/src/utils/table.js');
+  const cellDoc = (text) => ({
+    type: 'doc',
+    content: [{ type: 'paragraph', ...(text ? { content: [{ type: 'text', text }] } : {}) }],
+  });
+  const plainGrid = {
+    columns: 3,
+    rows: 3,
+    headerRow: true,
+    cells: [
+      [cellDoc('Шаг'), cellDoc('Срок'), cellDoc('Кто')],
+      [cellDoc('Первый'), cellDoc('1 день'), cellDoc('Инженер')],
+      [cellDoc('Второй'), cellDoc('2 дня'), cellDoc('Мастер')],
+    ],
+    merges: [],
+  };
+  const renderTable = (id, data) =>
+    renderToStaticMarkup(React.createElement(ContentRenderer, { content: { id, type: 'table', data } }));
+
+  const afterTopRows = renderTable('content-table-cut', tableUtils.deleteTableRows(plainGrid, [0, 1]));
+  check(
+    'table (view): после удаления строк остаются только оставшиеся cells',
+    afterTopRows.includes('Второй') &&
+      afterTopRows.includes('Мастер') &&
+      !afterTopRows.includes('Шаг') &&
+      !afterTopRows.includes('Первый') &&
+      // Строка заголовка переехала наверх, поэтому ячейки — <th>
+      (afterTopRows.match(/<t[hd]/g) ?? []).length === 3,
+    afterTopRows.slice(0, 320),
+  );
+  check(
+    'table (view): заголовок переехал на первую оставшуюся строку',
+    (afterTopRows.match(/<th/g) ?? []).length === 3 && afterTopRows.includes('<th><div class="content-table__cell"><p>Второй'),
+    afterTopRows.slice(0, 200),
+  );
+
+  const mergedGrid = {
+    columns: 2,
+    rows: 3,
+    headerRow: false,
+    cells: [
+      [cellDoc('Объединено'), cellDoc('')],
+      [cellDoc(''), cellDoc('')],
+      [cellDoc('Низ'), cellDoc('Справа')],
+    ],
+    merges: [{ row: 0, col: 0, rowSpan: 2, colSpan: 2 }],
+  };
+  const mergedCut = renderTable('content-table-merge-cut', tableUtils.deleteTableRows(mergedGrid, [0]));
+  check(
+    'table (view): объединение после удаления строки сжалось — colSpan остался',
+    /colspan="2"/i.test(mergedCut) &&
+      !/rowspan/i.test(mergedCut) &&
+      mergedCut.includes('Объединено') &&
+      mergedCut.includes('Низ') &&
+      (mergedCut.match(/<td/g) ?? []).length === 3,
+    mergedCut.slice(0, 320),
+  );
+
+  const emptyTableHtml = renderTable('content-table-empty', {
+    columns: 3,
+    rows: 0,
+    headerRow: true,
+    cells: [],
+    merges: [],
+  });
+  check(
+    'table (view): пустая таблица — без тела, подсказка «Таблица пуста»',
+    emptyTableHtml.includes('content-table-wrap') &&
+      emptyTableHtml.includes('content-empty') &&
+      emptyTableHtml.includes('Таблица пуста') &&
+      !emptyTableHtml.includes('<table') &&
+      !emptyTableHtml.includes('<tbody') &&
+      !emptyTableHtml.includes('<td'),
+    emptyTableHtml.slice(0, 320),
+  );
+  const emptyFramedHtml = renderTable('content-table-empty-border', {
+    columns: 3,
+    rows: 0,
+    headerRow: true,
+    cells: [],
+    merges: [],
+    border: frameBorder,
+  });
+  check(
+    'table (view): у пустой таблицы рамка фрагмента остаётся',
+    emptyFramedHtml.includes('class="content-fill"') &&
+      emptyFramedHtml.includes(frameStyleCss) &&
+      emptyFramedHtml.includes('Таблица пуста'),
+    emptyFramedHtml.slice(0, 320),
   );
 
   const framedChecklistHtml = renderToStaticMarkup(
@@ -5642,6 +5768,76 @@ try {
       '<div class="print-cell print-cell--border" style="grid-column:span 12;border:1px dotted #0CA678;border-radius:8px">',
     ),
     printBorderHtml.slice(printBorderHtml.indexOf('print-cell'), printBorderHtml.indexOf('print-cell') + 240),
+  );
+
+  // Пустая таблица в печати (ТЗ «Удалить строку», п. 3.4, 4): строк нет (rows: 0) —
+  // печать рисует тот же TableView, поэтому таблица выходит без тела, одной
+  // подсказкой «Таблица пуста», а рамка фрагмента остаётся на месте.
+  const printEmptyTableCourse = {
+    id: 'print-course',
+    title: 'Печать пустой таблицы',
+    description: '',
+    updatedAt: '2026-12-23T10:00:00.000Z',
+    blocks: [
+      {
+        id: 'pet-theory',
+        type: 'theory',
+        title: 'Теория',
+        description: '',
+        coverImage: null,
+        slides: [
+          {
+            id: 'pet-slide',
+            title: 'Слайд с пустой таблицей',
+            order: 0,
+            contents: [
+              {
+                id: 'pet-table',
+                type: 'table',
+                width: 100,
+                dataVersion: 1,
+                order: 0,
+                data: { columns: 3, rows: 0, headerRow: true, cells: [], merges: [], border: null },
+              },
+              {
+                id: 'pet-table-border',
+                type: 'table',
+                width: 100,
+                dataVersion: 1,
+                order: 1,
+                data: {
+                  columns: 2,
+                  rows: 0,
+                  headerRow: true,
+                  cells: [],
+                  merges: [],
+                  border: { color: '#E03131', width: 2, radius: 12, style: 'dashed' },
+                },
+              },
+            ],
+          },
+        ],
+      },
+    ],
+  };
+
+  seed(usePrintStore, { course: printEmptyTableCourse, showAnswers: false });
+  const printEmptyTableHtml = render(App, '/course/print-course/print');
+  const printEmptyTableSlice = printEmptyTableHtml.slice(printEmptyTableHtml.indexOf('print-cell'));
+  check(
+    'print: пустая таблица — без тела, подсказка «Таблица пуста»',
+    printEmptyTableHtml.includes('print-doc') &&
+      printEmptyTableSlice.includes('content-empty') &&
+      printEmptyTableSlice.includes('Таблица пуста') &&
+      !printEmptyTableHtml.includes('<table') &&
+      !printEmptyTableHtml.includes('<tbody') &&
+      !printEmptyTableHtml.includes('<td'),
+    printEmptyTableSlice.slice(0, 320),
+  );
+  check(
+    'print: у пустой таблицы рамка фрагмента остаётся',
+    printEmptyTableHtml.includes('class="content-fill"') && printEmptyTableHtml.includes(borderCssFrame),
+    printEmptyTableHtml.slice(printEmptyTableHtml.indexOf('content-fill'), printEmptyTableHtml.indexOf('content-fill') + 240),
   );
 
   seed(usePrintStore, { course: null, loaded: true, notFound: true, showAnswers: true });

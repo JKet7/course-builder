@@ -2,7 +2,10 @@ import { useCallback, useEffect, useState } from 'react';
 import { getMarkRange } from '@tiptap/core';
 import ToolbarButton from './ToolbarButton.jsx';
 import { useLinkStore } from '../../../store/linkStore.js';
+import { useTableSelectionStore } from '../../../store/tableSelectionStore.js';
+import { CELL_COMMAND } from '../../../utils/cellCommands.js';
 import { linkToMarkAttrs } from '../../../utils/links.js';
+import { useCellCommands } from './useCellCommands.js';
 
 /** Выделенный текст Tiptap (без лишних пробелов). */
 function selectedText(editor) {
@@ -65,6 +68,7 @@ function initialFromEditor(editor) {
  * (ячейка таблицы, подпись, реплика), кнопка работает с ним через linkStore.
  */
 export default function LinksGroup({ editor }) {
+  const { cells } = useCellCommands(editor);
   const ready = Boolean(editor) && !editor.isDestroyed;
   const activeLink = ready && editor.isFocused && editor.isActive('link');
 
@@ -138,13 +142,38 @@ export default function LinksGroup({ editor }) {
     [applyToEditor, editor, openDialog, ready, removeFromEditor],
   );
 
+  /**
+   * Ссылка на выделенные ячейки таблицы (ТЗ «Общее редактирование нескольких
+   * ячеек таблицы», п. 3, 6): диалог открывается один раз, ссылка ставится на
+   * весь текст каждой непустой ячейки. Подпись ссылки из диалога не переносится:
+   * иначе во всех ячейках оказался бы один и тот же текст.
+   */
+  const applyToCells = useCallback((link) => {
+    return useTableSelectionStore.getState().applyToSelectedCells(CELL_COMMAND.LINK, { link });
+  }, []);
+
+  const removeFromCells = useCallback(() => {
+    return useTableSelectionStore.getState().applyToSelectedCells(CELL_COMMAND.UNLINK);
+  }, []);
+
+  const openForCells = useCallback(() => {
+    openDialog({
+      mode: 'create',
+      initial: { kind: 'external', href: '', newTab: true, text: '', hasLink: false },
+      apply: applyToCells,
+      remove: removeFromCells,
+    });
+  }, [applyToCells, openDialog, removeFromCells]);
+
   const canUse =
     Boolean(activeLink) ||
     Boolean(ready && editor.isFocused && selectedText(editor)) ||
-    Boolean(plainTarget?.hasSelection);
+    Boolean(plainTarget?.hasSelection) ||
+    cells;
 
   const openCurrent = () => {
-    if (ready && editor.isFocused) openForEditor(activeLink ? 'edit' : 'create');
+    if (cells) openForCells();
+    else if (ready && editor.isFocused) openForEditor(activeLink ? 'edit' : 'create');
     else if (plainTarget?.hasSelection) plainTarget.open?.();
   };
 
@@ -156,23 +185,25 @@ export default function LinksGroup({ editor }) {
 
       const inEditor = ready && editor.isFocused;
       const inPlain = !inEditor && Boolean(plainTarget?.hasSelection);
-      if (!inEditor && !inPlain) return;
+      if (!inEditor && !inPlain && !cells) return;
 
       event.preventDefault();
 
       if (event.shiftKey) {
-        if (inEditor) removeFromEditor();
+        if (cells) removeFromCells();
+        else if (inEditor) removeFromEditor();
         else plainTarget?.remove?.();
         return;
       }
 
-      if (inEditor) openForEditor(editor.isActive('link') ? 'edit' : 'create');
+      if (cells) openForCells();
+      else if (inEditor) openForEditor(editor.isActive('link') ? 'edit' : 'create');
       else plainTarget?.open?.();
     };
 
     document.addEventListener('keydown', handler);
     return () => document.removeEventListener('keydown', handler);
-  }, [editor, openForEditor, plainTarget, ready, removeFromEditor]);
+  }, [cells, editor, openForCells, openForEditor, plainTarget, ready, removeFromCells, removeFromEditor]);
 
   // Клик по ссылке в тексте открывает её для редактирования
   useEffect(() => {
