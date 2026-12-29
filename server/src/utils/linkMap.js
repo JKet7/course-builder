@@ -1,10 +1,13 @@
 /**
  * Карта курса для диалога внутренних ссылок (Правка 6).
  *
- * Диалогу нужно дерево «курс → блок → слайды / вопросы / термины»,
- * чтобы автор выбрал цель. Один запрос возвращает компактные подписи
- * (без контента), поэтому карта грузится быстро и кешируется на клиенте.
+ * Диалогу нужно дерево «курс → раздел → блок → слайды / вопросы / термины»
+ * (ТЗ «Разделы», п. 6.1), чтобы автор выбрал цель. Один запрос возвращает
+ * компактные подписи (без контента), поэтому карта грузится быстро и
+ * кешируется на клиенте. Плоский список блоков остаётся для старого клиента.
  */
+import { BLOCK_ORDER } from './order.js';
+import { SECTION_ORDER } from './sections.js';
 
 /** Текст вопроса в одну строку, не длиннее limit. */
 function questionTitle(question, limit = 90) {
@@ -19,21 +22,31 @@ const LINK_SLIDE_SELECT = { id: true, title: true, order: true };
 const LINK_QUESTION_SELECT = { id: true, data: true, order: true };
 const LINK_TERM_SELECT = { id: true, term: true };
 
+const LINK_BLOCK_SELECT = {
+  id: true,
+  type: true,
+  title: true,
+  order: true,
+  sectionId: true,
+  slides: { orderBy: [{ order: 'asc' }, { id: 'asc' }], select: LINK_SLIDE_SELECT },
+  questions: { orderBy: [{ order: 'asc' }], select: LINK_QUESTION_SELECT },
+  terms: { orderBy: [{ term: 'asc' }], select: LINK_TERM_SELECT },
+};
+
 export const COURSE_LINK_SELECT = {
   id: true,
   title: true,
-  blocks: {
-    orderBy: [{ order: 'asc' }, { createdAt: 'asc' }],
+  sections: {
+    orderBy: SECTION_ORDER,
     select: {
       id: true,
-      type: true,
       title: true,
       order: true,
-      slides: { orderBy: [{ order: 'asc' }, { id: 'asc' }], select: LINK_SLIDE_SELECT },
-      questions: { orderBy: [{ order: 'asc' }], select: LINK_QUESTION_SELECT },
-      terms: { orderBy: [{ term: 'asc' }], select: LINK_TERM_SELECT },
+      system: true,
+      blocks: { orderBy: BLOCK_ORDER, select: LINK_BLOCK_SELECT },
     },
   },
+  blocks: { orderBy: BLOCK_ORDER, select: LINK_BLOCK_SELECT },
 };
 
 /** Элементы блока: у каждого типа своё содержимое. */
@@ -54,16 +67,30 @@ function blockItems(block) {
   }
 }
 
-/** Курс из БД в дерево для диалога ссылок. */
+/** Блок для дерева ссылок: подпись, тип, раздел и его элементы в порядке показа. */
+const toLinkBlock = (block) => ({
+  id: block.id,
+  type: block.type,
+  title: block.title,
+  sectionId: block.sectionId ?? null,
+  items: blockItems(block),
+});
+
+/**
+ * Курс из БД в дерево для диалога ссылок.
+ * Разделы идут по порядку курса, блоки — по порядку внутри раздела;
+ * плоский blocks оставлен для старого клиента (до перехода на разделы).
+ */
 export function toLinkMap(course) {
   return {
     id: course.id,
     title: course.title,
-    blocks: (course.blocks ?? []).map((block) => ({
-      id: block.id,
-      type: block.type,
-      title: block.title,
-      items: blockItems(block),
+    sections: (course.sections ?? []).map((section) => ({
+      id: section.id,
+      title: section.title,
+      system: Boolean(section.system),
+      blocks: (section.blocks ?? []).map(toLinkBlock),
     })),
+    blocks: (course.blocks ?? []).map(toLinkBlock),
   };
 }

@@ -343,7 +343,11 @@ function PrintGlossary({ block }) {
   return <dl className="print-glossary__list">{sortTerms(flat).map(renderItem)}</dl>;
 }
 
-/** Один блок документа: заголовок, описание, обложка и содержимое по типу. */
+/**
+ * Один блок документа: заголовок, описание и содержимое по типу.
+ * Обложки у блока нет (ТЗ «Разделы», п. 2.2) — она переехала на раздел,
+ * поэтому в печати блока картинка не выводится.
+ */
 function PrintBlock({ block, index, answers }) {
   return (
     <section className={`print-block print-block--${block.type}`}>
@@ -355,8 +359,6 @@ function PrintBlock({ block, index, answers }) {
       </header>
 
       {block.description && <p className="print-block__description">{block.description}</p>}
-
-      {block.coverImage && <img className="print-block__cover" src={block.coverImage} alt="" />}
 
       {block.type === 'theory' && <PrintTheory block={block} />}
       {block.type === 'test' && <PrintTest block={block} answers={answers} />}
@@ -395,9 +397,80 @@ function PrintToolbar({ course, courseId, loading, showAnswers, onAnswersChange,
   );
 }
 
-/** Документ целиком: шапка, содержание, блоки и подвал. */
+/**
+ * Разделы печатного документа (ТЗ «Разделы», п. 7.2): раздел — заголовок группы
+ * (название, при наличии — описание), под ним его блоки в порядке цепочки.
+ * Номера блоков сквозные по курсу, поэтому считаются здесь же.
+ * Старый ответ без `sections` печатается одним безымянным разделом — как раньше.
+ */
+function printSections(course) {
+  const source = course.sections?.length
+    ? course.sections
+    : [{ id: 'course', title: '', description: '', blocks: course.blocks ?? [] }];
+
+  let index = 0;
+
+  return source
+    .map((section) => ({
+      id: section.id,
+      title: section.title ?? '',
+      description: section.description ?? '',
+      blocks: (section.blocks ?? []).map((block) => ({ block, index: index++ })),
+    }))
+    // Пустой безымянный раздел — это старый курс без блоков: документа нет
+    .filter((section) => section.blocks.length > 0 || section.title || section.description);
+}
+
+/** Содержание: по разделам, если они названы, иначе — плоский список блоков. */
+function PrintToc({ sections }) {
+  const grouped = sections.some((section) => section.title);
+
+  if (!grouped) {
+    const blocks = sections.flatMap((section) => section.blocks);
+
+    return (
+      <nav className="print-toc">
+        <p className="print-toc__title">Содержание</p>
+        <ol>
+          {blocks.map(({ block }) => (
+            <li key={block.id}>
+              <span>{block.title}</span>
+              <span className="print-toc__type">{getBlockTypeLabel(block.type)}</span>
+            </li>
+          ))}
+        </ol>
+      </nav>
+    );
+  }
+
+  return (
+    <nav className="print-toc">
+      <p className="print-toc__title">Содержание</p>
+      {sections.map((section) => (
+        <div className="print-toc__group" key={section.id}>
+          {section.title && <p className="print-toc__section">{section.title}</p>}
+          {section.blocks.length > 0 && (
+            <ol start={section.blocks[0].index + 1}>
+              {section.blocks.map(({ block }) => (
+                <li key={block.id}>
+                  <span>{block.title}</span>
+                  <span className="print-toc__type">{getBlockTypeLabel(block.type)}</span>
+                </li>
+              ))}
+            </ol>
+          )}
+        </div>
+      ))}
+    </nav>
+  );
+}
+
+/** Документ целиком: шапка, содержание, разделы с блоками и подвал. */
 function PrintDocument({ course, generatedAt, showAnswers }) {
-  const blocks = course.blocks ?? [];
+  const sections = useMemo(() => printSections(course), [course]);
+  const blocksCount = sections.reduce((total, section) => total + section.blocks.length, 0);
+  // Разделы настоящие (из API); у старого ответа — один безымянный, его не считаем
+  const sectionsCount = course.sections?.length ?? 0;
 
   return (
     <article className="print-doc">
@@ -406,32 +479,42 @@ function PrintDocument({ course, generatedAt, showAnswers }) {
         {course.description && <p className="print-doc__description">{course.description}</p>}
 
         <p className="print-doc__meta">
+          {sectionsCount > 0 && (
+            <span>
+              {sectionsCount} {pluralize(sectionsCount, ['раздел', 'раздела', 'разделов'])}
+            </span>
+          )}
           <span>
-            {blocks.length} {pluralize(blocks.length, ['блок', 'блока', 'блоков'])}
+            {blocksCount} {pluralize(blocksCount, ['блок', 'блока', 'блоков'])}
           </span>
           {course.updatedAt && <span>Обновлён {formatDate(course.updatedAt)}</span>}
           {generatedAt && <span>Документ от {formatDate(generatedAt)}</span>}
         </p>
       </header>
 
-      {blocks.length === 0 ? (
-        <p className="print-empty">В курсе пока нет блоков.</p>
+      {blocksCount > 0 ? (
+        <PrintToc sections={sections} />
       ) : (
-        <nav className="print-toc">
-          <p className="print-toc__title">Содержание</p>
-          <ol>
-            {blocks.map((block) => (
-              <li key={block.id}>
-                <span>{block.title}</span>
-                <span className="print-toc__type">{getBlockTypeLabel(block.type)}</span>
-              </li>
-            ))}
-          </ol>
-        </nav>
+        <p className="print-empty">В курсе пока нет блоков.</p>
       )}
 
-      {blocks.map((block, index) => (
-        <PrintBlock key={block.id} block={block} index={index} answers={showAnswers} />
+      {sections.map((section) => (
+        <section className="print-section" key={section.id}>
+          {(section.title || section.description) && (
+            <header className="print-section__head">
+              {section.title && <h2 className="print-section__title">{section.title}</h2>}
+              {section.description && <p className="print-section__description">{section.description}</p>}
+            </header>
+          )}
+
+          {section.blocks.length === 0 ? (
+            <p className="print-empty">В разделе пока нет блоков.</p>
+          ) : (
+            section.blocks.map(({ block, index }) => (
+              <PrintBlock key={block.id} block={block} index={index} answers={showAnswers} />
+            ))
+          )}
+        </section>
       ))}
 
       <footer className="print-doc__footer">

@@ -4,6 +4,7 @@ import Header from './components/layout/Header.jsx';
 import BlockSettingsModal, { BlockDeleteModal } from './components/block/BlockSettingsModal.jsx';
 import HelpModal from './components/block/HelpModal.jsx';
 import CourseModal, { CourseDeleteModal } from './components/course/CourseModal.jsx';
+import SectionModal, { SectionDeleteModal } from './components/section/SectionModal.jsx';
 import LinkDialog from './components/editor/toolbar/LinkDialog.jsx';
 import BlockPage from './pages/BlockPage.jsx';
 import CoursePage from './pages/CoursePage.jsx';
@@ -49,13 +50,27 @@ function ModalHost() {
     case 'course-delete':
       return <CourseDeleteModal course={modal.payload} onClose={closeModal} />;
     case 'block-create':
-      return <BlockSettingsModal courseId={modal.payload?.courseId} onClose={closeModal} />;
+      // sectionId и type приходят от кнопки «Добавить блок» в разделе
+      return (
+        <BlockSettingsModal
+          courseId={modal.payload?.courseId}
+          sectionId={modal.payload?.sectionId}
+          initialType={modal.payload?.type}
+          onClose={closeModal}
+        />
+      );
     case 'block-edit':
       return <BlockSettingsModal block={modal.payload} onClose={closeModal} />;
     case 'block-delete':
       return <BlockDeleteModal block={modal.payload} onClose={closeModal} />;
     case 'block-help':
       return <HelpModal block={modal.payload} onClose={closeModal} />;
+    case 'section-create':
+      return <SectionModal courseId={modal.payload?.courseId} onClose={closeModal} />;
+    case 'section-edit':
+      return <SectionModal section={modal.payload} onClose={closeModal} />;
+    case 'section-delete':
+      return <SectionDeleteModal section={modal.payload} onClose={closeModal} />;
     default:
       console.warn(`[ModalHost] неизвестная модалка: ${modal.name}`);
       return null;

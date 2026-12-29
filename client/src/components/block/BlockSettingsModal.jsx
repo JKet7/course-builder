@@ -1,6 +1,6 @@
-import { useId, useRef, useState } from 'react';
+import { useId, useState } from 'react';
 import { useBlockStore } from '../../store/blockStore.js';
-import { IMAGE_MIME_TYPES, uploadImage } from '../../api/files.js';
+import { useSectionStore } from '../../store/sectionStore.js';
 import { BLOCK_TYPES, getBlockContentLabel, getBlockIcon, getBlockTypeLabel } from '../../utils/helpers.js';
 import Button from '../ui/Button.jsx';
 import ConfirmModal from '../ui/ConfirmModal.jsx';
@@ -10,7 +10,6 @@ import Modal from '../ui/Modal.jsx';
 
 const TITLE_MAX = 200;
 const DESCRIPTION_MAX = 4000;
-const COVER_MAX = 500;
 
 const TYPE_HINTS = {
   theory: 'Слайды: текст, картинки, видео, таблицы',
@@ -18,11 +17,12 @@ const TYPE_HINTS = {
   glossary: 'Термины и определения с поиском',
 };
 
-// Те же ограничения, что в server/src/routes/blockRoutes.js
+// Те же ограничения, что в server/src/routes/blockRoutes.js.
+// Обложки у блока нет (ТЗ «Разделы», п. 2.2): она переехала на раздел,
+// у блока остаётся название и краткое описание.
 function validateBlock(values) {
   const errors = {};
   const title = values.title.trim();
-  const cover = values.coverImage.trim();
 
   if (!BLOCK_TYPES.includes(values.type)) errors.type = 'Тип: выберите тип блока';
 
@@ -31,12 +31,6 @@ function validateBlock(values) {
 
   if (values.description.length > DESCRIPTION_MAX) {
     errors.description = `Описание: не длиннее ${DESCRIPTION_MAX} символов`;
-  }
-
-  if (cover.length > COVER_MAX) {
-    errors.coverImage = `Обложка: не длиннее ${COVER_MAX} символов`;
-  } else if (cover && !/^(https?:\/\/|\/)/i.test(cover)) {
-    errors.coverImage = 'Обложка: нужна ссылка http(s):// или путь от корня сайта';
   }
 
   return errors;
@@ -74,121 +68,22 @@ function TypePicker({ value, onChange, disabled, error }) {
 }
 
 /**
- * Обложка блока: файл (выбор, drag&drop, вставка из буфера) или ссылка.
- * Файл сразу загружается в /api/files, в форму попадает его адрес.
- */
-function CoverField({ value, onChange, error }) {
-  const inputRef = useRef(null);
-  const [uploading, setUploading] = useState(false);
-  const [uploadError, setUploadError] = useState(null);
-  const [dragging, setDragging] = useState(false);
-
-  const handleFile = async (file) => {
-    if (!file || uploading) return;
-
-    setUploading(true);
-    setUploadError(null);
-
-    const result = await uploadImage(file);
-    setUploading(false);
-
-    if (!result.ok) {
-      setUploadError(result.message);
-      return;
-    }
-
-    onChange(result.file.url);
-  };
-
-  /** Вставка картинки из буфера обмена (Ctrl+V на области). */
-  const handlePaste = (event) => {
-    const item = [...(event.clipboardData?.items ?? [])].find((entry) => entry.type.startsWith('image/'));
-    if (!item) return;
-
-    const file = item.getAsFile();
-    if (!file) return;
-
-    event.preventDefault();
-    handleFile(file);
-  };
-
-  return (
-    <div className="field">
-      <span className="field__label">Фоновая картинка (путь или URL)</span>
-
-      <input
-        ref={inputRef}
-        type="file"
-        accept={IMAGE_MIME_TYPES.join(',')}
-        className="visually-hidden"
-        tabIndex={-1}
-        onChange={(event) => {
-          handleFile(event.target.files?.[0]);
-          event.target.value = '';
-        }}
-      />
-
-      <div
-        className={['cover-field', dragging ? 'is-dragging' : '', value ? 'has-image' : ''].filter(Boolean).join(' ')}
-        tabIndex={0}
-        onPaste={handlePaste}
-        onDragOver={(event) => {
-          event.preventDefault();
-          setDragging(true);
-        }}
-        onDragLeave={() => setDragging(false)}
-        onDrop={(event) => {
-          event.preventDefault();
-          setDragging(false);
-          handleFile(event.dataTransfer?.files?.[0]);
-        }}
-      >
-        {value ? <img className="cover-field__image" src={value} alt="" /> : null}
-
-        <div className="cover-field__row">
-          <button
-            type="button"
-            className="btn btn--secondary btn--sm"
-            onClick={() => inputRef.current?.click()}
-            disabled={uploading}
-          >
-            <Icon name={uploading ? 'loader' : 'upload'} size={14} className={uploading ? 'icon--spin' : undefined} />
-            {uploading ? 'Загружаем…' : value ? 'Заменить файл' : 'Выбрать файл'}
-          </button>
-
-          {value ? (
-            <button type="button" className="btn btn--ghost btn--sm" onClick={() => onChange('')} disabled={uploading}>
-              <Icon name="trash" size={14} />
-              Убрать
-            </button>
-          ) : null}
-        </div>
-
-        <span className="field__hint">
-          Перетащите файл сюда или вставьте картинку из буфера (Ctrl+V). PNG, JPEG, WebP, GIF — до 5 МБ.
-        </span>
-      </div>
-
-      <input
-        className={error ? 'input input--invalid' : 'input'}
-        value={value}
-        onChange={(event) => onChange(event.target.value)}
-        maxLength={COVER_MAX}
-        placeholder="images/cover.png или https://…"
-        aria-label="Ссылка на обложку"
-      />
-
-      {uploadError && <span className="field__error">{uploadError}</span>}
-      {error && <span className="field__error">{error}</span>}
-    </div>
-  );
-}
-
-/**
- * Создание и настройка блока.
+ * Создание и настройка блока: тип, название и краткое описание.
+ * Обложки у блока нет (ТЗ «Разделы», п. 2.2) — она переехала на раздел,
+ * поэтому поле обложки и coverImage в payload не отправляются.
  * courseId — обязателен при создании, block — при редактировании.
+ * sectionId — раздел, в котором создаётся блок (кнопка «Добавить блок»
+ * в раскрытом разделе); без него блок попадает в конец курса, то есть
+ * в служебный раздел «Без раздела» (его создаёт сервер).
+ * initialType — тип, выбранный в меню «Добавить блок» до открытия окна.
  */
-export default function BlockSettingsModal({ courseId, block = null, onClose }) {
+export default function BlockSettingsModal({
+  courseId,
+  sectionId = null,
+  initialType = null,
+  block = null,
+  onClose,
+}) {
   const isEdit = Boolean(block?.id);
   const formId = useId();
 
@@ -196,10 +91,9 @@ export default function BlockSettingsModal({ courseId, block = null, onClose }) 
   const updateBlock = useBlockStore((state) => state.updateBlock);
 
   const [values, setValues] = useState({
-    type: block?.type ?? 'theory',
+    type: BLOCK_TYPES.includes(initialType) ? initialType : block?.type ?? 'theory',
     title: block?.title ?? '',
     description: block?.description ?? '',
-    coverImage: block?.coverImage ?? '',
   });
   const [fieldErrors, setFieldErrors] = useState({});
   const [formError, setFormError] = useState(null);
@@ -235,19 +129,30 @@ export default function BlockSettingsModal({ courseId, block = null, onClose }) 
       type: values.type,
       title: values.title.trim(),
       description: values.description.trim(),
-      coverImage: values.coverImage.trim(),
     };
 
     setSubmitting(true);
     setFormError(null);
 
-    const result = isEdit ? await updateBlock(block.id, payload) : await addBlock({ ...payload, courseId });
+    const result = isEdit
+      ? await updateBlock(block.id, payload)
+      : await addBlock({ ...payload, courseId, ...(sectionId ? { sectionId } : {}) });
     setSubmitting(false);
 
     if (!result.ok) {
       setFieldErrors(result.fieldErrors ?? {});
       setFormError(result.message);
       return;
+    }
+
+    // Блок без раздела сервер кладёт в служебный «Без раздела» и создаёт его
+    // при необходимости: подтягиваем разделы, иначе новый блок не появится
+    // в аккордеоне, а счётчики разделов останутся прежними.
+    if (!isEdit) {
+      const { sections, fetchSections } = useSectionStore.getState();
+      if (courseId && !sections.some((section) => section.id === result.block?.sectionId)) {
+        fetchSections(courseId);
+      }
     }
 
     onClose();
@@ -258,8 +163,10 @@ export default function BlockSettingsModal({ courseId, block = null, onClose }) 
       title={isEdit ? 'Настройки блока' : 'Новый блок'}
       subtitle={
         isEdit
-          ? 'Название, описание и обложку можно менять в любой момент'
-          : 'Блок появится в конце курса'
+          ? 'Название и описание можно менять в любой момент'
+          : sectionId
+            ? 'Блок появится в конце раздела'
+            : 'Блок появится в конце курса'
       }
       size="lg"
       onClose={submitting ? undefined : onClose}
@@ -303,23 +210,13 @@ export default function BlockSettingsModal({ courseId, block = null, onClose }) 
 
         <Textarea
           label="Описание"
-          rows={3}
+          rows={2}
           value={values.description}
           onChange={handleChange('description')}
           error={fieldErrors.description}
           hint={`${values.description.length} из ${DESCRIPTION_MAX} символов`}
           maxLength={DESCRIPTION_MAX}
-          placeholder="Коротко о блоке (необязательно)"
-        />
-
-        <CoverField
-          value={values.coverImage}
-          onChange={(value) => {
-            setValues((prev) => ({ ...prev, coverImage: value }));
-            setFieldErrors((prev) => (prev.coverImage ? { ...prev, coverImage: undefined } : prev));
-            setFormError(null);
-          }}
-          error={fieldErrors.coverImage}
+          placeholder="Пара предложений о блоке (необязательно)"
         />
 
         {formError && (

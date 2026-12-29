@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import BlockList from '../components/block/BlockList.jsx';
 import BlockPreview from '../components/block/BlockPreview.jsx';
+import SectionList from '../components/section/SectionList.jsx';
 import ModeToggle from '../components/layout/ModeToggle.jsx';
 import Button from '../components/ui/Button.jsx';
 import Icon from '../components/ui/Icon.jsx';
@@ -11,10 +12,12 @@ import { downloadCourseArchive } from '../api/courseExport.js';
 import { useAuthStore } from '../store/authStore.js';
 import { useBlockStore } from '../store/blockStore.js';
 import { useCourseStore } from '../store/courseStore.js';
+import { useSectionStore } from '../store/sectionStore.js';
 import { useUiStore } from '../store/uiStore.js';
 import { hasChecklistProgress, resetChecklistProgress } from '../utils/checklistProgress.js';
 
 const EMPTY_BLOCKS = [];
+const EMPTY_SECTIONS = [];
 
 /** Файл блока: JSON-манифест или ZIP с course.json. */
 const BLOCK_FILE_ACCEPT = '.json,.zip,application/json,application/zip';
@@ -39,9 +42,15 @@ function CourseSkeleton() {
 }
 
 /**
- * Страница курса: список блоков слева (поиск, карточки, «Добавить блок»)
- * и превью выбранного блока справа. Режим редактора добавляет меню курса,
- * меню блока ⋮ и загрузку блоков.
+ * Страница курса: слева список (ТЗ «Разделы», п. 3.1) — аккордеон разделов
+ * с их блоками, поиск, карточки блоков; справа превью выбранного блока.
+ * У блока своей обложки нет (п. 2.2 ТЗ) — она переехала на раздел, поэтому
+ * превью показывает обложку раздела блока, а без неё — заглушку.
+ * Пока разделов нет (старые данные или они ещё грузятся), слева — прежний
+ * плоский список блоков, поэтому курс одинаково открывается в обоих случаях.
+ * Режим редактора добавляет меню курса («Добавить блок», «Добавить раздел»,
+ * загрузка), меню раздела ⋮, «Добавить блок» в раскрытом разделе и меню
+ * блока ⋮.
  */
 export default function CoursePage() {
   const { courseId } = useParams();
@@ -62,6 +71,14 @@ export default function CoursePage() {
   const importBlock = useBlockStore((state) => state.importBlock);
   const duplicateBlock = useBlockStore((state) => state.duplicateBlock);
   const reorderBlocks = useBlockStore((state) => state.reorderBlocks);
+
+  const sectionCourseId = useSectionStore((state) => state.courseId);
+  const allSections = useSectionStore((state) => state.sections);
+  const sectionsLoading = useSectionStore((state) => state.loading);
+  const sectionsLoaded = useSectionStore((state) => state.loaded);
+  const sectionsError = useSectionStore((state) => state.error);
+  const fetchSections = useSectionStore((state) => state.fetchSections);
+  const duplicateSection = useSectionStore((state) => state.duplicateSection);
 
   const openModal = useUiStore((state) => state.openModal);
   const uiMode = useUiStore((state) => state.uiMode);
@@ -86,7 +103,12 @@ export default function CoursePage() {
   const sameCourse = storeCourseId === courseId;
   const blocks = sameCourse ? allBlocks : EMPTY_BLOCKS;
   const loaded = sameCourse && blocksLoaded;
-  const loading = courseLoading || (blocksLoading && !loaded);
+  // Разделы другого курса тоже не показываем: пока свои не пришли, слева
+  // остаётся плоский список блоков (старый вид), потом его сменяет аккордеон.
+  const sections = sectionCourseId === courseId ? allSections : EMPTY_SECTIONS;
+  const sectionsReady = sectionCourseId === courseId && sectionsLoaded;
+  const hasSections = sections.length > 0;
+  const loading = courseLoading || (blocksLoading && !loaded) || (sectionsLoading && !sectionsReady);
 
   // Правка 10: отметки чек-листов живут в localStorage этого браузера.
   // Revision пересчитывает карточки после кнопки «Сначала».
@@ -102,11 +124,17 @@ export default function CoursePage() {
   // Превью берёт ту же карточку блока: кнопка перехода в чтении знает
   // о сохранённой позиции читателя (отметки чек-листов).
   const preview = blockCards.find((block) => block.id === previewId) ?? blockCards[0] ?? null;
+  // Своей обложки у блока больше нет (ТЗ «Разделы», п. 2.2) — в превью
+  // показывается обложка раздела, в котором блок лежит (или заглушка).
+  const previewCover = preview?.sectionId
+    ? sections.find((section) => section.id === preview.sectionId)?.coverImage ?? ''
+    : '';
 
   useEffect(() => {
     fetchCourse(courseId);
     fetchBlocks(courseId);
-  }, [courseId, fetchCourse, fetchBlocks]);
+    fetchSections(courseId);
+  }, [courseId, fetchCourse, fetchBlocks, fetchSections]);
 
   // При переходе на другой курс превью начинается с первого блока,
   // а сообщения о переносе файлов больше не относятся к новому курсу.
@@ -121,6 +149,7 @@ export default function CoursePage() {
   const reload = () => {
     fetchCourse(courseId);
     fetchBlocks(courseId);
+    fetchSections(courseId);
   };
 
   /** «Сначала»: сбрасывает отметки чек-листов блока в этом браузере. */
@@ -184,6 +213,27 @@ export default function CoursePage() {
   };
 
   /**
+   * «Дублировать» у раздела: копия со всеми блоками встаёт сразу после
+   * оригинала. Порядок разделов и копии блоков сервер уже переставил, поэтому
+   * после успеха перечитываем блоки — иначе блоков копии в аккордеоне не будет.
+   */
+  const handleDuplicateSection = async (section) => {
+    if (!section) return;
+
+    setExportError(null);
+    setExportNotice(null);
+
+    const result = await duplicateSection(section.id);
+    if (!result.ok) {
+      setExportError(result.message);
+      return;
+    }
+
+    await fetchBlocks(courseId);
+    setExportNotice(`Раздел «${section.title}» продублирован.`);
+  };
+
+  /**
    * Порядок блоков после drag&drop за ручку «≡» (и Alt со стрелкой на ней):
    * новый порядок id уходит в PUT /blocks/reorder, сервер возвращает список.
    */
@@ -214,7 +264,7 @@ export default function CoursePage() {
     setExportNotice(`Архив курса «${course.title}» сохранён: ${result.filename}.`);
   };
 
-  /** Меню «Настройки» — пять действий над курсом (только редактору). */
+  /** Меню «Настройки» — действия над курсом (только редактору). */
   const settingsItems = isEditor
     ? [
         {
@@ -222,6 +272,13 @@ export default function CoursePage() {
           label: 'Добавить блок',
           icon: 'plus',
           onClick: () => openModal('block-create', { courseId }),
+        },
+        {
+          // ТЗ «Разделы», п. 3.3: раздел создаётся из того же меню ⚙️, что и блок
+          key: 'add-section',
+          label: 'Добавить раздел',
+          icon: 'layers',
+          onClick: () => openModal('section-create', { courseId }),
         },
         { key: 'upload', label: 'Загрузить блок', icon: 'upload', onClick: () => blockFileRef.current?.click() },
         {
@@ -376,6 +433,16 @@ export default function CoursePage() {
         </div>
       )}
 
+      {sectionsError && !sectionsLoading && (
+        <div className="alert alert--error" role="alert">
+          <Icon name="alert" size={18} />
+          <span className="alert__text">{sectionsError}</span>
+          <Button variant="ghost" size="sm" onClick={() => fetchSections(courseId)}>
+            Повторить
+          </Button>
+        </div>
+      )}
+
       {isEmpty && !isEditor && (
         <div className="empty-state empty-state--center">
           <Icon name="layers" size={32} />
@@ -384,26 +451,52 @@ export default function CoursePage() {
         </div>
       )}
 
-      {!courseNotFound && (!isEmpty || isEditor) && !(loading && blocks.length === 0) && (
+      {!courseNotFound &&
+        (!isEmpty || isEditor) &&
+        !(loading && blocks.length === 0) &&
+        !(sectionsLoading && !sectionsReady) && (
         <div className="course-layout">
-          <aside className="course-layout__side" aria-label="Блоки курса">
-            <BlockList
-              blocks={blockCards}
-              activeId={preview?.id ?? null}
-              canEdit={canEdit}
-              onSelect={(block) => setPreviewId(block.id)}
-              onAdd={canEdit ? () => openModal('block-create', { courseId }) : undefined}
-              onEdit={canEdit ? (block) => openModal('block-edit', block) : undefined}
-              onDownload={canEdit ? handleDownloadBlock : undefined}
-              onDuplicate={canEdit ? handleDuplicate : undefined}
-              onDelete={canEdit ? (block) => openModal('block-delete', block) : undefined}
-              onResetChecklist={handleResetChecklist}
-              onReorder={canEdit ? handleReorderBlocks : undefined}
-            />
+          <aside className="course-layout__side" aria-label={hasSections ? 'Разделы и блоки курса' : 'Блоки курса'}>
+            {hasSections ? (
+              <SectionList
+                sections={sections}
+                blocks={blockCards}
+                activeId={preview?.id ?? null}
+                canEdit={canEdit}
+                onSelect={(block) => setPreviewId(block.id)}
+                onAddBlock={
+                  canEdit
+                    ? (section, type) => openModal('block-create', { courseId, sectionId: section.id, type })
+                    : undefined
+                }
+                onEditSection={canEdit ? (section) => openModal('section-edit', section) : undefined}
+                onDuplicateSection={canEdit ? handleDuplicateSection : undefined}
+                onDeleteSection={canEdit ? (section) => openModal('section-delete', section) : undefined}
+                onEdit={canEdit ? (block) => openModal('block-edit', block) : undefined}
+                onDownload={canEdit ? handleDownloadBlock : undefined}
+                onDuplicate={canEdit ? handleDuplicate : undefined}
+                onDelete={canEdit ? (block) => openModal('block-delete', block) : undefined}
+                onResetChecklist={handleResetChecklist}
+              />
+            ) : (
+              <BlockList
+                blocks={blockCards}
+                activeId={preview?.id ?? null}
+                canEdit={canEdit}
+                onSelect={(block) => setPreviewId(block.id)}
+                onAdd={canEdit ? () => openModal('block-create', { courseId }) : undefined}
+                onEdit={canEdit ? (block) => openModal('block-edit', block) : undefined}
+                onDownload={canEdit ? handleDownloadBlock : undefined}
+                onDuplicate={canEdit ? handleDuplicate : undefined}
+                onDelete={canEdit ? (block) => openModal('block-delete', block) : undefined}
+                onResetChecklist={handleResetChecklist}
+                onReorder={canEdit ? handleReorderBlocks : undefined}
+              />
+            )}
           </aside>
 
           <div className="course-layout__preview" aria-live="polite">
-            <BlockPreview block={preview} canEdit={canEdit} />
+            <BlockPreview block={preview} canEdit={canEdit} coverImage={previewCover} />
           </div>
         </div>
       )}

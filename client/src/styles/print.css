@@ -116,6 +116,46 @@
   color: #94a3b8;
 }
 
+/* Группа содержания — раздел курса (ТЗ «Разделы», п. 7.2) */
+.print-toc__group + .print-toc__group {
+  margin-top: 10px;
+}
+
+.print-toc__section {
+  margin: 0 0 2px;
+  font-weight: 600;
+  color: #111;
+}
+
+.print-toc__group ol {
+  padding-left: 28px;
+}
+
+/* Раздел документа: заголовок группы и его блоки */
+.print-section {
+  margin-top: 28px;
+}
+
+.print-section__head {
+  padding-bottom: 6px;
+}
+
+.print-section__title {
+  margin: 0;
+  font-size: 26px;
+  line-height: 1.25;
+}
+
+.print-section__description {
+  margin: 6px 0 0;
+  color: #475569;
+}
+
+/* Первый блок раздела идёт вплотную к заголовку группы; остальные — с отступом */
+.print-section > .print-block:first-of-type {
+  margin-top: 14px;
+}
+
 .print-block {
   margin-top: 32px;
   padding-top: 12px;
@@ -144,15 +184,6 @@
 .print-block__description {
   margin: 8px 0 0;
   color: #475569;
-}
-
-.print-block__cover {
-  display: block;
-  width: 100%;
-  max-height: 280px;
-  margin: 12px 0 4px;
-  object-fit: cover;
-  border-radius: 8px;
 }
 
 .print-slide {
@@ -645,6 +676,10 @@
     font-size: 22px;
   }
 
+  .print-section__title {
+    font-size: 20px;
+  }
+
   .print-block__title {
     font-size: 18px;
   }
@@ -743,7 +778,25 @@
     break-before: page;
   }
 
-  .print-block:first-of-type {
+  /* Раздел не начинает страницу сам (ТЗ «Разделы», п. 7.2): новый лист открывает
+     блок, как и раньше. Заголовок раздела печатается вместе со своим первым
+     блоком — разрыв ставим перед заголовком, а не между ним и блоком. */
+  .print-section {
+    break-before: auto;
+  }
+
+  .print-section__head {
+    break-before: page;
+    break-after: avoid;
+    break-inside: avoid;
+  }
+
+  .print-section:first-child .print-section__head {
+    break-before: auto;
+  }
+
+  /* Первый блок раздела не разрывается со своим заголовком */
+  .print-section > .print-block:first-of-type {
     break-before: auto;
   }
 

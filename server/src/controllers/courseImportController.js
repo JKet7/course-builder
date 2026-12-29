@@ -20,6 +20,7 @@ import { AUDIO_MAX_ARCHIVE_SIZE, readCourseArchive } from '../utils/courseArchiv
 import { countAudioFragments } from '../utils/courseExport.js';
 import { CURRENT_DATA_VERSION } from '../utils/content.js';
 import { getNextOrder } from '../utils/order.js';
+import { adoptOrphanBlocks } from '../utils/sections.js';
 import {
   MIME_EXT,
   UPLOADS_DIR,
@@ -431,6 +432,10 @@ export async function importCourse(req, res) {
         for (const [index, block] of blocks.entries()) {
           await createBlockRecord(tx, created.id, block, index, fileIds);
         }
+
+        // В архиве разделов курса пока нет: блоки собираются в служебный
+        // «Без раздела», чтобы у каждого блока был раздел.
+        await adoptOrphanBlocks(tx, created.id);
 
         return tx.course.findUnique({ where: { id: created.id }, select: COURSE_SELECT });
       },

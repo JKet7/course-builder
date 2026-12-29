@@ -1,8 +1,9 @@
 import prisma from '../config/prisma.js';
 import { ARCHIVE_LIMITS } from '../utils/courseArchive.js';
 import { COURSE_EXPORT_SELECT, buildBlockManifest } from '../utils/courseExport.js';
-import { getNextOrder, reorderItems, validateOrder } from '../utils/order.js';
+import { BLOCK_ORDER, getNextOrder, reorderItems, validateOrder } from '../utils/order.js';
 import { COURSE_LINK_SELECT, toLinkMap } from '../utils/linkMap.js';
+import { SECTION_ORDER, adoptOrphanBlocks, ensureOrphanSection } from '../utils/sections.js';
 import { createBlockRecord } from './courseImportController.js';
 
 const COURSE_LIST_SELECT = {
@@ -22,6 +23,17 @@ const BLOCK_PREVIEW_SELECT = {
   description: true,
   coverImage: true,
   order: true,
+  updatedAt: true,
+};
+
+const SECTION_CARD_SELECT = {
+  id: true,
+  title: true,
+  description: true,
+  coverImage: true,
+  order: true,
+  system: true,
+  createdAt: true,
   updatedAt: true,
 };
 
@@ -47,27 +59,50 @@ export async function listCourses(req, res) {
   return res.json({ courses: courses.map(toCourse) });
 }
 
-/** GET /api/courses/:id */
+/**
+ * GET /api/courses/:id — курс для страницы курса (ТЗ «Разделы», п. 3).
+ * Отдаёт разделы по порядку с их блоками (блоки упорядочены внутри раздела),
+ * у разделов есть blocksCount. Плоский blocks остаётся для старого клиента.
+ */
 export async function getCourse(req, res) {
+  // Блок без раздела (старые данные) переезжает в «Без раздела», чтобы
+  // дерево разделов не потеряло ни одного блока.
+  await adoptOrphanBlocks(prisma, req.params.id);
+
   const course = await prisma.course.findUnique({
     where: { id: req.params.id },
     select: {
       ...COURSE_LIST_SELECT,
-      blocks: { orderBy: { order: 'asc' }, select: BLOCK_PREVIEW_SELECT },
+      sections: {
+        orderBy: SECTION_ORDER,
+        select: { ...SECTION_CARD_SELECT, blocks: { orderBy: BLOCK_ORDER, select: BLOCK_PREVIEW_SELECT } },
+      },
+      blocks: { orderBy: BLOCK_ORDER, select: BLOCK_PREVIEW_SELECT },
     },
   });
 
   if (!course) return notFound(res);
 
-  return res.json({ course: toCourse(course) });
+  const { sections, _count, ...rest } = course;
+
+  return res.json({
+    course: {
+      ...rest,
+      blocksCount: _count?.blocks ?? 0,
+      sections: sections.map(({ blocks, ...section }) => ({ ...section, blocksCount: blocks.length, blocks })),
+    },
+  });
 }
 
 /**
  * GET /api/courses/:id/links — карта курса для внутренних ссылок (Правка 6).
- * Только подписи и id: блоки, слайды, вопросы и термины.
- * Доступна любому авторизованному пользователю, ответ не кешируется.
+ * Дерево «раздел → блок → слайды / вопросы / термины» (ТЗ «Разделы», п. 6.1).
+ * Только подписи и id. Доступна любому авторизованному пользователю,
+ * ответ не кешируется.
  */
 export async function getCourseLinks(req, res) {
+  await adoptOrphanBlocks(prisma, req.params.id);
+
   const course = await prisma.course.findUnique({
     where: { id: req.params.id },
     select: COURSE_LINK_SELECT,
@@ -179,6 +214,8 @@ function countBlocks(blocks) {
 
 /**
  * POST /api/courses/:id/duplicate — копия курса в конце списка.
+ * Разделы курса копируются вместе с блоками: блок остаётся в своём разделе
+ * (разделы копируются в том же порядке, пустой «Без раздела» не переносится).
  * Блоки копируются со всем содержимым (слайды, вопросы, карточки, термины и
  * связи) через тот же манифест, что у экспорта; файлы не дублируются —
  * ссылки ведут на те же записи File. Превышение лимитов импорта — 400 без
@@ -187,7 +224,17 @@ function countBlocks(blocks) {
 export async function duplicateCourse(req, res) {
   const course = await prisma.course.findUnique({
     where: { id: req.params.id },
-    select: COURSE_EXPORT_SELECT,
+    select: {
+      ...COURSE_EXPORT_SELECT,
+      sections: {
+        orderBy: SECTION_ORDER,
+        select: { id: true, title: true, description: true, coverImage: true, order: true, system: true },
+      },
+      blocks: {
+        orderBy: { order: 'asc' },
+        select: { ...COURSE_EXPORT_SELECT.blocks.select, sectionId: true },
+      },
+    },
   });
 
   if (!course) return notFound(res);
@@ -217,6 +264,7 @@ export async function duplicateCourse(req, res) {
 
   const order = await getNextOrder(prisma.course);
   const title = `${course.title} (копия)`.slice(0, 200);
+  const blockSectionIds = course.blocks.map((block) => block.sectionId);
 
   const created = await prisma.$transaction(
     async (tx) => {
@@ -225,8 +273,45 @@ export async function duplicateCourse(req, res) {
         select: { id: true },
       });
 
+      // Разделы копируются в том же порядке, блоки остаются в своих разделах.
+      // Пустой служебный «Без раздела» в копию не переносится.
+      const usedSectionIds = new Set(blockSectionIds.filter(Boolean));
+      const sectionIdMap = new Map();
+
+      for (const section of course.sections) {
+        if (section.system && !usedSectionIds.has(section.id)) continue;
+
+        const createdSection = await tx.section.create({
+          data: {
+            courseId: copy.id,
+            title: section.title,
+            description: section.description,
+            coverImage: section.coverImage,
+            order: section.order,
+            system: section.system,
+          },
+          select: { id: true },
+        });
+
+        sectionIdMap.set(section.id, createdSection.id);
+      }
+
+      // Блок без раздела (сирота) в копии попадает в «Без раздела».
+      let orphanId = null;
+      const targetSection = async (oldSectionId) => {
+        if (oldSectionId && sectionIdMap.has(oldSectionId)) return sectionIdMap.get(oldSectionId);
+        if (!orphanId) orphanId = (await ensureOrphanSection(tx, copy.id)).id;
+        return orphanId;
+      };
+
+      const nextOrder = new Map();
+
       for (const [index, manifest] of blocks.entries()) {
-        await createBlockRecord(tx, copy.id, manifest, index, new Map());
+        const sectionId = await targetSection(blockSectionIds[index]);
+        const blockOrder = nextOrder.get(sectionId) ?? 0;
+        nextOrder.set(sectionId, blockOrder + 1);
+
+        await createBlockRecord(tx, copy.id, manifest, blockOrder, new Map(), sectionId);
       }
 
       return tx.course.findUnique({ where: { id: copy.id }, select: COURSE_LIST_SELECT });

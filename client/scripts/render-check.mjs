@@ -215,18 +215,38 @@ try {
 
   const courseHtml = render(App, '/course/course-1');
 
-  // Превью с обложкой рендерим напрямую: в списке первый блок без картинки.
+  // Превью рендерим напрямую. Своей обложки у блока нет (ТЗ «Разделы», п. 2.2):
+  // она переехала на раздел, и в превью её передаёт CoursePage пропом coverImage,
+  // поэтому coverImage самого блока в разметку не попадает.
   // canEdit — вид редактора (бейдж и счётчик); превью в чтении проверяется ниже,
   // там оно рендерится внутри роутера, потому что содержит кнопку перехода.
   const { default: BlockPreview } = await vite.ssrLoadModule('/src/components/block/BlockPreview.jsx');
   const previewHtml = renderToStaticMarkup(
-    React.createElement(BlockPreview, { block: sampleBlocks[2], canEdit: true }),
+    React.createElement(BlockPreview, {
+      block: sampleBlocks[2],
+      canEdit: true,
+      coverImage: '/uploads/section-cover.png',
+    }),
   );
   check(
-    'preview: обложка, бейдж и описание блока',
-    previewHtml.includes('src="/uploads/cover.png"') &&
+    'preview: обложка раздела, бейдж и описание блока',
+    previewHtml.includes('src="/uploads/section-cover.png"') &&
       previewHtml.includes('Глоссарий') &&
       previewHtml.includes('Словарь курса'),
+  );
+  check(
+    'preview: своя обложка блока (coverImage) больше не используется',
+    !previewHtml.includes('/uploads/cover.png'),
+  );
+  const previewStubHtml = renderToStaticMarkup(
+    React.createElement(BlockPreview, {
+      block: { ...sampleBlocks[2], coverImage: '/uploads/cover.png' },
+      canEdit: true,
+    }),
+  );
+  check(
+    'preview: без обложки раздела — заглушка с иконкой, даже если у блока остался coverImage',
+    previewStubHtml.includes('block-preview__stub') && !previewStubHtml.includes('/uploads/cover.png'),
   );
   check('course: заголовок курса', courseHtml.includes('Охрана труда'));
   check('course: хлебные крошки', courseHtml.includes('breadcrumbs') && courseHtml.includes('href="/"'));
@@ -241,6 +261,12 @@ try {
   check('course: карточка-кнопка «Добавить блок»', courseHtml.includes('course-blocks__add'));
   check('course: поиск блока в левой панели', courseHtml.includes('course-search') && courseHtml.includes('Поиск блока...'));
   check('course: превью блока без обложки', courseHtml.includes('block-preview__stub'));
+  check(
+    'course: краткое описание блока видно в списке и у редактора (п. 2.2 ТЗ)',
+    (courseHtml.match(/class="block-item__description"/g) ?? []).length === 2 &&
+      courseHtml.includes('Основные понятия и нормативная база') &&
+      courseHtml.includes('Словарь курса'),
+  );
   check(
     'course: превью выбранного блока',
     courseHtml.includes('block-preview__overlay') && courseHtml.includes('block-preview__title'),
@@ -392,6 +418,12 @@ try {
       !blockCreateHtml.includes('Памятка'),
   );
   check('modal: кнопка создания блока', blockCreateHtml.includes('Создать блок'));
+  check(
+    'modal: у блока нет поля обложки — только название и краткое описание',
+    !blockCreateHtml.includes('cover-field') &&
+      !blockCreateHtml.includes('Ссылка на обложку') &&
+      blockCreateHtml.includes('Блок появится в конце курса'),
+  );
 
   seed(useUiStore, { modal: { name: 'block-edit', payload: sampleBlocks[2] } });
   const blockEditHtml = render(App, '/course/course-1');
@@ -400,6 +432,12 @@ try {
     blockEditHtml.includes('Настройки блока') && blockEditHtml.includes('Термины'),
   );
   check('modal: тип заблокирован при контенте', blockEditHtml.includes('Тип нельзя изменить'));
+  check(
+    'modal: правка блока без обложки — coverImage старого блока в форму не попадает',
+    !blockEditHtml.includes('cover-field') &&
+      !blockEditHtml.includes('/uploads/cover.png') &&
+      blockEditHtml.includes('Название и описание можно менять в любой момент'),
+  );
 
   seed(useUiStore, { modal: { name: 'block-delete', payload: sampleBlocks[1] } });
   const blockDeleteHtml = render(App, '/course/course-1');
@@ -5691,8 +5729,11 @@ try {
   check('print: содержание по блокам', printHtml.includes('Содержание') && printHtml.includes('Теория') && printHtml.includes('Глоссарий'));
 
   check(
-    'print: слайды и обложка блока',
-    printHtml.includes('Введение') && printHtml.includes('Пустой слайд') && printHtml.includes('src="/uploads/pb-cover.png"'),
+    'print: слайды блока и никакой обложки блока (п. 2.2 ТЗ)',
+    printHtml.includes('Введение') &&
+      printHtml.includes('Пустой слайд') &&
+      !printHtml.includes('print-block__cover') &&
+      !printHtml.includes('/uploads/pb-cover.png'),
   );
   check(
     'print: текст из контента',
@@ -5785,6 +5826,283 @@ try {
   check('print: без ответов нет пояснений', !plainPrintHtml.includes('Пояснение'));
   check('print: без ответов нет обратной стороны карточки', !plainPrintHtml.includes('print-label">Ответ<'));
   check('print: сам документ на месте', plainPrintHtml.includes('Что делать при пожаре?'));
+
+  // Разделы в печати (ТЗ «Разделы», п. 7.2): раздел — заголовок группы (название,
+  // описание), под ним его блоки по порядку цепочки; нумерация блоков сквозная;
+  // пустой раздел остаётся заголовком с пометкой «нет блоков».
+  const printSectionCourse = {
+    id: 'print-sections',
+    title: 'Курс с разделами',
+    description: '',
+    updatedAt: '2026-12-23T10:00:00.000Z',
+    sections: [
+      {
+        id: 'ps-1',
+        title: 'Раздел первый',
+        description: 'Описание первого раздела',
+        order: 0,
+        blocks: [
+          { id: 'ps-b1', type: 'theory', title: 'Теория раздела', description: '', coverImage: null, order: 0, slides: [] },
+          { id: 'ps-b2', type: 'test', title: 'Тест раздела', description: '', coverImage: null, order: 1, questions: [] },
+        ],
+      },
+      {
+        id: 'ps-2',
+        title: 'Раздел пустой',
+        description: null,
+        order: 1,
+        blocks: [],
+      },
+      {
+        id: 'ps-3',
+        title: 'Раздел второй',
+        description: '',
+        order: 2,
+        blocks: [
+          { id: 'ps-b3', type: 'glossary', title: 'Глоссарий раздела', description: '', coverImage: null, order: 0, glossarySections: [] },
+        ],
+      },
+    ],
+    blocks: [
+      { id: 'ps-b1', type: 'theory', title: 'Теория раздела', description: '', coverImage: null, order: 0, slides: [] },
+      { id: 'ps-b2', type: 'test', title: 'Тест раздела', description: '', coverImage: null, order: 1, questions: [] },
+      { id: 'ps-b3', type: 'glossary', title: 'Глоссарий раздела', description: '', coverImage: null, order: 2, glossarySections: [] },
+    ],
+  };
+
+  seed(usePrintStore, { course: printSectionCourse, showAnswers: true });
+  const printSectionsHtml = render(App, '/course/print-sections/print');
+  const printSectionsToc = printSectionsHtml.slice(
+    printSectionsHtml.indexOf('class="print-toc"'),
+    printSectionsHtml.indexOf('class="print-section"'),
+  );
+
+  check(
+    'print (разделы): метаданные — разделы и блоки',
+    printSectionsHtml.includes('3 раздела') && printSectionsHtml.includes('3 блока'),
+    printSectionsHtml.slice(printSectionsHtml.indexOf('print-doc__meta'), printSectionsHtml.indexOf('print-doc__meta') + 220),
+  );
+  check(
+    'print (разделы): заголовок и описание раздела',
+    printSectionsHtml.includes('<h2 class="print-section__title">Раздел первый</h2>') &&
+      printSectionsHtml.includes('<p class="print-section__description">Описание первого раздела</p>'),
+  );
+  check(
+    'print (разделы): порядок разделов и их блоков',
+    printSectionsHtml.indexOf('Раздел первый') < printSectionsHtml.indexOf('Раздел пустой') &&
+      printSectionsHtml.indexOf('Раздел пустой') < printSectionsHtml.indexOf('Раздел второй') &&
+      printSectionsHtml.indexOf('Тест раздела') < printSectionsHtml.indexOf('Глоссарий раздела'),
+  );
+  check(
+    'print (разделы): нумерация блоков сквозная по цепочке курса',
+    printSectionsHtml.includes('1. Теория раздела') &&
+      printSectionsHtml.includes('2. Тест раздела') &&
+      printSectionsHtml.includes('3. Глоссарий раздела'),
+  );
+  check(
+    'print (разделы): содержание группами по разделам',
+    printSectionsToc.includes('print-toc__group') &&
+      printSectionsToc.includes('<p class="print-toc__section">Раздел первый</p>') &&
+      printSectionsToc.includes('print-toc__section">Раздел пустой<') &&
+      printSectionsToc.includes('<ol start="3">'),
+    printSectionsToc.slice(-320),
+  );
+  check(
+    'print (разделы): пустой раздел помечен, у него нет блока-заглушки',
+    printSectionsHtml.includes('В разделе пока нет блоков.') &&
+      /print-toc__section">Раздел пустой<\/p>\s*<\/div>/.test(printSectionsToc),
+    printSectionsToc.slice(printSectionsToc.indexOf('Раздел пустой'), printSectionsToc.indexOf('Раздел пустой') + 160),
+  );
+
+  // Разделы курса на странице курса (ТЗ «Разделы», п. 3.1, подзадача 6):
+  // слева — аккордеон разделов вместо плоского списка блоков. В свёрнутой
+  // строке только название, блоков в разметке нет; раскрытие по наведению
+  // и клику проверяется в живом DOM ниже (п. 15).
+  const { useSectionStore } = await vite.ssrLoadModule('/src/store/sectionStore.js');
+
+  const sampleSections = [
+    {
+      id: 'sec-1',
+      title: 'Раздел первый',
+      description: 'Описание первого раздела',
+      coverImage: '/uploads/section.png',
+      order: 0,
+      system: false,
+      blocksCount: 2,
+    },
+    {
+      id: 'sec-2',
+      title: 'Раздел второй',
+      description: '',
+      coverImage: null,
+      order: 1,
+      system: false,
+      blocksCount: 1,
+    },
+    { id: 'sec-3', title: 'Пустой раздел', description: '', coverImage: null, order: 2, system: false, blocksCount: 0 },
+  ];
+
+  // Плоский список курса с sectionId (как отдаёт GET /api/blocks): блоки
+  // раздела идут в порядке order, поэтому sec-1 получает block-1 и block-3.
+  const sectionBlocks = [
+    { ...sampleBlocks[0], sectionId: 'sec-1', order: 0 },
+    { ...sampleBlocks[1], sectionId: 'sec-2', order: 0 },
+    { ...sampleBlocks[2], sectionId: 'sec-1', order: 1 },
+  ];
+
+  seed(useAuthStore, { isEditor: true, isAuthenticated: true });
+  seed(useUiStore, { uiMode: 'edit', modal: null });
+  seed(useCourseStore, { currentCourse: sampleCourse, courseLoading: false, courseError: null, courseNotFound: false });
+  seed(useSectionStore, { sections: sampleSections, courseId: 'course-1', loading: false, loaded: true, error: null });
+  seed(useBlockStore, { courseId: 'course-1', blocks: sectionBlocks, loading: false, loaded: true, error: null });
+
+  const sectionsCourseHtml = render(App, '/course/course-1');
+  // Левая колонка целиком: поиск над списком и сам список разделов
+  const sectionsSide = sectionsCourseHtml.slice(
+    sectionsCourseHtml.indexOf('class="course-blocks"'),
+    sectionsCourseHtml.indexOf('class="course-layout__preview"'),
+  );
+
+  check(
+    'course (разделы): слева аккордеон разделов, плоского списка блоков нет',
+    sectionsSide.length > 0 &&
+      (sectionsSide.match(/class="section-item[ "]/g) ?? []).length === 3 &&
+      !sectionsSide.includes('course-blocks__list') &&
+      sectionsSide.includes('Раздел первый') &&
+      sectionsSide.includes('Раздел второй') &&
+      sectionsSide.includes('Пустой раздел'),
+  );
+  check(
+    'course (разделы): по умолчанию все разделы свёрнуты — блоков в списке нет',
+    (sectionsSide.match(/class="section-item__head"[^>]*aria-expanded="false"/g) ?? []).length === 3 &&
+      !sectionsSide.includes('section-item__blocks') &&
+      !/class="block-item[ "]/.test(sectionsSide),
+  );
+  check(
+    'course (разделы): в свёрнутой строке только название — без описания, обложки и счётчика',
+    !sectionsSide.includes('Описание первого раздела') &&
+      !sectionsSide.includes('/uploads/section.png') &&
+      !sectionsSide.includes('section-item__count') &&
+      (sectionsSide.match(/class="section-item__title"/g) ?? []).length === 3,
+  );
+  check(
+    'course (разделы): поиск по разделам и блокам остался над списком разделов',
+    sectionsSide.includes('course-search') &&
+      sectionsSide.includes('Поиск по разделам и блокам...') &&
+      sectionsSide.includes('aria-label="Поиск по разделам и блокам"'),
+  );
+  check(
+    'course (разделы): превью первого блока справа и счётчик блоков курса',
+    sectionsCourseHtml.includes('block-preview__title') &&
+      sectionsCourseHtml.includes('Введение') &&
+      sectionsCourseHtml.includes('page__counter">3<'),
+  );
+  check(
+    'course (разделы): превью показывает обложку раздела блока, а не блока',
+    sectionsCourseHtml.includes('block-preview__image') &&
+      sectionsCourseHtml.includes('src="/uploads/section.png"') &&
+      !sectionsCourseHtml.includes('/uploads/cover.png'),
+  );
+
+  // Редактор разделов (подзадача 8): «Добавить раздел» в меню ⚙️, меню ⋮ у
+  // каждого раздела, «Добавить блок» с выбором типа — только в раскрытом.
+  check(
+    'course (разделы, редактор): в меню курса «Добавить раздел» рядом с «Добавить блок»',
+    sectionsCourseHtml.includes('aria-label="Настройки курса"') &&
+      sectionsCourseHtml.includes('Добавить блок</button>') &&
+      sectionsCourseHtml.includes('Добавить раздел</button>') &&
+      sectionsCourseHtml.indexOf('Добавить блок</button>') <
+        sectionsCourseHtml.indexOf('Добавить раздел</button>'),
+  );
+  check(
+    'course (разделы, редактор): у каждого раздела меню ⋮ — правка, дублирование, удаление',
+    (sectionsSide.match(/title="Действия с разделом"/g) ?? []).length === 3 &&
+      sectionsSide.includes('Редактировать</button>') &&
+      sectionsSide.includes('Дублировать</button>') &&
+      sectionsSide.includes('Удалить</button>') &&
+      sectionsSide.includes('menu__item--danger'),
+  );
+  check(
+    'course (разделы, редактор): в свёрнутом разделе кнопки «Добавить блок» нет',
+    !sectionsSide.includes('section-item__add') &&
+      !sectionsSide.includes('Добавить блок в раздел'),
+  );
+
+  // Чтение: аккордеон тот же, тип блока в превью показывает цветная рамка
+  seed(useAuthStore, { isEditor: false, isAuthenticated: true });
+  const sectionsReaderHtml = render(App, '/course/course-1');
+  const sectionsReaderSide = sectionsReaderHtml.slice(
+    sectionsReaderHtml.indexOf('class="course-blocks"'),
+    sectionsReaderHtml.indexOf('class="course-layout__preview"'),
+  );
+  check(
+    'course (разделы, чтение): аккордеон на месте, превью в цветной рамке',
+    (sectionsReaderSide.match(/class="section-item__head"[^>]*aria-expanded="false"/g) ?? []).length === 3 &&
+      sectionsReaderSide.includes('Раздел первый') &&
+      sectionsReaderHtml.includes('block-preview--view'),
+  );
+  check(
+    'course (разделы, чтение): меню раздела, «Добавить блок» и «Добавить раздел» скрыты',
+    !sectionsReaderSide.includes('menu__trigger') &&
+      !sectionsReaderSide.includes('Действия с разделом') &&
+      !sectionsReaderHtml.includes('Добавить раздел'),
+  );
+
+  // Модалки раздела (подзадача 8): создание, правка и удаление с числом блоков.
+  // Счётчик блоков берётся из загруженного списка: у sec-1 их два (block-1, block-3).
+  seed(useAuthStore, { isEditor: true, isAuthenticated: true });
+  seed(useUiStore, { uiMode: 'edit', modal: { name: 'section-create', payload: { courseId: 'course-1' } } });
+
+  const sectionCreateHtml = render(App, '/course/course-1');
+  check(
+    'modal: окно создания раздела',
+    sectionCreateHtml.includes('Новый раздел') &&
+      sectionCreateHtml.includes('Раздел появится в конце курса') &&
+      sectionCreateHtml.includes('Создать раздел'),
+  );
+  check(
+    'modal: у раздела название, описание и обложка',
+    sectionCreateHtml.includes('>Название<') &&
+      sectionCreateHtml.includes('>Описание<') &&
+      sectionCreateHtml.includes('Обложка раздела (файл или ссылка)') &&
+      sectionCreateHtml.includes('cover-field') &&
+      sectionCreateHtml.includes('aria-label="Ссылка на обложку"'),
+  );
+
+  seed(useUiStore, { modal: { name: 'section-edit', payload: sampleSections[0] } });
+  const sectionEditHtml = render(App, '/course/course-1');
+  check(
+    'modal: правка раздела с данными',
+    sectionEditHtml.includes('Редактировать раздел') &&
+      sectionEditHtml.includes('value="Раздел первый"') &&
+      sectionEditHtml.includes('Описание первого раздела') &&
+      sectionEditHtml.includes('value="/uploads/section.png"') &&
+      sectionEditHtml.includes('Сохранить'),
+  );
+
+  seed(useUiStore, { modal: { name: 'section-delete', payload: sampleSections[0] } });
+  const sectionDeleteHtml = render(App, '/course/course-1');
+  check(
+    'modal: удаление раздела спрашивает про его блоки',
+    sectionDeleteHtml.includes('Удалить раздел и 2 блока?') &&
+      sectionDeleteHtml.includes('Раздел «Раздел первый» будет удалён') &&
+      sectionDeleteHtml.includes('Вместе с разделом удалятся 2 блока') &&
+      sectionDeleteHtml.includes('Удалить раздел</button>'),
+  );
+
+  seed(useUiStore, { modal: { name: 'section-delete', payload: sampleSections[2] } });
+  const sectionDeleteEmptyHtml = render(App, '/course/course-1');
+  check(
+    'modal: пустой раздел удаляется без вопроса о блоках',
+    sectionDeleteEmptyHtml.includes('Удалить раздел?') &&
+      !sectionDeleteEmptyHtml.includes('Вместе с разделом удалятся'),
+  );
+
+  // Возвращаем исходные данные для следующих разделов
+  seed(useAuthStore, { isEditor: true, isAuthenticated: true });
+  seed(useUiStore, { uiMode: 'edit', modal: null });
+  seed(useSectionStore, { sections: [], courseId: null, loading: false, loaded: false, error: null });
+  seed(useBlockStore, { courseId: 'course-1', blocks: sampleBlocks, loading: false, loaded: true, error: null });
 
   // Рамка в печати (ТЗ «Рамка», п. 5.2, подзадача 9): заголовки — titleBorder,
   // определение термина — border. Лист белый, тёмная тема
@@ -6859,6 +7177,360 @@ try {
     cardColorDeclarations === 2,
     `объявлений: ${cardColorDeclarations}`,
   );
+
+  // 15. Разделы курса в живом DOM (jsdom), ТЗ «Разделы», п. 3.1: наведение
+  // раскрывает блоки раздела, клик закрепляет раскрытие (тач-устройства),
+  // наведение на блок выбирает его для превью, поиск ищет по названиям
+  // разделов и блоков.
+  const { MemoryRouter } = await import('react-router-dom');
+  const { default: SectionList } = await vite.ssrLoadModule('/src/components/section/SectionList.jsx');
+
+  const accordionSections = [
+    {
+      id: 'as-1',
+      title: 'Раздел с блоками',
+      description: 'Описание раздела',
+      coverImage: '/uploads/section.png',
+      order: 0,
+      system: false,
+      blocksCount: 2,
+    },
+    { id: 'as-2', title: 'Пустой раздел', description: '', coverImage: null, order: 1, system: false, blocksCount: 0 },
+  ];
+
+  // Третий блок — сирота (sectionId = null): в списке он не теряется,
+  // а попадает в служебную группу «Без раздела» в конце.
+  const accordionBlocks = [
+    {
+      id: 'asb-1',
+      sectionId: 'as-1',
+      type: 'theory',
+      title: 'Теория раздела',
+      description: 'Краткое описание блока',
+      contentCount: 2,
+    },
+    { id: 'asb-2', sectionId: 'as-1', type: 'test', title: 'Тест раздела', description: '', contentCount: 1 },
+    { id: 'asb-3', sectionId: null, type: 'glossary', title: 'Глоссарий без раздела', description: '', contentCount: 4 },
+  ];
+
+  const sectionsHost = outlineDom.window.document.createElement('div');
+  outlineDom.window.document.body.appendChild(sectionsHost);
+  const sectionsRoot = createRoot(sectionsHost);
+  const selectedBlocks = [];
+
+  sectionsRoot.render(
+    createElement(
+      MemoryRouter,
+      null,
+      createElement(SectionList, {
+        sections: accordionSections,
+        blocks: accordionBlocks,
+        activeId: 'asb-1',
+        // Чтение: в карточке блока видно краткое описание (п. 2.2 ТЗ)
+        canEdit: false,
+        onSelect: (block) => selectedBlocks.push(block.id),
+      }),
+    ),
+  );
+
+  const waitForSections = async (predicate, timeout = 3000) => {
+    const started = Date.now();
+    while (Date.now() - started < timeout) {
+      if (predicate()) return true;
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+    return predicate();
+  };
+
+  // Наведение и уход курсора React ловит через mouseover/mouseout
+  const fireMouse = (element, type, relatedTarget = null) =>
+    element.dispatchEvent(
+      new outlineDom.window.MouseEvent(type, { bubbles: true, cancelable: true, relatedTarget }),
+    );
+
+  const sectionNodes = () => [...sectionsHost.querySelectorAll('.section-item')];
+  const sectionHead = (index) => sectionNodes()[index]?.querySelector('.section-item__head');
+  const sectionTitles = () =>
+    sectionNodes().map((node) => node.querySelector('.section-item__title')?.textContent ?? '');
+
+  await waitForSections(() => sectionsHost.querySelectorAll('.section-item').length === 3);
+
+  check(
+    'разделы (dom): разделы по порядку, сироты — в группе «Без раздела»',
+    sectionTitles().join('|') === 'Раздел с блоками|Пустой раздел|Без раздела',
+    sectionTitles().join('|'),
+  );
+  check(
+    'разделы (dom): по умолчанию все разделы свёрнуты — блоков в разметке нет',
+    sectionNodes().every(
+      (node) => node.querySelector('.section-item__head')?.getAttribute('aria-expanded') === 'false',
+    ) && !sectionsHost.querySelector('.section-item__blocks'),
+  );
+
+  // Наведение на раздел раскрывает его блоки
+  fireMouse(sectionNodes()[0], 'mouseover');
+  await waitForSections(() => Boolean(sectionsHost.querySelector('.section-item__blocks')));
+
+  const openedSection = sectionNodes()[0];
+  const openedBlockItems = [...(openedSection?.querySelectorAll('.block-item') ?? [])];
+  check(
+    'разделы (dom): наведение раскрывает блоки — название и описание блока',
+    openedSection?.classList.contains('is-open') &&
+      sectionHead(0)?.getAttribute('aria-expanded') === 'true' &&
+      openedBlockItems.length === 2 &&
+      openedSection.textContent.includes('Теория раздела') &&
+      openedSection.textContent.includes('Краткое описание блока') &&
+      openedSection.textContent.includes('Тест раздела'),
+    `блоков: ${openedBlockItems.length}`,
+  );
+
+  // Наведение на блок выбирает его для превью справа
+  fireMouse(openedBlockItems[1] ?? openedSection, 'mouseover');
+  await waitForSections(() => selectedBlocks.includes('asb-2'));
+  check(
+    'разделы (dom): наведение на блок выбирает его для превью',
+    selectedBlocks.includes('asb-2'),
+    JSON.stringify(selectedBlocks),
+  );
+
+  // Уход курсора сворачивает раздел, пока он не закреплён кликом
+  fireMouse(sectionNodes()[0], 'mouseout', outlineDom.window.document.body);
+  await waitForSections(() => !sectionsHost.querySelector('.section-item__blocks'));
+  check(
+    'разделы (dom): уход курсора сворачивает незакреплённый раздел',
+    !sectionNodes()[0].classList.contains('is-open') &&
+      sectionHead(0)?.getAttribute('aria-expanded') === 'false' &&
+      !sectionsHost.querySelector('.section-item__blocks'),
+  );
+
+  // Клик по разделу закрепляет раскрытие (тач-устройства): пустой раздел
+  // показывает пометку вместо списка блоков
+  sectionHead(1)?.click();
+  await waitForSections(() => sectionHead(1)?.getAttribute('aria-expanded') === 'true');
+  const emptyNote = sectionNodes()[1]?.querySelector('.section-item__empty');
+  check(
+    'разделы (dom): клик раскрывает и закрепляет раздел, пустой раздел помечен',
+    sectionNodes()[1]?.classList.contains('is-open') &&
+      sectionNodes()[1]?.classList.contains('is-pinned') &&
+      emptyNote?.textContent === 'В разделе пока нет блоков',
+    emptyNote?.textContent ?? 'пометки нет',
+  );
+
+  fireMouse(sectionNodes()[1], 'mouseout', outlineDom.window.document.body);
+  await new Promise((resolve) => setTimeout(resolve, 60));
+  check(
+    'разделы (dom): закреплённый раздел остаётся раскрытым после ухода курсора',
+    sectionNodes()[1]?.classList.contains('is-open') &&
+      sectionNodes()[1]?.classList.contains('is-pinned') &&
+      Boolean(sectionNodes()[1]?.querySelector('.section-item__empty')),
+  );
+
+  sectionHead(1)?.click();
+  await waitForSections(() => sectionHead(1)?.getAttribute('aria-expanded') === 'false');
+  check(
+    'разделы (dom): повторный клик снимает закрепление и сворачивает раздел',
+    !sectionNodes()[1]?.classList.contains('is-open') &&
+      !sectionNodes()[1]?.classList.contains('is-pinned') &&
+      !sectionNodes()[1]?.querySelector('.section-item__empty'),
+  );
+
+  // Поиск (п. 3.1 ТЗ): и по названиям разделов, и по названиям блоков
+  const searchInput = sectionsHost.querySelector('.course-search__input');
+  const setSearchValue = (value) => {
+    const setter = Object.getOwnPropertyDescriptor(
+      outlineDom.window.HTMLInputElement.prototype,
+      'value',
+    ).set;
+    setter.call(searchInput, value);
+    searchInput.dispatchEvent(new outlineDom.window.Event('input', { bubbles: true }));
+  };
+
+  // Блок: регистр не важен, остаётся его раздел, и раздел раскрыт
+  setSearchValue('ТЕСТ');
+  await waitForSections(() => sectionNodes().length === 1);
+  check(
+    'разделы (dom): поиск по названию блока оставляет его раздел и раскрывает его',
+    sectionTitles().join('|') === 'Раздел с блоками' &&
+      sectionNodes()[0]?.classList.contains('is-open') &&
+      sectionNodes()[0]?.textContent.includes('Тест раздела') &&
+      !sectionNodes()[0]?.textContent.includes('Теория раздела'),
+    sectionTitles().join('|'),
+  );
+
+  // Найденный блок открывается сразу: наведение на карточку — выбор в превью
+  selectedBlocks.length = 0;
+  fireMouse(sectionNodes()[0]?.querySelector('.block-item') ?? sectionNodes()[0], 'mouseover');
+  await waitForSections(() => selectedBlocks.includes('asb-2'));
+  check(
+    'разделы (dom): найденный блок можно открыть сразу',
+    selectedBlocks.includes('asb-2'),
+    JSON.stringify(selectedBlocks),
+  );
+
+  // Курсор уходит с найденной карточки на строку поиска (mouseover карточки
+  // всплывает до строки раздела и оставляет раздел «наведённым»)
+  fireMouse(sectionNodes()[0] ?? sectionsHost, 'mouseout', outlineDom.window.document.body);
+
+  // Раздел: найденный по названию показывается целиком со всеми блоками
+  setSearchValue('с блоками');
+  await waitForSections(
+    () => sectionNodes().length === 1 && sectionNodes()[0]?.querySelectorAll('.block-item').length === 2,
+  );
+  check(
+    'разделы (dom): поиск по названию раздела показывает раздел целиком и раскрытым',
+    sectionTitles().join('|') === 'Раздел с блоками' &&
+      sectionNodes()[0]?.classList.contains('is-open') &&
+      sectionNodes()[0]?.textContent.includes('Теория раздела') &&
+      sectionNodes()[0]?.textContent.includes('Тест раздела'),
+    sectionTitles().join('|'),
+  );
+
+  // Служебный раздел ищется по названию так же, как обычный
+  setSearchValue('без раздела');
+  await waitForSections(() => sectionTitles().join('|') === 'Без раздела');
+  check(
+    'разделы (dom): поиск находит служебный раздел «Без раздела»',
+    sectionTitles().join('|') === 'Без раздела' &&
+      sectionNodes()[0]?.classList.contains('is-open') &&
+      sectionNodes()[0]?.textContent.includes('Глоссарий без раздела'),
+    sectionTitles().join('|'),
+  );
+
+  setSearchValue('нет такого блока и раздела');
+  await waitForSections(() => Boolean(sectionsHost.querySelector('.course-blocks__empty')));
+  check(
+    'разделы (dom): пустой результат поиска — подсказка вместо списка',
+    sectionsHost.querySelector('.course-blocks__empty')?.textContent === 'Ничего не найдено',
+    sectionsHost.querySelector('.course-blocks__empty')?.textContent ?? 'подсказки нет',
+  );
+
+  // Сброс запроса возвращает свёрнутый аккордеон: поиск ничего не закрепляет
+  setSearchValue('');
+  await waitForSections(() => sectionNodes().length === 3);
+  check(
+    'разделы (dom): после сброса поиска аккордеон снова свёрнут',
+    sectionTitles().join('|') === 'Раздел с блоками|Пустой раздел|Без раздела' &&
+      sectionNodes().every(
+        (node) =>
+          node.querySelector('.section-item__head')?.getAttribute('aria-expanded') === 'false',
+      ) &&
+      !sectionsHost.querySelector('.section-item__blocks'),
+    sectionTitles().join('|'),
+  );
+
+  check(
+    'разделы (dom, чтение): меню раздела и «Добавить блок» не выводятся',
+    !sectionsHost.querySelector('.menu') && !sectionsHost.querySelector('.section-item__add'),
+  );
+
+  sectionsRoot.unmount();
+
+  // Редактор (подзадача 8): меню ⋮ у раздела, «Добавить блок» с выбором типа
+  // блока в раскрытом разделе. Служебная группа «Без раздела» — без меню и
+  // без добавления: в базе такой записи нет.
+  const editorHost = outlineDom.window.document.createElement('div');
+  outlineDom.window.document.body.appendChild(editorHost);
+  const editorRoot = createRoot(editorHost);
+  const sectionActions = [];
+  const addedBlocks = [];
+
+  editorRoot.render(
+    createElement(
+      MemoryRouter,
+      null,
+      createElement(SectionList, {
+        sections: accordionSections,
+        blocks: accordionBlocks,
+        activeId: 'asb-1',
+        canEdit: true,
+        onSelect: () => {},
+        onEditSection: (section) => sectionActions.push(`edit:${section.id}`),
+        onDuplicateSection: (section) => sectionActions.push(`duplicate:${section.id}`),
+        onDeleteSection: (section) => sectionActions.push(`delete:${section.id}`),
+        onAddBlock: (section, type) => addedBlocks.push(`${section.id}:${type}`),
+      }),
+    ),
+  );
+
+  const editorNodes = () => [...editorHost.querySelectorAll('.section-item')];
+  const editorHead = (index) => editorNodes()[index]?.querySelector('.section-item__head');
+  const editorRowMenu = (index) => editorNodes()[index]?.querySelector('.section-item__row > .menu');
+  const menuOpen = (menu) => Boolean(menu) && menu.querySelector('.menu__list')?.hasAttribute('hidden') === false;
+  const menuItems = (menu) => [...(menu?.querySelectorAll('[role="menuitem"]') ?? [])];
+  const menuLabels = (menu) => menuItems(menu).map((item) => item.textContent);
+
+  await waitForSections(() => editorNodes().length === 3);
+
+  check(
+    'разделы (dom, редактор): меню ⋮ в строке разделов, у «Без раздела» меню нет',
+    editorNodes()
+      .map((node) => Boolean(node.querySelector('.section-item__row > .menu')))
+      .join('|') === 'true|true|false',
+    editorNodes()
+      .map((node) => Boolean(node.querySelector('.section-item__row > .menu')))
+      .join('|'),
+  );
+
+  editorRowMenu(0)?.querySelector('.menu__trigger')?.click();
+  await waitForSections(() => menuOpen(editorRowMenu(0)));
+  check(
+    'разделы (dom, редактор): меню раздела — правка, дублирование, удаление',
+    menuLabels(editorRowMenu(0)).join('|') === 'Редактировать|Дублировать|Удалить' &&
+      menuItems(editorRowMenu(0))[2]?.classList.contains('menu__item--danger'),
+    menuLabels(editorRowMenu(0)).join('|'),
+  );
+
+  menuItems(editorRowMenu(0))[1]?.click();
+  await waitForSections(() => sectionActions.length === 1);
+  check(
+    'разделы (dom, редактор): пункт меню действует на свой раздел',
+    sectionActions.join('|') === 'duplicate:as-1',
+    sectionActions.join('|'),
+  );
+
+  // Раскрытый раздел: кнопка «Добавить блок» с подписью (не круг «⋮»)
+  editorHead(1)?.click();
+  await waitForSections(() => Boolean(editorNodes()[1]?.querySelector('.section-item__add .menu')));
+
+  const addMenu = editorNodes()[1]?.querySelector('.section-item__add .menu');
+  const addTrigger = addMenu?.querySelector('.menu__trigger');
+  check(
+    'разделы (dom, редактор): в раскрытом разделе кнопка «Добавить блок» с подписью',
+    addTrigger?.classList.contains('menu__trigger--text') === true &&
+      addTrigger?.textContent === 'Добавить блок' &&
+      Boolean(addMenu?.querySelector('.menu__trigger-text')) &&
+      addTrigger?.getAttribute('aria-label') === 'Добавить блок в раздел' &&
+      !String(editorHead(1)?.textContent ?? '').includes('Добавить блок'),
+    addTrigger?.textContent ?? 'кнопки нет',
+  );
+
+  addTrigger?.click();
+  await waitForSections(() => menuOpen(addMenu));
+  check(
+    'разделы (dom, редактор): «Добавить блок» предлагает типы блоков',
+    menuLabels(addMenu).join('|') === 'Теория|Тест|Глоссарий',
+    menuLabels(addMenu).join('|'),
+  );
+
+  menuItems(addMenu).find((item) => item.textContent === 'Тест')?.click();
+  await waitForSections(() => addedBlocks.length === 1);
+  check(
+    'разделы (dom, редактор): блок создаётся в том разделе, где нажата кнопка',
+    addedBlocks.join('|') === 'as-2:test',
+    addedBlocks.join('|'),
+  );
+
+  // Служебная группа раскрывается, но меню и «Добавить блок» у неё нет
+  editorHead(2)?.click();
+  await waitForSections(() => editorNodes()[2]?.classList.contains('is-open'));
+  check(
+    'разделы (dom, редактор): у «Без раздела» нет ни меню, ни «Добавить блок»',
+    editorNodes()[2]?.classList.contains('is-open') === true &&
+      !editorNodes()[2]?.querySelector('.section-item__row > .menu') &&
+      !editorNodes()[2]?.querySelector('.section-item__add .menu'),
+  );
+
+  editorRoot.unmount();
 
   outlineRoot.unmount();
   outlineDom.window.close();

@@ -47,3 +47,43 @@ export async function ensureOrphanSection(client, courseId) {
     select: { id: true, order: true },
   });
 }
+
+/**
+ * Сироты курса (block.sectionId = null) переезжают в служебный «Без раздела».
+ * Страховка для старых данных и импорта: у каждого блока должен быть раздел.
+ * Возвращает true, если что-то перенесли (лишних разделов не создаёт).
+ */
+export async function adoptOrphanBlocks(client, courseId) {
+  const orphans = await client.block.count({ where: { courseId, sectionId: null } });
+  if (orphans === 0) return false;
+
+  const orphan = await ensureOrphanSection(client, courseId);
+  await client.block.updateMany({
+    where: { courseId, sectionId: null },
+    data: { sectionId: orphan.id },
+  });
+
+  return true;
+}
+
+/**
+ * Раздел, в который попадёт блок: указанный раздел этого курса или служебный
+ * «Без раздела» (если sectionId пуст). Возвращает { sectionId } либо
+ * { message } — раздел не найден в этом курсе.
+ */
+export async function resolveSectionId(client, courseId, sectionId) {
+  const raw = typeof sectionId === 'string' ? sectionId.trim() : '';
+
+  if (!raw) return { sectionId: (await ensureOrphanSection(client, courseId)).id };
+
+  const section = await client.section.findUnique({
+    where: { id: raw },
+    select: { id: true, courseId: true },
+  });
+
+  if (!section || section.courseId !== courseId) {
+    return { message: 'Раздел не найден в этом курсе' };
+  }
+
+  return { sectionId: section.id };
+}

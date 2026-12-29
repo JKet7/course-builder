@@ -1,12 +1,18 @@
+import { BLOCK_ORDER } from './order.js';
 import { QUESTION_SELECT } from './questions.js';
+import { SECTION_ORDER } from './sections.js';
 
 /**
- * Данные курса для печатной версии (Шаг 15).
+ * Данные курса для печатной версии (Шаг 15, ТЗ «Разделы», п. 7.2).
  *
  * Это read-model: тот же порядок, что у CRUD-эндпоинтов (массивы вместо `order`),
  * без `_count`, а у блока — только содержимое его типа. Клиент рендерит документ
  * целиком, поэтому содержимое всех блоков приходит одним запросом — без N+1
  * на слайды, вопросы и глоссарий.
+ *
+ * Уровень разделов: `sections` — разделы курса по порядку, у каждого заголовок
+ * группы (название, описание) и его блоки по порядку цепочки. Плоский `blocks`
+ * остаётся для старого клиента и для печатной модели, где разделов ещё нет.
  */
 
 /** Только то, что реально печатается: тип, ширина и данные фрагмента. */
@@ -70,15 +76,23 @@ const PRINT_BLOCK_SELECT = {
   },
 };
 
+// Раздел печати: только то, что печатается как заголовок группы (п. 7.2 ТЗ), —
+// название и описание; блоки идут по порядку цепочки.
+const PRINT_SECTION_SELECT = {
+  id: true,
+  title: true,
+  description: true,
+  order: true,
+  blocks: { orderBy: BLOCK_ORDER, select: PRINT_BLOCK_SELECT },
+};
+
 export const COURSE_PRINT_SELECT = {
   id: true,
   title: true,
   description: true,
   updatedAt: true,
-  blocks: {
-    orderBy: [{ order: 'asc' }, { createdAt: 'asc' }],
-    select: PRINT_BLOCK_SELECT,
-  },
+  sections: { orderBy: SECTION_ORDER, select: PRINT_SECTION_SELECT },
+  blocks: { orderBy: BLOCK_ORDER, select: PRINT_BLOCK_SELECT },
 };
 
 /**
@@ -174,6 +188,17 @@ function toPrintBlock(block) {
   }
 }
 
+/** Раздел печати: заголовок группы и его блоки по порядку цепочки (п. 7.2 ТЗ). */
+function toPrintSection(section) {
+  return {
+    id: section.id,
+    title: section.title,
+    description: section.description,
+    order: section.order,
+    blocks: (section.blocks ?? []).map(toPrintBlock),
+  };
+}
+
 /** Курс из БД в форму, которую рендерит страница печати. */
 export function toPrintCourse(course) {
   return {
@@ -181,6 +206,7 @@ export function toPrintCourse(course) {
     title: course.title,
     description: course.description,
     updatedAt: course.updatedAt,
+    sections: (course.sections ?? []).map(toPrintSection),
     blocks: (course.blocks ?? []).map(toPrintBlock),
   };
 }

@@ -13,9 +13,14 @@
  */
 import prisma from '../config/prisma.js';
 import { COURSE_PRINT_SELECT, toPrintCourse } from '../utils/coursePrint.js';
+import { adoptOrphanBlocks } from '../utils/sections.js';
 
 /** GET /api/courses/:id/print — данные для печати курса */
 export async function getCoursePrint(req, res) {
+  // Блок без раздела (старые данные) переезжает в «Без раздела», иначе дерево
+  // разделов в документе потеряло бы его (ТЗ «Разделы», п. 7.2).
+  await adoptOrphanBlocks(prisma, req.params.id);
+
   const course = await prisma.course.findUnique({
     where: { id: req.params.id },
     select: COURSE_PRINT_SELECT,

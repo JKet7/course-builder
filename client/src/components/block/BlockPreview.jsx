@@ -18,7 +18,10 @@ const GLOSSARY_SECTION_FORMS = ['глоссарий', 'глоссария', 'г�
 /**
  * Превью выбранного блока (правая область страницы курса):
  * обложка на всю площадь, затемнение снизу и текст поверх него.
- * block: { id, type, title, description, coverImage, contentCount, counts }
+ * block: { id, type, title, description, contentCount, counts }
+ * coverImage — обложка раздела блока (ТЗ «Разделы», п. 2.2): своя обложка
+ * у блока убрана и переехала на раздел, поэтому превью показывает обложку
+ * своего раздела, а без неё — заглушку с иконкой типа блока.
  *
  * canEdit — режим редактора (роль редактора и uiMode = edit): тогда видны
  * бейдж типа и счётчик содержимого. В чтении (роль читателя или uiMode = view)
@@ -26,7 +29,7 @@ const GLOSSARY_SECTION_FORMS = ['глоссарий', 'глоссария', 'г�
  * перехода «Начать › / Продолжить › / Сначала ›» по сохранённой позиции;
  * бейджа и счётчика в DOM чтения нет.
  */
-export default function BlockPreview({ block, canEdit = false }) {
+export default function BlockPreview({ block, canEdit = false, coverImage = '' }) {
   if (!block) {
     return (
       <div className="block-preview block-preview--empty">
@@ -63,8 +66,8 @@ export default function BlockPreview({ block, canEdit = false }) {
       aria-label={reading ? `Блок: ${getBlockTypeLabel(block.type).toLowerCase()}` : undefined}
     >
       <div className="block-preview__media">
-        {block.coverImage ? (
-          <img className="block-preview__image" src={block.coverImage} alt="" />
+        {coverImage ? (
+          <img className="block-preview__image" src={coverImage} alt="" />
         ) : (
           <span className="block-preview__stub">
             <Icon name={getBlockIcon(block.type)} size={56} />

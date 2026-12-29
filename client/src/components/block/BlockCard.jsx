@@ -14,6 +14,8 @@ import {
 /**
  * Карточка блока в левой панели страницы курса.
  * block: { id, type, title, description, contentCount, progress?, checklistProgress? }
+ * Обложки у блока нет (ТЗ «Разделы», п. 2.2): в карточке название и краткое
+ * описание — описание видно в обоих режимах, как и просит ТЗ (п. 3.1).
  * checklistProgress — в блоке есть сохранённые отметки чек-листа (Правка 10);
  * тогда показывается кнопка «Сначала», сбрасывающая прогресс.
  * canEdit — режим редактора (роль редактора и uiMode = edit): тогда видны
@@ -69,7 +71,7 @@ export default function BlockCard({
       >
         <h3 className="block-item__title">{block.title}</h3>
 
-        {reading && block.description ? <p className="block-item__description">{block.description}</p> : null}
+        {block.description ? <p className="block-item__description">{block.description}</p> : null}
 
         {!reading && (
           <span className="block-item__meta">

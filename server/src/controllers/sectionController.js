@@ -67,7 +67,16 @@ export async function createSection(req, res) {
 export async function updateSection(req, res) {
   const data = {};
 
-  if (req.body.title !== undefined) data.title = req.body.title;
+  if (req.body.title !== undefined && req.body.title !== null) {
+    const title = req.body.title.trim();
+    if (!title) {
+      return res
+        .status(400)
+        .json({ message: 'Ошибка валидации', errors: { title: 'Название: обязательное поле' } });
+    }
+    data.title = title;
+  }
+
   if (req.body.description !== undefined) data.description = optionalText(req.body.description);
   if (req.body.coverImage !== undefined) data.coverImage = optionalText(req.body.coverImage);
 

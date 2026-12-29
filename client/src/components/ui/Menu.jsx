@@ -11,6 +11,8 @@ import Icon from './Icon.jsx';
  *
  * items: [{ key, label, icon, variant?: 'danger', onClick }]
  * icon — иконка кнопки-триггера, align — к какой стороне прижать список.
+ * triggerText — подпись рядом с иконкой (кнопка-меню «Добавить блок» в разделе,
+ * тогда у триггера класс menu__trigger--text: он не круглый, а в ширину текста).
  */
 export default function Menu({
   label = 'Действия',
@@ -18,6 +20,7 @@ export default function Menu({
   icon = 'more',
   align = 'right',
   triggerClassName = '',
+  triggerText = null,
 }) {
   const visible = items.filter(Boolean);
   const [open, setOpen] = useState(false);
@@ -115,7 +118,9 @@ export default function Menu({
       <button
         type="button"
         ref={triggerRef}
-        className={['menu__trigger', triggerClassName].filter(Boolean).join(' ')}
+        className={['menu__trigger', triggerText ? 'menu__trigger--text' : '', triggerClassName]
+          .filter(Boolean)
+          .join(' ')}
         aria-label={label}
         title={label}
         aria-haspopup="menu"
@@ -124,6 +129,7 @@ export default function Menu({
         onKeyDown={handleTriggerKeyDown}
       >
         <Icon name={icon} size={16} />
+        {triggerText && <span className="menu__trigger-text">{triggerText}</span>}
       </button>
 
       <div

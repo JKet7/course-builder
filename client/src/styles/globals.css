@@ -702,6 +702,23 @@ code {
   outline-offset: 2px;
 }
 
+/* Кнопка-меню с подписью: не круг «⋮», а кнопка в ширину текста
+   (подзадача 8 — «Добавить блок» в раскрытом разделе). */
+.menu__trigger--text {
+  width: auto;
+  height: auto;
+  gap: 6px;
+  padding: 7px 14px;
+  border-radius: 999px;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.menu__trigger-text {
+  white-space: nowrap;
+}
+
 .menu__list {
   position: absolute;
   right: 0;
@@ -1125,6 +1142,144 @@ code {
   border-color: var(--color-primary);
 }
 
+/* Разделы курса (ТЗ «Разделы», п. 3.1): аккордеон — строка раздела и его блоки.
+   В свёрнутой строке только название; раскрытие — наведение или клик. */
+.section-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.section-item {
+  min-width: 0;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: 12px;
+  box-shadow: var(--shadow-card);
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.section-item:hover,
+.section-item.is-open {
+  border-color: var(--color-primary);
+}
+
+.section-item__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  padding: 14px 16px;
+  font: inherit;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--color-text);
+  text-align: left;
+  background: transparent;
+  border: 0;
+  border-radius: 12px;
+  cursor: pointer;
+  transition: color 0.15s ease;
+}
+
+.section-item__head:hover {
+  color: var(--color-primary);
+}
+
+.section-item__head:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+
+/* Строка раздела: кнопка-раскрытие и меню ⋮ редактора (подзадача 8).
+   Кнопка занимает всю строку, меню стоит справа и в неё не вложено. */
+.section-item__row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding-right: 10px;
+}
+
+.section-item__row .section-item__head {
+  flex: 1;
+  width: auto;
+  min-width: 0;
+}
+
+.section-item__row .menu {
+  flex: none;
+  margin-left: 0;
+}
+
+/* Длинное слово без пробелов не растягивает строку раздела на 375 px */
+.section-item__title {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.section-item__chevron {
+  flex: none;
+  color: var(--color-text-muted);
+  transition: transform 0.15s ease;
+}
+
+.section-item.is-open .section-item__chevron {
+  transform: rotate(180deg);
+}
+
+.section-item__blocks {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 0;
+  padding: 0 12px 12px;
+  list-style: none;
+}
+
+/* Рамка раздела уже есть — карточке внутри неё своя тень не нужна */
+.section-item__blocks .block-item {
+  box-shadow: none;
+}
+
+.section-item__empty {
+  margin: 0;
+  padding: 0 16px 14px;
+  font-size: 13px;
+  color: var(--color-text-muted);
+}
+
+/* «Добавить блок» в раскрытом разделе: кнопка-меню с выбором типа блока
+   (ТЗ «Разделы», п. 3.3) — видна только редактору. */
+.section-item__add {
+  display: flex;
+  padding: 0 12px 12px;
+}
+
+.section-item__add .menu {
+  flex: 1;
+  min-width: 0;
+  margin-left: 0;
+}
+
+.section-item__add .menu__trigger--text {
+  justify-content: center;
+  width: 100%;
+  padding: 10px 14px;
+  color: var(--color-text-muted);
+  border-style: dashed;
+  border-radius: 10px;
+}
+
+.section-item__add .menu__trigger--text:hover,
+.section-item__add .menu--open .menu__trigger--text {
+  color: var(--color-primary);
+  background: var(--color-surface-alt);
+}
+
 /* Карточка блока в списке */
 .block-item {
   display: flex;
@@ -1209,7 +1364,7 @@ code {
   color: var(--color-text-muted);
 }
 
-/* Описание блока есть только в чтении: в редакторе строки нет в разметке */
+/* Краткое описание блока видно в списке в обоих режимах (ТЗ «Разделы», п. 2.2, 3.1) */
 .block-item__description {
   margin: 0;
   font-size: 13px;

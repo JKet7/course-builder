@@ -1,5 +1,8 @@
 import prisma from '../config/prisma.js';
 
+/** Блоки раздела по порядку; при равных order — по времени создания. */
+export const BLOCK_ORDER = [{ order: 'asc' }, { createdAt: 'asc' }];
+
 /**
  * Следующий индекс сортировки для новой сущности.
  * where — доп. фильтр (например, { courseId } для блоков).

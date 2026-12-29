@@ -13,6 +13,7 @@ import prisma from '../config/prisma.js';
 import { ARCHIVE_FORMAT, ARCHIVE_VERSION, readBlockManifest } from '../utils/courseArchive.js';
 import { COURSE_EXPORT_SELECT, buildBlockManifest, forEachContent } from '../utils/courseExport.js';
 import { getNextOrder } from '../utils/order.js';
+import { resolveSectionId } from '../utils/sections.js';
 import { createBlockRecord } from './courseImportController.js';
 import { BLOCK_SELECT, toBlock } from './blockController.js';
 
@@ -184,11 +185,14 @@ export async function exportBlock(req, res) {
   });
 }
 
-/** POST /api/blocks/:id/duplicate — копия блока в конце списка его курса. */
+/**
+ * POST /api/blocks/:id/duplicate — копия блока в конце его раздела.
+ * Блок-сирота (sectionId = null) попадает в служебный «Без раздела».
+ */
 export async function duplicateBlock(req, res) {
   const block = await prisma.block.findUnique({
     where: { id: req.params.id },
-    select: { ...COURSE_EXPORT_SELECT.blocks.select, courseId: true },
+    select: { ...COURSE_EXPORT_SELECT.blocks.select, courseId: true, sectionId: true },
   });
 
   if (!block) return res.status(404).json({ message: 'Блок не найден' });
@@ -196,10 +200,12 @@ export async function duplicateBlock(req, res) {
   const manifest = buildBlockManifest(block, keepImages);
   manifest.title = `${manifest.title} (копия)`.slice(0, 200);
 
-  const order = await getNextOrder(prisma.block, { courseId: block.courseId });
-
   const created = await prisma.$transaction(
-    (tx) => createBlockRecord(tx, block.courseId, manifest, order, new Map()),
+    async (tx) => {
+      const { sectionId } = await resolveSectionId(tx, block.courseId, block.sectionId);
+      const order = await getNextOrder(tx.block, { sectionId });
+      return createBlockRecord(tx, block.courseId, manifest, order, new Map(), sectionId);
+    },
     { maxWait: 5000, timeout: 30000 },
   );
 
@@ -247,14 +253,33 @@ export async function importBlock(req, res) {
 
   if (!parsed.ok) return res.status(400).json({ message: parsed.message });
 
-  const order = await getNextOrder(prisma.block, { courseId });
-
   const created = await prisma.$transaction(
-    (tx) => createBlockRecord(tx, courseId, parsed.block, order, new Map()),
+    async (tx) => {
+      // Раздел из запроса; без него блок попадает в служебный «Без раздела».
+      const resolved = await resolveSectionId(tx, courseId, req.body?.sectionId ?? req.query.sectionId);
+      if (resolved.message) return resolved;
+
+      const nextOrder = await getNextOrder(tx.block, { sectionId: resolved.sectionId });
+      const record = await createBlockRecord(
+        tx,
+        courseId,
+        parsed.block,
+        nextOrder,
+        new Map(),
+        resolved.sectionId,
+      );
+
+      return { record };
+    },
     { maxWait: 5000, timeout: 30000 },
   );
 
-  const fresh = await prisma.block.findUnique({ where: { id: created.id }, select: BLOCK_SELECT });
+  if (created.message) return res.status(404).json({ message: created.message });
+
+  const fresh = await prisma.block.findUnique({
+    where: { id: created.record.id },
+    select: BLOCK_SELECT,
+  });
 
   res.locals.audit = { entityId: created.id };
   return res.status(201).json({ block: toBlock(fresh) });
