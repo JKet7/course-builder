@@ -71,6 +71,8 @@ export default function CoursePage() {
   const importBlock = useBlockStore((state) => state.importBlock);
   const duplicateBlock = useBlockStore((state) => state.duplicateBlock);
   const reorderBlocks = useBlockStore((state) => state.reorderBlocks);
+  const reorderSectionBlocks = useBlockStore((state) => state.reorderSectionBlocks);
+  const moveBlock = useBlockStore((state) => state.moveBlock);
 
   const sectionCourseId = useSectionStore((state) => state.courseId);
   const allSections = useSectionStore((state) => state.sections);
@@ -79,6 +81,7 @@ export default function CoursePage() {
   const sectionsError = useSectionStore((state) => state.error);
   const fetchSections = useSectionStore((state) => state.fetchSections);
   const duplicateSection = useSectionStore((state) => state.duplicateSection);
+  const reorderSections = useSectionStore((state) => state.reorderSections);
 
   const openModal = useUiStore((state) => state.openModal);
   const uiMode = useUiStore((state) => state.uiMode);
@@ -234,8 +237,9 @@ export default function CoursePage() {
   };
 
   /**
-   * Порядок блоков после drag&drop за ручку «≡» (и Alt со стрелкой на ней):
+   * Порядок блоков после drag&drop (и Alt со стрелкой на ручке «≡»):
    * новый порядок id уходит в PUT /blocks/reorder, сервер возвращает список.
+   * Это плоский список блоков — он остался запасным видом, пока разделов нет.
    */
   const handleReorderBlocks = async (orderedIds) => {
     setExportError(null);
@@ -243,6 +247,56 @@ export default function CoursePage() {
 
     const result = await reorderBlocks(courseId, orderedIds);
     if (!result.ok) setExportError(result.message);
+  };
+
+  /**
+   * Порядок разделов после перетаскивания в аккордеоне (подзадача 10): новый
+   * порядок id уходит в PUT /sections/reorder, список возвращает сервер.
+   */
+  const handleReorderSections = async (orderedIds) => {
+    setExportError(null);
+    setExportNotice(null);
+
+    const result = await reorderSections(courseId, orderedIds);
+    if (!result.ok) setExportError(result.message);
+  };
+
+  /** Порядок блоков внутри раздела: PUT /blocks/reorder с sectionId. */
+  const handleReorderSectionBlocks = async (sectionId, orderedIds) => {
+    setExportError(null);
+    setExportNotice(null);
+
+    const result = await reorderSectionBlocks(sectionId, orderedIds);
+    if (!result.ok) setExportError(result.message);
+  };
+
+  /**
+   * Перенос блока в другой раздел аккордеона: PUT /blocks/:id/section — блок
+   * встаёт в конец раздела, а если его бросили на карточку, вторым запросом
+   * ставим его на это место. Пустой sectionId — «Без раздела»: служебный
+   * раздел мог появиться только что, поэтому разделы курса перечитываем.
+   */
+  const handleMoveBlock = async (block, sectionId, orderedIds) => {
+    if (!block) return;
+
+    setExportError(null);
+    setExportNotice(null);
+
+    const moved = await moveBlock(block.id, sectionId);
+    if (!moved.ok) {
+      setExportError(moved.message);
+      return;
+    }
+
+    if (!sectionId) {
+      await Promise.all([fetchSections(courseId), fetchBlocks(courseId)]);
+      return;
+    }
+
+    if (orderedIds) {
+      const reordered = await reorderSectionBlocks(sectionId, orderedIds);
+      if (!reordered.ok) setExportError(reordered.message);
+    }
   };
 
   /** «Скачать курс»: ZIP-архив курса (Шаг 14). */
@@ -477,6 +531,9 @@ export default function CoursePage() {
                 onDuplicate={canEdit ? handleDuplicate : undefined}
                 onDelete={canEdit ? (block) => openModal('block-delete', block) : undefined}
                 onResetChecklist={handleResetChecklist}
+                onReorderSections={canEdit ? handleReorderSections : undefined}
+                onReorderBlocks={canEdit ? handleReorderSectionBlocks : undefined}
+                onMoveBlock={canEdit ? handleMoveBlock : undefined}
               />
             ) : (
               <BlockList

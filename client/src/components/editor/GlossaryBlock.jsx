@@ -3,6 +3,7 @@ import Button from '../ui/Button.jsx';
 import ConfirmModal from '../ui/ConfirmModal.jsx';
 import Icon from '../ui/Icon.jsx';
 import CsvImportModal from '../block/CsvImportModal.jsx';
+import useChainNext from '../block/useChainNext.js';
 import TermCard from '../glossary/TermCard.jsx';
 import TermList from '../glossary/TermList.jsx';
 import TermNavigation from '../glossary/TermNavigation.jsx';
@@ -159,6 +160,10 @@ export default function GlossaryBlock({ block }) {
   }, [visible, list, activeTermId]);
 
   const navIndex = navList.findIndex((term) => term.id === activeTermId);
+
+  // Цепочка курса в чтении (ТЗ «Разделы», п. 4.2): на последнем термине вместо
+  // «След.» — кнопка со следующим блоком. В правке цепочки нет.
+  const chain = useChainNext(block, !canEdit);
 
   const relatedTerms = useMemo(
     () => (activeTerm?.related ?? []).map((id) => findTerm(terms, id)).filter(Boolean),
@@ -433,14 +438,16 @@ export default function GlossaryBlock({ block }) {
                   onDelete={() => setPendingDelete({ kind: 'term', item: activeTerm })}
                 />
 
-                {navList.length > 1 && navIndex >= 0 && (
-                  <TermNavigation
-                    index={navIndex}
-                    total={navList.length}
-                    onPrev={() => stepTerm(-1)}
-                    onNext={() => stepTerm(1)}
-                  />
-                )}
+                {navIndex >= 0 &&
+                  (navList.length > 1 || (chain && navIndex === navList.length - 1)) && (
+                    <TermNavigation
+                      index={navIndex}
+                      total={navList.length}
+                      chain={chain}
+                      onPrev={() => stepTerm(-1)}
+                      onNext={() => stepTerm(1)}
+                    />
+                  )}
               </>
             ) : (
               <div className="empty-state empty-state--center glossary-term-empty">

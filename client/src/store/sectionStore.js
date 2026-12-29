@@ -86,6 +86,21 @@ export const useSectionStore = create((set, get) => ({
   },
 
   /**
+   * PUT /sections/reorder — новый порядок разделов курса после перетаскивания
+   * в аккордеоне (подзадача 10). Список разделов возвращается с сервера: он же
+   * проставляет order и порядок ответа. orderedIds — полный список разделов.
+   */
+  reorderSections: async (courseId, orderedIds) => {
+    try {
+      const { data } = await api.put('/sections/reorder', { courseId, orderedIds });
+      set({ sections: data.sections });
+      return { ok: true, sections: data.sections };
+    } catch (error) {
+      return { ok: false, message: getErrorMessage(error, 'Не удалось изменить порядок разделов') };
+    }
+  },
+
+  /**
    * POST /sections/:id/duplicate — копия со всеми блоками встаёт сразу после
    * оригинала, у остальных разделов сдвигается порядок. Поэтому список
    * разделов перечитываем с сервера, а блоки копии подтягивает страница курса.

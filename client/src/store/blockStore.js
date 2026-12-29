@@ -119,6 +119,43 @@ export const useBlockStore = create((set, get) => ({
     }
   },
 
+  /**
+   * PUT /blocks/reorder с sectionId — порядок блоков внутри раздела после
+   * перетаскивания в аккордеоне (подзадача 10). Сервер возвращает блоки этого
+   * раздела, в списке курса заменяем их по id. orderedIds — полный список
+   * блоков раздела.
+   */
+  reorderSectionBlocks: async (sectionId, orderedIds) => {
+    try {
+      const { data } = await api.put('/blocks/reorder', { sectionId, orderedIds });
+      const updated = new Map(data.blocks.map((block) => [block.id, block]));
+
+      set({ blocks: get().blocks.map((block) => updated.get(block.id) ?? block) });
+      return { ok: true, blocks: data.blocks };
+    } catch (error) {
+      return { ok: false, message: getErrorMessage(error, 'Не удалось изменить порядок блоков') };
+    }
+  },
+
+  /**
+   * PUT /blocks/:id/section — перенос блока в другой раздел: блок встаёт в
+   * конец раздела. Пустой sectionId — служебный раздел «Без раздела»: сервер
+   * сам найдёт или создаст его и вернёт блок уже с его id.
+   */
+  moveBlock: async (blockId, sectionId) => {
+    try {
+      const { data } = await api.put(`/blocks/${blockId}/section`, { sectionId: sectionId ?? '' });
+
+      set({
+        blocks: get().blocks.map((block) => (block.id === blockId ? data.block : block)),
+        currentBlock: get().currentBlock?.id === blockId ? data.block : get().currentBlock,
+      });
+      return { ok: true, block: data.block };
+    } catch (error) {
+      return { ok: false, message: getErrorMessage(error, 'Не удалось перенести блок') };
+    }
+  },
+
   /** POST /blocks/:id/duplicate — копия появляется в конце списка */
   duplicateBlock: async (id) => {
     try {

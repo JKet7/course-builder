@@ -1167,6 +1167,18 @@ code {
   border-color: var(--color-primary);
 }
 
+/* Перетаскивание в аккордеоне (ТЗ «Разделы», п. 2.3, подзадача 10): раздел,
+   который ведут, полупрозрачен; цель подсвечена акцентом — линией сверху,
+   как строки в остальных списках редактора, и рамкой. */
+.section-item.is-dragging {
+  opacity: 0.5;
+}
+
+.section-item.is-drop-target {
+  border-color: var(--color-primary);
+  box-shadow: inset 0 2px 0 0 var(--color-primary);
+}
+
 .section-item__head {
   display: flex;
   align-items: center;
@@ -10290,6 +10302,10 @@ iframe {
    а поля ввода, селекты и кнопки внутри сохраняют свой курсор. */
 .course-blocks__list > li[draggable="true"],
 .course-blocks__list > li[draggable="true"] .block-item__main,
+.section-list > li[draggable="true"],
+.section-list > li[draggable="true"] .section-item__head,
+.section-item__blocks > li[draggable="true"],
+.section-item__blocks > li[draggable="true"] .block-item__main,
 .group-list__items > li[draggable="true"],
 .group-list__items > li[draggable="true"] .group-item__btn,
 .test-groups > li[draggable="true"],
@@ -10308,6 +10324,8 @@ iframe {
 }
 
 .course-blocks__list > li[draggable="true"] .block-item__main:active,
+.section-list > li[draggable="true"] .section-item__head:active,
+.section-item__blocks > li[draggable="true"] .block-item__main:active,
 .group-list__items > li[draggable="true"] .group-item__btn:active,
 .question-card[draggable="true"] .question-card__head:active,
 .option-row:active,

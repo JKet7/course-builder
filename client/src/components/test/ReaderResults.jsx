@@ -1,4 +1,4 @@
-import { Link } from 'react-router-dom';
+import ChainNext from '../block/ChainNext.jsx';
 import Button from '../ui/Button.jsx';
 import Icon from '../ui/Icon.jsx';
 import { TiptapContent } from '../content/ContentRenderer.jsx';
@@ -173,19 +173,9 @@ export default function ReaderResults({ block, results, nextBlock, onRestart }) 
           Пройти заново
         </Button>
 
-        {courseId && (
-          <Link className="btn btn--ghost" to={`/course/${courseId}`}>
-            <Icon name="arrowLeft" size={16} />
-            К курсу
-          </Link>
-        )}
-
-        {nextBlock && (
-          <Link className="btn btn--primary" to={`/block/${nextBlock.id}`}>
-            Следующий блок
-            <Icon name="arrowRight" size={16} />
-          </Link>
-        )}
+        {/* Цепочка курса (ТЗ «Разделы», п. 4.2): следующий блок по названию —
+            не в список разделов; последний блок курса ведёт «К курсу». */}
+        <ChainNext next={nextBlock} courseId={courseId} size="md" />
       </div>
     </div>
   );

@@ -2,10 +2,10 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import Button from '../ui/Button.jsx';
 import Icon from '../ui/Icon.jsx';
 import { useInternalLink } from '../content/useInternalLink.js';
+import useChainNext from '../block/useChainNext.js';
 import ReaderNavigation from './ReaderNavigation.jsx';
 import ReaderQuestion from './ReaderQuestion.jsx';
 import ReaderResults from './ReaderResults.jsx';
-import { useBlockStore } from '../../store/blockStore.js';
 import { useTestStore } from '../../store/testStore.js';
 import {
   answerValue,
@@ -68,15 +68,13 @@ export default function TestReader({ block }) {
   const errorKind = useTestStore((state) => state.errorKind);
   const fetchAll = useTestStore((state) => state.fetchAll);
 
-  const blocks = useBlockStore((state) => state.blocks);
-  const blocksCourseId = useBlockStore((state) => state.courseId);
-  const fetchBlocks = useBlockStore((state) => state.fetchBlocks);
+  // Цепочка курса (ТЗ «Разделы», п. 4.1–4.2): на экране итогов «Далее» ведёт к
+  // следующему блоку по разделам и порядку блоков, а не по плоскому списку.
+  const chain = useChainNext(block, true);
 
   const sameBlock = storeBlockId === block.id;
   const storeQuestions = sameBlock ? questions : [];
   const ordered = useMemo(() => orderedQuestions(storeQuestions), [storeQuestions]);
-
-  const courseId = block.courseId ?? block.course?.id ?? null;
 
   /** Сохранённая попытка: досчитываем путь и сразу возобновляем таймер. */
   const loadRun = () => {
@@ -121,11 +119,6 @@ export default function TestReader({ block }) {
         : createRun(block.id, ordered, settings);
     });
   }, [block.id, sameBlock, ordered, settings]);
-
-  // Загрузка списка блоков нужна кнопке «Следующий блок» на экране итогов.
-  useEffect(() => {
-    if (courseId && blocksCourseId !== courseId) fetchBlocks(courseId);
-  }, [courseId, blocksCourseId, fetchBlocks]);
 
   // Таймер идёт, только пока тест не завершён и не поставлен на паузу.
   // В ветвлении таймера нет: отсчёт не запускается, паузы и «Пауза/Продолжить» тоже.
@@ -238,14 +231,6 @@ export default function TestReader({ block }) {
     [pathIds, activeRun?.answers],
   );
   const elapsed = elapsedSeconds(activeRun, now);
-
-  const nextBlock = useMemo(() => {
-    if (!courseId || blocksCourseId !== courseId) return null;
-
-    const sorted = [...blocks].sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
-    const index = sorted.findIndex((item) => item.id === block.id);
-    return index >= 0 ? sorted[index + 1] ?? null : null;
-  }, [blocks, blocksCourseId, courseId, block.id]);
 
   const scrollTop = () => {
     if (typeof window !== 'undefined') window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -481,7 +466,7 @@ export default function TestReader({ block }) {
 
     return (
       <section className="test-block test-reader">
-        <ReaderResults block={block} results={results} nextBlock={nextBlock} onRestart={restart} />
+        <ReaderResults block={block} results={results} nextBlock={chain?.next ?? null} onRestart={restart} />
       </section>
     );
   }

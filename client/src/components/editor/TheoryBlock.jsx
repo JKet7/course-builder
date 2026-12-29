@@ -6,6 +6,7 @@ import LiveStatus from '../ui/LiveStatus.jsx';
 import Menu from '../ui/Menu.jsx';
 import useListReorder from '../ui/useListReorder.js';
 import { useInternalLink } from '../content/useInternalLink.js';
+import useChainNext from '../block/useChainNext.js';
 import DocumentSearch from './DocumentSearch.jsx';
 import Navigation from './Navigation.jsx';
 import SlideGrid from './SlideGrid.jsx';
@@ -49,6 +50,10 @@ export default function TheoryBlock({ block }) {
   const isEditor = useAuthStore((state) => state.isEditor);
   const uiMode = useUiStore((state) => state.uiMode);
   const canEdit = isEditor && uiMode === 'edit';
+
+  // Цепочка курса в чтении (ТЗ «Разделы», п. 4.2): на последнем слайде вместо
+  // «Далее» — кнопка со следующим блоком. В правке цепочки нет.
+  const chain = useChainNext(block, !canEdit);
 
   const storeBlockId = useContentStore((state) => state.blockId);
   const allSlides = useContentStore((state) => state.slides);
@@ -613,6 +618,8 @@ export default function TheoryBlock({ block }) {
               <Navigation
                 index={activeIndex}
                 total={slides.length}
+                reading={!canEdit}
+                chain={chain}
                 onPrev={() => setActiveSlide(slides[activeIndex - 1].id)}
                 onNext={() => setActiveSlide(slides[activeIndex + 1].id)}
               />

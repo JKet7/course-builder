@@ -1,7 +1,9 @@
 import { useMemo, useState } from 'react';
 import Icon from '../ui/Icon.jsx';
+import LiveStatus from '../ui/LiveStatus.jsx';
 import Menu from '../ui/Menu.jsx';
 import BlockCard from '../block/BlockCard.jsx';
+import useSectionDrag from './useSectionDrag.js';
 import { groupBlocksBySection, ORPHAN_GROUP_ID } from '../../utils/sections.js';
 import { BLOCK_TYPES, getBlockIcon, getBlockTypeLabel } from '../../utils/helpers.js';
 
@@ -25,7 +27,12 @@ import { BLOCK_TYPES, getBlockIcon, getBlockTypeLabel } from '../../utils/helper
  * Поиск (п. 3.1 ТЗ) — по названиям разделов и по названиям блоков: найденный
  * раздел показывается целиком и раскрывается, у найденного блока виден только
  * он сам (в своём разделе), результат можно сразу открыть в превью.
- * Перетаскивания в аккордеоне пока нет (подзадача 10).
+ *
+ * Перетаскивание (п. 2.3 ТЗ, подзадача 10) — только у редактора и только без
+ * поиска: раздел тянется за строку (onReorderSections), блок — за карточку;
+ * внутри своего раздела бросок меняет порядок (onReorderBlocks), на другой
+ * раздел или его карточку — переносит блок (onMoveBlock). Подсветка цели —
+ * классы is-dragging/is-drop-target, о сдвиге сообщает aria-live.
  *
  * Редактору (canEdit) в строке раздела доступно меню ⋮ — «Редактировать»,
  * «Дублировать», «Удалить» (onEditSection/onDuplicateSection/onDeleteSection);
@@ -48,6 +55,9 @@ export default function SectionList({
   onDuplicate,
   onDelete,
   onResetChecklist,
+  onReorderSections,
+  onReorderBlocks,
+  onMoveBlock,
 }) {
   const [query, setQuery] = useState('');
   const [hoveredId, setHoveredId] = useState(null);
@@ -57,6 +67,19 @@ export default function SectionList({
 
   const trimmed = query.trim().toLowerCase();
   const searching = trimmed !== '';
+
+  // Перетаскивание (п. 2.3 ТЗ): только у редактора и только когда список
+  // показан целиком — при поиске часть разделов и блоков скрыта, и порядок
+  // курса по видимым строкам не собрать.
+  const dragEnabled =
+    canEdit && !searching && Boolean(onReorderSections || onReorderBlocks || onMoveBlock);
+  const dnd = useSectionDrag({
+    groups,
+    enabled: dragEnabled,
+    onReorderSections,
+    onReorderBlocks,
+    onMoveBlock,
+  });
 
   // Во время поиска идут и разделы, и блоки (п. 3.1 ТЗ). Раздел, чьё название
   // подошло под запрос, показывается целиком со всеми своими блоками; у
@@ -141,10 +164,17 @@ export default function SectionList({
             return (
               <li
                 key={group.id}
-                className={['section-item', open ? 'is-open' : '', pinned ? 'is-pinned' : '']
+                className={[
+                  'section-item',
+                  open ? 'is-open' : '',
+                  pinned ? 'is-pinned' : '',
+                  dnd.drag?.kind === 'section' && dnd.drag.id === group.id ? 'is-dragging' : '',
+                  dnd.over?.kind === 'section' && dnd.over.id === group.id ? 'is-drop-target' : '',
+                ]
                   .filter(Boolean)
                   .join(' ')}
                 data-section-id={group.id}
+                {...dnd.sectionProps(group.id)}
                 onMouseEnter={() => setHoveredId(group.id)}
                 onMouseLeave={() => setHoveredId((current) => (current === group.id ? null : current))}
               >
@@ -172,11 +202,22 @@ export default function SectionList({
                   ) : (
                     <ul className="section-item__blocks" id={blocksId}>
                       {group.blocks.map((block) => (
-                        <li key={block.id} className="section-item__block">
+                        <li
+                          key={block.id}
+                          className="section-item__block"
+                          data-block-id={block.id}
+                          {...dnd.blockProps(block.id, group.id)}
+                        >
                           <BlockCard
                             block={block}
                             active={block.id === activeId}
                             canEdit={canEdit}
+                            dragging={dnd.drag?.kind === 'block' && dnd.drag.id === block.id}
+                            dropTarget={
+                              dnd.over?.kind === 'block' &&
+                              dnd.over.id === block.id &&
+                              dnd.drag?.id !== block.id
+                            }
                             onSelect={onSelect}
                             onEdit={onEdit ? () => onEdit(block) : undefined}
                             onDownload={onDownload ? () => onDownload(block) : undefined}
@@ -210,6 +251,8 @@ export default function SectionList({
           })}
         </ul>
       )}
+
+      <LiveStatus text={dnd.notice} />
     </div>
   );
 }

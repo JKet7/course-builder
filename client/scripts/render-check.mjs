@@ -6048,6 +6048,32 @@ try {
       !sectionsReaderHtml.includes('Добавить раздел'),
   );
 
+  // Перетаскивание в аккордеоне (ТЗ «Разделы», п. 2.3, подзадача 10): у
+  // редактора строки разделов draggable, у читателя — нет; подсветка цели и
+  // полупрозрачная строка, которую ведут, заданы в стилях.
+  check(
+    'course (разделы, редактор): строки разделов перетаскиваются — draggable',
+    (sectionsSide.match(/draggable="true"/g) ?? []).length === 3,
+    String((sectionsSide.match(/draggable="true"/g) ?? []).length),
+  );
+  check(
+    'course (разделы, чтение): перетаскивания нет — ни одной строки draggable',
+    !sectionsReaderSide.includes('draggable'),
+  );
+  check(
+    'разделы (css): перетаскиваемая строка полупрозрачна, цель подсвечена акцентом',
+    /\.section-item\.is-dragging \{\s*opacity: 0\.5;\s*\}/.test(globalsCss) &&
+      /\.section-item\.is-drop-target \{[^}]*border-color: var\(--color-primary\);[^}]*box-shadow: inset 0 2px 0 0 var\(--color-primary\);/.test(
+        globalsCss,
+      ),
+  );
+  check(
+    'client-сторы: у разделов и блоков есть действия перетаскивания',
+    typeof useSectionStore.getState().reorderSections === 'function' &&
+      typeof useBlockStore.getState().reorderSectionBlocks === 'function' &&
+      typeof useBlockStore.getState().moveBlock === 'function',
+  );
+
   // Модалки раздела (подзадача 8): создание, правка и удаление с числом блоков.
   // Счётчик блоков берётся из загруженного списка: у sec-1 их два (block-1, block-3).
   seed(useAuthStore, { isEditor: true, isAuthenticated: true });
@@ -7423,6 +7449,16 @@ try {
     !sectionsHost.querySelector('.menu') && !sectionsHost.querySelector('.section-item__add'),
   );
 
+  // Перетаскивание (подзадача 10) — только у редактора: в чтении ни строки
+  // раздела, ни карточки блока не draggable (раздел раскрыт наведением)
+  fireMouse(sectionNodes()[0], 'mouseover');
+  await waitForSections(() => Boolean(sectionsHost.querySelector('.section-item__blocks')));
+  check(
+    'разделы (dom, чтение): перетаскивания нет — ни разделы, ни блоки не draggable',
+    Boolean(sectionsHost.querySelector('.section-item__blocks')) &&
+      !sectionsHost.querySelector('[draggable="true"]'),
+  );
+
   sectionsRoot.unmount();
 
   // Редактор (подзадача 8): меню ⋮ у раздела, «Добавить блок» с выбором типа
@@ -7460,6 +7496,12 @@ try {
   const menuLabels = (menu) => menuItems(menu).map((item) => item.textContent);
 
   await waitForSections(() => editorNodes().length === 3);
+
+  // Перетаскивания без обработчиков нет: аккордеон остаётся прежним
+  check(
+    'разделы (dom, редактор): без обработчиков перестановки строки не draggable',
+    !editorHost.querySelector('[draggable="true"]'),
+  );
 
   check(
     'разделы (dom, редактор): меню ⋮ в строке разделов, у «Без раздела» меню нет',
@@ -7531,6 +7573,217 @@ try {
   );
 
   editorRoot.unmount();
+
+  // Редактор (подзадача 10): перетаскивание разделов и блоков в аккордеоне.
+  // Раздел тянется за строку, блок — за карточку: внутри своего раздела бросок
+  // меняет порядок, на другой раздел или его карточку — переносит блок.
+  const dragHost = outlineDom.window.document.createElement('div');
+  outlineDom.window.document.body.appendChild(dragHost);
+  const dragRoot = createRoot(dragHost);
+  const reorderedSections = [];
+  const reorderedBlocks = [];
+  const movedBlocks = [];
+
+  dragRoot.render(
+    createElement(
+      MemoryRouter,
+      null,
+      createElement(SectionList, {
+        sections: accordionSections,
+        blocks: accordionBlocks,
+        activeId: 'asb-1',
+        canEdit: true,
+        onSelect: () => {},
+        onEditSection: () => {},
+        onEdit: () => {},
+        onReorderSections: (ids) => reorderedSections.push(ids.join('>')),
+        onReorderBlocks: (sectionId, ids) => reorderedBlocks.push(`${sectionId}:${ids.join('>')}`),
+        onMoveBlock: (block, sectionId, orderedIds) =>
+          movedBlocks.push(
+            `${block.id}->${sectionId || 'без раздела'}:${orderedIds ? orderedIds.join('>') : '-'}`,
+          ),
+      }),
+    ),
+  );
+
+  const dragNodes = () => [...dragHost.querySelectorAll('.section-item')];
+  const dragNode = (id) => dragHost.querySelector(`.section-item[data-section-id="${id}"]`);
+  const dragBlock = (id) => dragHost.querySelector(`[data-block-id="${id}"]`);
+  const dragFlags = () =>
+    dragNodes()
+      .map((node) => node.getAttribute('draggable') ?? 'null')
+      .join('|');
+  const draggingBlock = (id) =>
+    Boolean(dragBlock(id)?.querySelector('.block-item.is-dragging'));
+  const dropBlock = (id) =>
+    Boolean(dragBlock(id)?.querySelector('.block-item.is-drop-target'));
+
+  // drag&drop в jsdom: DragEvent нет, React ловит обычные события с dataTransfer
+  const fireDrag = (element, type) => {
+    const event = new outlineDom.window.Event(type, { bubbles: true, cancelable: true });
+    Object.defineProperty(event, 'dataTransfer', {
+      value: { setData() {}, getData: () => '', effectAllowed: '', dropEffect: '' },
+    });
+    element.dispatchEvent(event);
+    return event;
+  };
+
+  await waitForSections(() => dragNodes().length === 3);
+  check(
+    'разделы (dom, перетаскивание): строки разделов редактора draggable, у «Без раздела» — нет',
+    dragFlags() === 'true|true|null',
+    dragFlags(),
+  );
+
+  // Раздел раскрывается кликом по строке: его блоки тоже draggable
+  dragNodes()[0]?.querySelector('.section-item__head')?.click();
+  await waitForSections(() => Boolean(dragBlock('asb-1')));
+  check(
+    'разделы (dom, перетаскивание): карточки блоков draggable',
+    dragBlock('asb-1')?.getAttribute('draggable') === 'true' &&
+      dragBlock('asb-2')?.getAttribute('draggable') === 'true',
+  );
+
+  // Раздел as-1 бросаем на строку as-2 — он встаёт на её место
+  const sectionCard = dragNodes()[0]?.querySelector('.section-item__head');
+  fireDrag(sectionCard, 'dragstart');
+  await waitForSections(() => dragNodes()[0]?.classList.contains('is-dragging'));
+  check(
+    'разделы (dom, перетаскивание): взятый раздел подсвечен как перетаскиваемый',
+    dragNodes()[0]?.classList.contains('is-dragging') === true &&
+      !dragNodes()[1]?.classList.contains('is-dragging'),
+  );
+
+  const overSection = fireDrag(dragNodes()[1], 'dragover');
+  await waitForSections(() => dragNodes()[1]?.classList.contains('is-drop-target'));
+  check(
+    'разделы (dom, перетаскивание): цель подсвечена, бросок разрешён',
+    dragNodes()[1]?.classList.contains('is-drop-target') === true && overSection.defaultPrevented,
+    `цель=${dragNodes()[1]?.classList.contains('is-drop-target')} prevented=${overSection.defaultPrevented}`,
+  );
+
+  fireDrag(dragNodes()[1], 'drop');
+  fireDrag(sectionCard, 'dragend');
+  await waitForSections(() => reorderedSections.length === 1);
+  check(
+    'разделы (dom, перетаскивание): бросок раздела шлёт новый порядок разделов',
+    reorderedSections.join('|') === 'as-2>as-1' &&
+      dragNodes().every(
+        (node) => !node.classList.contains('is-dragging') && !node.classList.contains('is-drop-target'),
+      ),
+    reorderedSections.join('|'),
+  );
+  check(
+    'разделы (dom, перетаскивание): о сдвиге сообщает aria-live',
+    dragHost.querySelector('[role="status"]')?.textContent ===
+      'Раздел «Раздел с блоками» перемещён на позицию 2',
+    dragHost.querySelector('[role="status"]')?.textContent ?? 'сообщения нет',
+  );
+
+  // Блок тянется за карточку (ссылка-название) — это drag блока, а не раздела
+  const blockCard = dragBlock('asb-1')?.querySelector('.block-item__main');
+  fireDrag(blockCard, 'dragstart');
+  await waitForSections(() => draggingBlock('asb-1'));
+  check(
+    'разделы (dom, перетаскивание): блок тянется за карточку, а не раздел',
+    draggingBlock('asb-1') && !dragNode('as-1')?.classList.contains('is-dragging'),
+  );
+
+  // Свой раздел целью переноса не подсвечивается: блок уже в нём
+  const overOwn = fireDrag(dragNode('as-1'), 'dragover');
+  check(
+    'разделы (dom, перетаскивание): свой раздел целью переноса не подсвечивается',
+    !overOwn.defaultPrevented && !dragNode('as-1')?.classList.contains('is-drop-target'),
+    `prevented=${overOwn.defaultPrevented}`,
+  );
+
+  fireDrag(dragBlock('asb-2'), 'dragover');
+  await waitForSections(() => dropBlock('asb-2'));
+  check(
+    'разделы (dom, перетаскивание): карточка блока подсвечена как место вставки',
+    dropBlock('asb-2') && !dragNode('as-1')?.classList.contains('is-drop-target'),
+  );
+
+  fireDrag(dragBlock('asb-2'), 'drop');
+  fireDrag(blockCard, 'dragend');
+  await waitForSections(() => reorderedBlocks.length === 1);
+  check(
+    'разделы (dom, перетаскивание): бросок блока в своём разделе шлёт порядок блока',
+    reorderedBlocks.join('|') === 'as-1:asb-2>asb-1' && !draggingBlock('asb-1') && !dropBlock('asb-2'),
+    reorderedBlocks.join('|'),
+  );
+
+  // Кнопка меню ⋮ перетаскивание не начинает: это действие, а не drag
+  const cardMenuTrigger = dragBlock('asb-2')?.querySelector('.menu__trigger');
+  const blockedDrag = fireDrag(cardMenuTrigger, 'dragstart');
+  await new Promise((resolve) => setTimeout(resolve, 40));
+  check(
+    'разделы (dom, перетаскивание): кнопка «⋮» перетаскивание не начинает',
+    Boolean(cardMenuTrigger) &&
+      blockedDrag.defaultPrevented &&
+      !dragHost.querySelector('.is-dragging'),
+    `кнопка=${Boolean(cardMenuTrigger)} prevented=${blockedDrag.defaultPrevented}`,
+  );
+
+  // Блок, брошенный на строку другого раздела, уходит в конец этого раздела
+  movedBlocks.length = 0;
+  fireDrag(blockCard, 'dragstart');
+  await waitForSections(() => draggingBlock('asb-1'));
+
+  const overOther = fireDrag(dragNode('as-2'), 'dragover');
+  await waitForSections(() => dragNode('as-2')?.classList.contains('is-drop-target'));
+  check(
+    'разделы (dom, перетаскивание): чужой раздел подсвечен как цель переноса блока',
+    dragNode('as-2')?.classList.contains('is-drop-target') === true && overOther.defaultPrevented,
+  );
+
+  fireDrag(dragNode('as-2'), 'drop');
+  fireDrag(blockCard, 'dragend');
+  await waitForSections(() => movedBlocks.length === 1);
+  check(
+    'разделы (dom, перетаскивание): бросок блока на раздел переносит его в конец',
+    movedBlocks.join('|') === 'asb-1->as-2:-' && !dragNode('as-2')?.classList.contains('is-drop-target'),
+    movedBlocks.join('|'),
+  );
+
+  // Блок из «Без раздела» встаёт на место целевой карточки чужого раздела
+  dragNode('__orphan__')?.querySelector('.section-item__head')?.click();
+  await waitForSections(() => Boolean(dragBlock('asb-3')));
+
+  movedBlocks.length = 0;
+  const orphanCard = dragBlock('asb-3')?.querySelector('.block-item__main');
+  fireDrag(orphanCard, 'dragstart');
+  await waitForSections(() => draggingBlock('asb-3'));
+
+  fireDrag(dragBlock('asb-2'), 'dragover');
+  await waitForSections(() => dropBlock('asb-2'));
+  fireDrag(dragBlock('asb-2'), 'drop');
+  fireDrag(orphanCard, 'dragend');
+  await waitForSections(() => movedBlocks.length === 1);
+  check(
+    'разделы (dom, перетаскивание): блок из «Без раздела» встаёт на место целевой карточки',
+    movedBlocks.join('|') === 'asb-3->as-1:asb-1>asb-3>asb-2',
+    movedBlocks.join('|'),
+  );
+
+  // Бросок блока на служебную группу: раздела в базе у неё нет — уходит
+  // пустой sectionId, порядок внутри «Без раздела» не запрашивается
+  movedBlocks.length = 0;
+  fireDrag(blockCard, 'dragstart');
+  await waitForSections(() => draggingBlock('asb-1'));
+
+  fireDrag(dragBlock('asb-3'), 'dragover');
+  await waitForSections(() => dropBlock('asb-3'));
+  fireDrag(dragBlock('asb-3'), 'drop');
+  fireDrag(blockCard, 'dragend');
+  await waitForSections(() => movedBlocks.length === 1);
+  check(
+    'разделы (dom, перетаскивание): блок переносится в «Без раздела» пустым sectionId',
+    movedBlocks.join('|') === 'asb-1->без раздела:-',
+    movedBlocks.join('|'),
+  );
+
+  dragRoot.unmount();
 
   outlineRoot.unmount();
   outlineDom.window.close();
