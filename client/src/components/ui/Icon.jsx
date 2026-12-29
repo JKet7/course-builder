@@ -60,6 +60,38 @@ function BorderIcon({ size = 18, className = '', ...props }) {
   );
 }
 
+/**
+ * Значок сторон рамки для пресетов панели «Рамка» — как «Границы» в Word:
+ * тонкий контур контейнера и толстая полоса на каждой включённой стороне
+ * (.icon__side с data-side). Выключенные стороны не рисуются, поэтому по
+ * значку сразу видно, какие стороны будут закрашены. Цвет — currentColor:
+ * у отмеченного пресета он цвет темы, как у активных кнопок панели.
+ */
+export function BorderSidesIcon({ sides = [], size = 18, className = '', ...props }) {
+  const on = (side) => sides.includes(side);
+
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className={['icon', className].filter(Boolean).join(' ')}
+      aria-hidden="true"
+      {...props}
+    >
+      <rect x="4" y="4" width="16" height="16" rx="2.5" strokeWidth="1" opacity="0.35" />
+      {on('top') && <path className="icon__side" data-side="top" d="M5.5 4h13" strokeWidth="3" />}
+      {on('right') && <path className="icon__side" data-side="right" d="M20 5.5v13" strokeWidth="3" />}
+      {on('bottom') && <path className="icon__side" data-side="bottom" d="M5.5 20h13" strokeWidth="3" />}
+      {on('left') && <path className="icon__side" data-side="left" d="M4 5.5v13" strokeWidth="3" />}
+    </svg>
+  );
+}
+
 /** Реестр используемых иконок (Lucide). */
 const ICONS = {
   alert: AlertCircle,

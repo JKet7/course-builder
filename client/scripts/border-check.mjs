@@ -77,8 +77,9 @@ try {
   );
   check('рамка: цвет приводится к #RRGGBB', border.normalizeBorder({ color: '#abc' }).color === '#AABBCC');
   check(
-    'рамка: толщина 1–2 px и скругление 8–12 px',
-    border.normalizeBorder({ width: 9 }).width === 2 &&
+    'рамка: толщина 1–10 px и скругление 8–12 px',
+    border.normalizeBorder({ width: 99 }).width === 10 &&
+      border.normalizeBorder({ width: 7 }).width === 7 &&
       border.normalizeBorder({ width: 0 }).width === 1 &&
       border.normalizeBorder({ radius: 40 }).radius === 12 &&
       border.normalizeBorder({ radius: 1 }).radius === 8,
@@ -102,7 +103,7 @@ try {
   );
   check(
     'рамка: пределы и значения по умолчанию',
-    border.BORDER_LIMITS.width.join('-') === '1-2' &&
+    border.BORDER_LIMITS.width.join('-') === '1-10' &&
       border.BORDER_LIMITS.radius.join('-') === '8-12' &&
       border.BORDER_DEFAULT.color === '' &&
       border.BORDER_DEFAULT.style === 'solid',
@@ -195,6 +196,137 @@ try {
       cardApplied.cardBorder.color === '#4A6C8C' &&
       cardApplied.cardBorder.style === 'dotted',
     JSON.stringify(cardApplied),
+  );
+
+  // ===== Стороны рамки (ТЗ «Рамка по отдельным сторонам», п. 2, 3.1, 3.2) =====
+  // Один цвет на все включённые стороны; нет sides (старые данные) — все
+  // четыре стороны, пустой список — рамки нет. Стороны всегда в каноническом
+  // порядке: сверху, справа, снизу, слева.
+
+  check(
+    'стороны: порядок и подписи — Сверху, Справа, Снизу, Слева',
+    border.BORDER_SIDES.join(',') === 'top,right,bottom,left' &&
+      ['top', 'right', 'bottom', 'left'].every((side) => Boolean(border.BORDER_SIDE_LABELS[side])) &&
+      border.BORDER_SIDE_LABELS.top === 'Сверху' &&
+      border.BORDER_SIDE_LABELS.left === 'Слева',
+    border.BORDER_SIDES.map((side) => border.BORDER_SIDE_LABELS[side]).join(', '),
+  );
+  check(
+    'стороны: пресеты как в Word — «Все стороны», «Только …», «Нет рамки»',
+    border.BORDER_SIDE_PRESETS.map((preset) => preset.id).join(',') === 'all,left,right,top,bottom,none' &&
+      border.BORDER_SIDE_PRESETS[0].label === 'Все стороны' &&
+      border.BORDER_SIDE_PRESETS.find((preset) => preset.id === 'left')?.label === 'Только слева' &&
+      border.BORDER_SIDE_PRESETS.find((preset) => preset.id === 'none')?.label === 'Нет рамки' &&
+      border.BORDER_SIDE_PRESETS.find((preset) => preset.id === 'none').sides.length === 0,
+    border.BORDER_SIDE_PRESETS.map((preset) => preset.label).join(', '),
+  );
+  check(
+    'стороны: нет sides (старые данные и архивы) — все четыре стороны (п. 2 ТЗ)',
+    border.normalizeBorder({ color: '#e03131' }).sides.join(',') === 'top,right,bottom,left' &&
+      border.normalizeBorder(undefined).sides.length === 4 &&
+      border.normalizeBorderSides(undefined).length === 4 &&
+      border.normalizeBorderSides('left').join(',') === 'top,right,bottom,left' &&
+      border.isFullBorderSides({ color: '#e03131' }),
+  );
+  check(
+    'стороны: белый список, дубли убраны, порядок канонический (п. 2 ТЗ)',
+    border.normalizeBorderSides(['left', 'top', 'left', 'сбоку', null, 'bottom']).join(',') === 'top,bottom,left' &&
+      border.normalizeBorder({ color: '#e03131', sides: ['left'] }).sides.length === 1 &&
+      border.normalizeBorder({ color: '#e03131', sides: ['left'] }).sides[0] === 'left',
+    border.normalizeBorderSides(['left', 'top', 'left', 'сбоку', null, 'bottom']).join(','),
+  );
+  check(
+    'стороны: пустой список — рамки нет, цвет сброшен (п. 2 ТЗ)',
+    border.normalizeBorder({ color: '#e03131', width: 2, sides: [] }).color === '' &&
+      border.hasBorder({ color: '#e03131', sides: [] }) === false &&
+      border.borderCss({ color: '#e03131', sides: [] }) === '' &&
+      Object.keys(border.borderProps({ color: '#e03131', sides: [] }).style).length === 0,
+  );
+  check(
+    'стороны: чип включает и выключает сторону, порядок остаётся каноническим',
+    border.toggleBorderSide(['left'], 'top').join(',') === 'top,left' &&
+      border.toggleBorderSide(['top', 'left'], 'top').join(',') === 'left' &&
+      border.toggleBorderSide([], 'bottom').join(',') === 'bottom' &&
+      border.toggleBorderSide({ color: '#e03131' }, 'left').join(',') === 'top,right,bottom',
+    border.toggleBorderSide(['left'], 'top').join(','),
+  );
+  check(
+    'стороны: пресет по id и id пресета по сторонам',
+    border.borderPresetSides('left').join(',') === 'left' &&
+      border.borderPresetSides('none').length === 0 &&
+      border.borderPresetSides('неизвестный').join(',') === 'top,right,bottom,left' &&
+      border.borderPresetId(['left']) === 'left' &&
+      border.borderPresetId(['left', 'top']) === null &&
+      border.borderPresetId({ color: '#e03131' }) === 'all',
+    String(border.borderPresetId(['left', 'top'])),
+  );
+  check(
+    'стороны: полная рамка — частный случай, часть сторон — частичная (п. 1, 3 ТЗ)',
+    border.isFullBorderSides({ color: '#e03131' }) === true &&
+      border.isPartialBorder({ color: '#e03131' }) === false &&
+      border.isPartialBorder({ color: '#e03131', sides: ['left'] }) === true &&
+      border.isPartialBorder({ color: '', sides: ['left'] }) === false &&
+      border.isPartialBorder({ color: '#e03131', sides: ['top', 'right', 'bottom', 'left'] }) === false,
+  );
+
+  const partialProps = border.borderProps({
+    color: '#e03131',
+    width: 2,
+    radius: 12,
+    style: 'dashed',
+    sides: ['left'],
+  });
+  check(
+    'стороны: полная рамка рисуется прежним инлайновым border, классы не нужны',
+    border.borderProps({ color: '#e03131', width: 2, radius: 12, style: 'dashed' }).style.border ===
+      '2px dashed #E03131' &&
+      border.borderProps({ color: '#e03131', width: 2, radius: 12 }).className === '' &&
+      border.borderPartialClass({ color: '#e03131' }) === '' &&
+      border.borderPartialClass({ color: '' }) === '',
+  );
+  check(
+    'стороны: частичная рамка — класс .border-partial--* и переменные --border-* (п. 3.3 ТЗ)',
+    partialProps.className === 'border-partial border-partial--left' &&
+      partialProps.style['--border-color'] === '#E03131' &&
+      partialProps.style['--border-width'] === '2px' &&
+      partialProps.style['--border-radius'] === '12px' &&
+      partialProps.style['--border-style'] === 'dashed' &&
+      partialProps.style.border === undefined &&
+      partialProps.style.borderRadius === undefined,
+    JSON.stringify(partialProps),
+  );
+  check(
+    'стороны: классы всех включённых сторон и базовый класс элемента',
+    border.borderPartialClass({ color: '#e03131', sides: ['left', 'top'] }) ===
+      'border-partial border-partial--top border-partial--left' &&
+      border.borderProps({ color: '#e03131', sides: ['bottom'] }, { baseClassName: 'content-fill' }).className ===
+        'content-fill border-partial border-partial--bottom',
+    border.borderPartialClass({ color: '#e03131', sides: ['left', 'top'] }),
+  );
+  check(
+    'стороны: тёмная тема затемняет цвет полосы так же, как у полной рамки (п. 5.4 ТЗ)',
+    border.borderProps({ color: '#e03131', sides: ['left'] }, { dark: true }).style['--border-color'] ===
+      darkBorder.color &&
+      border.borderProps({ color: '#e03131', sides: ['left'] }).style['--border-color'] === '#E03131' &&
+      border.borderVars({ color: '#e03131', sides: ['left'] }, { dark: true })['--border-color'] === darkBorder.color,
+    border.borderProps({ color: '#e03131', sides: ['left'] }, { dark: true }).style['--border-color'],
+  );
+  check(
+    'стороны: выбор сторон только у тела фрагмента и карточки (п. 3.1 ТЗ)',
+    border.supportsBorderSides('fragment') &&
+      border.supportsBorderSides('card') &&
+      !border.supportsBorderSides('text') &&
+      !border.supportsBorderSides('replica'),
+    border.BORDER_SIDES_KINDS.join(', '),
+  );
+  check(
+    'стороны: data.border и data.cardBorder сохраняют стороны',
+    border.applyFragmentBorder({ type: 'text' }, { color: '#2f6f6b', sides: ['left'] }).border.sides.join(',') ===
+      'left' &&
+      border.fragmentCardBorder({ cardBorder: { color: '#0ca678', sides: ['right'] } }).sides.join(',') === 'right' &&
+      border.applyFragmentCardBorder({}, { color: '#0ca678', sides: ['top', 'right'] }).cardBorder.sides.join(',') ===
+        'top,right',
+    JSON.stringify(border.applyFragmentCardBorder({}, { color: '#0ca678', sides: ['top', 'right'] }).cardBorder),
   );
 
   // ===== Стор =====
@@ -408,10 +540,11 @@ try {
 
   const ranges = [...host.querySelectorAll('.tool-border__range')];
   check(
-    'палитра: толщина 1–2 px и скругление 8–12 px',
+    'палитра: толщина 1–10 px и скругление 8–12 px',
     ranges.length === 2 &&
       ranges[0]?.getAttribute('min') === '1' &&
-      ranges[0]?.getAttribute('max') === '2' &&
+      ranges[0]?.getAttribute('max') === '10' &&
+      ranges[0]?.getAttribute('step') === '1' &&
       ranges[1]?.getAttribute('min') === '8' &&
       ranges[1]?.getAttribute('max') === '12',
     ranges.map((range) => `${range.getAttribute('min')}–${range.getAttribute('max')}`).join(', '),
@@ -443,9 +576,13 @@ try {
     Boolean(host.querySelector('.tool-border__theme .tool-colors__swatch.is-active')),
   );
 
-  setInput(host.querySelectorAll('.tool-border__range')[0], '2');
+  setInput(host.querySelectorAll('.tool-border__range')[0], '10');
   await paused(120);
-  check('палитра: толщина 2 px ушла в место', lastApplied()?.width === 2, JSON.stringify(lastApplied()));
+  check(
+    'палитра: толщина 10 px ушла в место (верхняя граница 1–10)',
+    lastApplied()?.width === 10 && border.borderCss(lastApplied()).startsWith('10px solid'),
+    JSON.stringify(lastApplied()),
+  );
 
   setInput(host.querySelectorAll('.tool-border__range')[1], '12');
   await paused(120);
@@ -480,7 +617,7 @@ try {
   check(
     'стор: «Без рамки» помнит последние цвет и настройки',
     useBorderStore.getState().last.color === '#0CA678' &&
-      useBorderStore.getState().last.width === 2 &&
+      useBorderStore.getState().last.width === 10 &&
       useBorderStore.getState().last.style === 'dashed',
     JSON.stringify(useBorderStore.getState().last),
   );
@@ -502,6 +639,205 @@ try {
 
   reactRoot.unmount();
   await paused(100);
+
+  // ===== Стороны в панели «Рамка» (п. 3.1 ТЗ, Word-стиль) =====
+  // Чипы сторон и пресеты — только у тела фрагмента и карточки; у выделенного
+  // текста и реплики блока нет: там рамка остаётся полной.
+
+  useBorderStore.setState({ target: null, last: border.BORDER_DEFAULT });
+  globalThis.localStorage.removeItem(LAST_KEY);
+
+  const sidesApplied = [];
+
+  function SidesPlace({ kind }) {
+    const [value, setValue] = useState(border.BORDER_DEFAULT);
+
+    const target = useBorderTarget({
+      id: `${kind}:sides`,
+      kind,
+      border: value,
+      apply: (next) => {
+        sidesApplied.push(next);
+        setValue(next);
+      },
+    });
+
+    return h(
+      'div',
+      { className: 'border-sides-place', onPointerDownCapture: target.activate, onFocusCapture: target.activate },
+      h(BorderGroup),
+    );
+  }
+
+  const sidesHost = document.getElementById('host');
+  const lastSides = () => sidesApplied[sidesApplied.length - 1];
+  const sideChip = (label) =>
+    [...sidesHost.querySelectorAll('.tool-border__side')].find((item) => item.textContent === label);
+  const presetChip = (label) =>
+    [...sidesHost.querySelectorAll('.tool-border__preset')].find(
+      (item) => item.getAttribute('aria-label') === `Пресет рамки: ${label}`,
+    );
+  const activateSidesPlace = async () => {
+    sidesHost
+      .querySelector('.border-sides-place')
+      ?.dispatchEvent(new dom.window.MouseEvent('pointerdown', { bubbles: true }));
+    await paused(100);
+    sidesHost.querySelector('.toolbar-border')?.click();
+    await paused(120);
+  };
+
+  const sidesRoot = createRoot(sidesHost);
+  sidesRoot.render(h(SidesPlace, { kind: 'fragment' }));
+  await paused(150);
+  await activateSidesPlace();
+
+  check(
+    'стороны в панели: четыре чипа — Сверху, Справа, Снизу, Слева (п. 3.1 ТЗ)',
+    [...sidesHost.querySelectorAll('.tool-border__side')].map((item) => item.textContent).join(',') ===
+      'Сверху,Справа,Снизу,Слева' &&
+      sidesHost.querySelector('.tool-border__sides')?.getAttribute('aria-label') === 'Стороны рамки',
+    [...sidesHost.querySelectorAll('.tool-border__side')].map((item) => item.textContent).join(','),
+  );
+  const presets = [...sidesHost.querySelectorAll('.tool-border__preset')];
+  const presetSides = (item) =>
+    [...item.querySelectorAll('.icon__side')].map((side) => side.getAttribute('data-side')).join('+') || 'нет';
+
+  check(
+    'стороны в панели: пресеты — значки без подписей, подпись в подсказке (Word-стиль)',
+    presets.length === 6 &&
+      presets.map((item) => item.getAttribute('title')).join(',') ===
+        'Все стороны,Только слева,Только справа,Только сверху,Только снизу,Нет рамки' &&
+      presets.map((item) => item.getAttribute('aria-label')).join(',') ===
+        'Пресет рамки: Все стороны,Пресет рамки: Только слева,Пресет рамки: Только справа,Пресет рамки: Только сверху,Пресет рамки: Только снизу,Пресет рамки: Нет рамки' &&
+      presets.every((item) => item.textContent.trim() === '' && Boolean(item.querySelector('svg.icon'))),
+    presets.map((item) => item.getAttribute('aria-label')).join(','),
+  );
+  check(
+    'стороны в панели: значок пресета показывает закрашенные стороны, как в Word',
+    presets.map(presetSides).join(',') === 'top+right+bottom+left,left,right,top,bottom,нет',
+    presets.map(presetSides).join(','),
+  );
+  check(
+    'стороны в панели: значок «Нет рамки» — пустой контейнер, «Все стороны» — все четыре полосы',
+    presets[0]?.querySelector('svg.icon rect') !== null &&
+      presets[5]?.querySelectorAll('.icon__side').length === 0 &&
+      presets[0]?.querySelectorAll('.icon__side').length === 4,
+    `полос: ${presets.map((item) => item.querySelectorAll('.icon__side').length).join(',')}`,
+  );
+  check(
+    'стороны в панели: пока рамки нет, ни чипы, ни пресеты не отмечены (как в Word)',
+    sidesHost.querySelectorAll('.tool-border__side.is-active').length === 0 &&
+      sidesHost.querySelectorAll('.tool-border__preset.is-active').length === 0,
+  );
+  check(
+    'стороны в панели: схемы сторон — только значки пресетов, отдельной схемы контейнера нет (п. 3.1, 5 ТЗ)',
+    Boolean(sidesHost.querySelector('.tool-border__sides')) &&
+      Boolean(sidesHost.querySelector('.tool-border__preset .icon__side')) &&
+      sidesHost.querySelector('.tool-border__scheme') === null,
+  );
+
+  sideChip('Слева')?.click();
+  await paused(150);
+  check(
+    'стороны в панели: чип «Слева» включает рамку первым цветом темы — только слева',
+    lastSides()?.sides?.join(',') === 'left' && lastSides()?.color === placeColor,
+    JSON.stringify(lastSides()),
+  );
+  check(
+    'стороны в панели: выбранные сторона и пресет отмечены',
+    sideChip('Слева')?.classList.contains('is-active') === true &&
+      sideChip('Сверху')?.classList.contains('is-active') === false &&
+      presetChip('Только слева')?.classList.contains('is-active') === true,
+  );
+
+  sideChip('Сверху')?.click();
+  await paused(150);
+  check(
+    'стороны в панели: многоселект — «Сверху» добавляется к «Слева» в каноническом порядке',
+    lastSides()?.sides?.join(',') === 'top,left' &&
+      sideChip('Сверху')?.classList.contains('is-active') === true &&
+      sideChip('Слева')?.classList.contains('is-active') === true,
+    JSON.stringify(lastSides()),
+  );
+  check(
+    'стороны в панели: свой набор сторон — ни один пресет не отмечен',
+    sidesHost.querySelectorAll('.tool-border__preset.is-active').length === 0,
+  );
+
+  presetChip('Все стороны')?.click();
+  await paused(150);
+  check(
+    'стороны в панели: пресет «Все стороны» — полная рамка, как раньше',
+    lastSides()?.sides?.join(',') === 'top,right,bottom,left' &&
+      border.borderProps(lastSides()).className === '' &&
+      border.borderProps(lastSides()).style.border === `1px solid ${placeColor}`,
+    JSON.stringify(border.borderProps(lastSides())),
+  );
+
+  presetChip('Нет рамки')?.click();
+  await paused(150);
+  check(
+    'стороны в панели: пресет «Нет рамки» — рамки нет, цвет сброшен',
+    lastSides()?.sides?.length === 0 &&
+      lastSides()?.color === '' &&
+      sidesHost.querySelector('.toolbar-border')?.getAttribute('title') === 'Рамка: нет',
+    JSON.stringify(lastSides()),
+  );
+
+  sideChip('Справа')?.click();
+  await paused(150);
+  check(
+    'стороны в панели: после «Нет рамки» чип снова включает рамку',
+    lastSides()?.sides?.join(',') === 'right' && lastSides()?.color === placeColor,
+    JSON.stringify(lastSides()),
+  );
+
+  sidesHost.querySelector('.tool-border__theme .tool-colors__swatch')?.click();
+  await paused(150);
+  check(
+    'стороны в панели: выбор цвета не сбрасывает включённые стороны',
+    lastSides()?.sides?.join(',') === 'right' && lastSides()?.color === placeColor,
+    JSON.stringify(lastSides()),
+  );
+
+  sideChip('Справа')?.click();
+  await paused(150);
+  check(
+    'стороны в панели: снятие последней стороны — рамки нет (п. 2, 3.1 ТЗ)',
+    lastSides()?.sides?.length === 0 &&
+      lastSides()?.color === '' &&
+      sidesHost.querySelector('.toolbar-border')?.getAttribute('title') === 'Рамка: нет',
+    JSON.stringify(lastSides()),
+  );
+
+  sidesRoot.unmount();
+  await paused(100);
+
+  // Выделенный текст: блока сторон нет — рамка всегда полная
+  useBorderStore.setState({ target: null, last: border.BORDER_DEFAULT });
+  sidesApplied.length = 0;
+  const plainRoot = createRoot(sidesHost);
+  plainRoot.render(h(SidesPlace, { kind: 'text' }));
+  await paused(150);
+  await activateSidesPlace();
+  check(
+    'стороны в панели: у выделенного текста блока сторон нет (п. 3.1 ТЗ)',
+    Boolean(sidesHost.querySelector('.tool-border')) &&
+      sidesHost.querySelectorAll('.tool-border__side').length === 0 &&
+      sidesHost.querySelectorAll('.tool-border__preset').length === 0,
+  );
+
+  sidesHost.querySelector('.tool-border__theme .tool-colors__swatch')?.click();
+  await paused(150);
+  check(
+    'стороны в панели: у выделенного текста рамка уходит полной — все четыре стороны',
+    lastSides()?.color === placeColor && lastSides()?.sides?.join(',') === 'top,right,bottom,left',
+    JSON.stringify(lastSides()),
+  );
+
+  plainRoot.unmount();
+  await paused(100);
+  useBorderStore.setState({ target: null, last: border.BORDER_DEFAULT });
 
   // ===== Рамка выделенного текста в rich-text поле (подзадача 4) =====
   // Настоящий Tiptap: курсор в поле делает его местом рамки, выбор цвета в
@@ -692,6 +1028,58 @@ try {
   setTheme(lightTheme);
   await paused(100);
 
+  // ===== Частичная рамка в чтении и редакторе (п. 3.3 ТЗ) =====
+  // Чтение и редактор рисуют полосу одними и теми же классами .border-partial--*
+  // и переменными --border-* (borderProps): в чтении — плашка .content-fill,
+  // в редакторе — та же плашка вокруг формы фрагмента.
+
+  const { renderToStaticMarkup } = await import('react-dom/server');
+  const { default: ContentRenderer } = await vite.ssrLoadModule('/src/components/content/ContentRenderer.jsx');
+  const { default: ContentEditor } = await vite.ssrLoadModule('/src/components/content/ContentEditor.jsx');
+
+  const sideBorder = { color: '#E03131', width: 2, radius: 12, style: 'dashed', sides: ['left'] };
+  const sideCss = '--border-color:#E03131;--border-width:2px;--border-radius:12px;--border-style:dashed';
+  const sideContent = {
+    id: 'content-side-border',
+    type: 'code',
+    data: { language: 'javascript', filename: 'app.js', code: 'const a = 1;', border: sideBorder },
+  };
+
+  const sideReadHtml = renderToStaticMarkup(h(ContentRenderer, { content: sideContent }));
+  check(
+    'чтение: частичная рамка — класс стороны и переменные --border-* (п. 3.3 ТЗ)',
+    sideReadHtml.includes('class="content-fill content-fill--code border-partial border-partial--left"') &&
+      sideReadHtml.includes(sideCss),
+    sideReadHtml.slice(0, 240),
+  );
+  check(
+    'чтение: у частичной рамки нет инлайнового border — полосу рисует псевдоэлемент',
+    !/style="[^"]*(?<!-)border:\s*2px/.test(sideReadHtml) && !/style="[^"]*(?<!-)border-radius:/.test(sideReadHtml),
+    sideReadHtml.slice(0, 240),
+  );
+
+  const sideEditHtml = renderToStaticMarkup(h(ContentEditor, { content: sideContent, onSave: () => {} }));
+  check(
+    'редактор: частичная рамка — те же классы и переменные, что в чтении',
+    sideEditHtml.includes('class="content-fill content-fill--code border-partial border-partial--left"') &&
+      sideEditHtml.includes(sideCss) &&
+      !sideEditHtml.includes('border:2px dashed'),
+    sideEditHtml.slice(0, 240),
+  );
+
+  const fullContent = {
+    ...sideContent,
+    data: { ...sideContent.data, border: { ...sideBorder, sides: undefined } },
+  };
+  const fullReadHtml = renderToStaticMarkup(h(ContentRenderer, { content: fullContent }));
+  check(
+    'чтение: полная рамка остаётся прежней — инлайновый border без классов сторон',
+    fullReadHtml.includes('class="content-fill content-fill--code"') &&
+      fullReadHtml.includes('border:2px dashed #E03131') &&
+      !fullReadHtml.includes('border-partial'),
+    fullReadHtml.slice(0, 240),
+  );
+
   // ===== Стили: карточка с рамкой и печать (п. 5.2 ТЗ, подзадача 12) =====
 
   const printCss = readFileSync(fileURLToPath(new URL('../src/styles/print.css', import.meta.url)), 'utf8');
@@ -713,6 +1101,90 @@ try {
       '.print-doc .text-fill',
       '.print-doc .image-shape',
     ].every((selector) => printCss.includes(selector)) && printCss.includes('print-color-adjust: exact'),
+  );
+
+  // Полоса частичной рамки (п. 3.2, 3.3, 3.4 ТЗ): кольцо-псевдоэлемент по краю
+  // плашки, включённые стороны красятся --border-color, концы скругляет тот же
+  // --border-radius, что у полной рамки; тени и градиента нет.
+  const cssRule = (css, selector) => {
+    const at = css.indexOf(`${selector} {`);
+    if (at === -1) return '';
+    const end = css.indexOf('}', at);
+    return end === -1 ? '' : css.slice(at + selector.length + 2, end).replace(/\s+/g, ' ').trim();
+  };
+
+  const partialHostRule = cssRule(globalsCss, '.border-partial');
+  const partialRingRule = cssRule(globalsCss, '.border-partial::before');
+  check(
+    'стили: частичная рамка — кольцо-псевдоэлемент по краю плашки (п. 3.3 ТЗ)',
+    partialHostRule.includes('position: relative') &&
+      partialRingRule.includes('content: \'\'') &&
+      partialRingRule.includes('position: absolute') &&
+      partialRingRule.includes('inset: 0') &&
+      partialRingRule.includes('box-sizing: border-box') &&
+      partialRingRule.includes('pointer-events: none'),
+    partialRingRule.slice(0, 240),
+  );
+  check(
+    'стили: полоса идёт поверх заливки, тип линии и толщина — из данных рамки',
+    partialRingRule.includes('border: var(--border-width, 1px) var(--border-style, solid) transparent'),
+    partialRingRule.slice(0, 240),
+  );
+  check(
+    'стили: включённые стороны красятся одной переменной --border-color (п. 2 ТЗ)',
+    ['top', 'right', 'bottom', 'left'].every((side) =>
+      cssRule(globalsCss, `.border-partial--${side}::before`).includes(`border-${side}-color: var(--border-color)`),
+    ),
+    ['top', 'right', 'bottom', 'left']
+      .map((side) => cssRule(globalsCss, `.border-partial--${side}::before`))
+      .join(' | '),
+  );
+  check(
+    'стили: концы полосы скруглены тем же radius, что и полная рамка (п. 3.2 ТЗ)',
+    partialRingRule.includes('border-radius: var(--border-radius, 10px)'),
+    partialRingRule.slice(0, 240),
+  );
+  check(
+    'стили: у полосы нет тени, градиента и обводки (п. 3.3, 5 ТЗ)',
+    partialRingRule !== '' &&
+      !/box-shadow|gradient|outline|filter/.test(partialRingRule) &&
+      !/box-shadow|gradient|outline|filter/.test(partialHostRule),
+    partialRingRule.slice(0, 240),
+  );
+  check(
+    'стили: карточка фрагмента с частичной рамкой не показывает лишнюю рамку темы',
+    cssRule(globalsCss, '.content-card.border-partial').includes('border: 0'),
+    cssRule(globalsCss, '.content-card.border-partial'),
+  );
+  check(
+    'печать: полоса печатается точным цветом — print-color-adjust: exact (п. 3.4 ТЗ)',
+    cssRule(printCss, '.print-doc .border-partial::before').includes('print-color-adjust: exact') &&
+      cssRule(printCss, '.print-doc .border-partial::before').includes('-webkit-print-color-adjust: exact') &&
+      partialRingRule.includes('print-color-adjust: exact'),
+    cssRule(printCss, '.print-doc .border-partial::before'),
+  );
+
+  const paletteRule = cssRule(globalsCss, '.tool-border');
+  check(
+    'стили: палитра «Рамка» прокручивается сама и не уезжает за экран',
+    paletteRule.includes('max-height: calc(100vh - var(--app-header-h) - var(--toolbar-h, 0px)') &&
+      paletteRule.includes('overflow-y: auto') &&
+      paletteRule.includes('overscroll-behavior: contain'),
+    paletteRule,
+  );
+  check(
+    'стили: пресеты сторон — шесть значков в один ряд',
+    cssRule(globalsCss, '.tool-border__presets').includes('grid-template-columns: repeat(6, minmax(0, 1fr))'),
+    cssRule(globalsCss, '.tool-border__presets'),
+  );
+
+  const printPageSource = readFileSync(
+    fileURLToPath(new URL('../src/pages/PrintCoursePage.jsx', import.meta.url)),
+    'utf8',
+  );
+  check(
+    'печать: карточка фрагмента берёт стороны из того же borderProps',
+    printPageSource.includes('borderProps(content.data?.cardBorder') && printPageSource.includes('cardFrame.className'),
   );
 } finally {
   await vite.close();

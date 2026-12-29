@@ -37,15 +37,41 @@ model Course {
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
-  blocks Block[]
+  blocks   Block[]
+  sections Section[]
 
   @@index([order])
+}
+
+// ---------------------------------------------------------------- Раздел курса
+// Верхний уровень курса: «Курс → Разделы → Блоки» (ТЗ «Разделы»).
+// system — служебный раздел «Без раздела»: в него попадают блоки, у которых
+// раздела нет; удалить его, пока в нём есть блоки, нельзя.
+model Section {
+  id          String   @id @default(cuid())
+  courseId    String
+  title       String
+  description String?
+  coverImage  String?
+  order       Int      @default(0)
+  system      Boolean  @default(false)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  course Course  @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  blocks Block[]
+
+  @@index([courseId])
+  @@index([courseId, order])
 }
 
 // ---------------------------------------------------------------- Block
 model Block {
   id          String   @id @default(cuid())
   courseId    String
+  // Раздел курса (ТЗ «Разделы»). null — блок-сирота: сервер кладёт его в
+  // служебный раздел «Без раздела». Удаление раздела удаляет блоки каскадом.
+  sectionId   String?
   type        String // theory | test | glossary
   title       String
   description String?
@@ -55,6 +81,7 @@ model Block {
   updatedAt   DateTime @updatedAt
 
   course       Course         @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  section      Section?       @relation(fields: [sectionId], references: [id], onDelete: Cascade)
   slides       TheorySlide[]
   groups       TestGroup[]
   questions    TestQuestion[]
@@ -65,6 +92,7 @@ model Block {
   progress  Progress[]
 
   @@index([courseId])
+  @@index([sectionId])
   @@index([courseId, order])
 }
 

@@ -1983,14 +1983,14 @@ try {
   const dialogUtils = await vite.ssrLoadModule('/src/utils/dialog.js');
   const dialogBorderData = dialogUtils.normalizeDialogData({
     lines: [
-      { id: 'line-1', text: 'Привет', border: { color: '#e03131', width: 9, radius: 40, style: 'dotted' } },
+      { id: 'line-1', text: 'Привет', border: { color: '#e03131', width: 99, radius: 40, style: 'dotted' } },
       { id: 'line-2', text: 'Здравствуйте' },
     ],
   });
   check(
     'dialog (border): своя рамка реплики нормализуется, без выбора — null',
     dialogBorderData.lines[0].border.color === '#E03131' &&
-      dialogBorderData.lines[0].border.width === 2 &&
+      dialogBorderData.lines[0].border.width === 10 &&
       dialogBorderData.lines[0].border.radius === 12 &&
       dialogBorderData.lines[0].border.style === 'dotted' &&
       dialogBorderData.lines[1].border === null,
@@ -2495,6 +2495,83 @@ try {
     }).cardBorder.color === '#0CA678' &&
       normalizeTableData({ columns: 1, rows: 1, cells: [['']] }).cardBorder.color === '',
     JSON.stringify(normalizeTableData({ columns: 1, rows: 1, cells: [['']] }).cardBorder),
+  );
+
+  // ТЗ «Рамка по отдельным сторонам», п. 3.3: частичная рамка — те же плашки
+  // (.content-fill), но вместо инлайнового border классы .border-partial--*
+  // и переменные --border-* (borderProps): полосы со скруглёнными концами
+  // рисуют псевдоэлементы globals.css. Заливка при этом остаётся целой.
+  const sideBorder = { color: '#E03131', width: 2, radius: 12, style: 'dashed', sides: ['left'] };
+  const sideBorderCss = '--border-color:#E03131;--border-width:2px;--border-radius:12px;--border-style:dashed';
+
+  const sideChecklistHtml = renderToStaticMarkup(
+    React.createElement(ContentRenderer, {
+      content: {
+        id: 'content-checklist-side-border',
+        type: 'checklist',
+        data: {
+          title: 'Перед стартом',
+          columns: 1,
+          items: [{ id: '1', text: 'Каска', checked: false }],
+          border: sideBorder,
+        },
+      },
+    }),
+  );
+  check(
+    'checklist (view): частичная рамка — класс стороны и переменные --border-*',
+    sideChecklistHtml.includes('class="content-fill border-partial border-partial--left"') &&
+      sideChecklistHtml.includes(`style="${sideBorderCss}"`) &&
+      !sideChecklistHtml.includes('border:2px dashed'),
+    sideChecklistHtml.slice(0, 320),
+  );
+
+  const sideTableHtml = renderToStaticMarkup(
+    React.createElement(ContentRenderer, {
+      content: {
+        id: 'content-table-side-border',
+        type: 'table',
+        data: {
+          columns: 1,
+          rows: 1,
+          cells: [['Ячейка']],
+          border: { ...sideBorder, sides: ['left', 'top'] },
+        },
+      },
+    }),
+  );
+  check(
+    'table (view): две стороны — классы в каноническом порядке (сверху, справа, снизу, слева)',
+    sideTableHtml.includes('class="content-fill border-partial border-partial--top border-partial--left"') &&
+      sideTableHtml.includes(`style="${sideBorderCss}"`),
+    sideTableHtml.slice(0, 240),
+  );
+
+  // Заливка и частичная рамка вместе: фон остаётся на плашке, полосы — на
+  // псевдоэлементе, поэтому заливка не обрезается и отступы не меняются
+  const sideFilledHtml = renderToStaticMarkup(
+    React.createElement(ContentRenderer, {
+      content: {
+        id: 'content-code-side-border',
+        type: 'code',
+        data: {
+          language: 'javascript',
+          filename: 'app.js',
+          code: 'const a = 1;',
+          fill: { color: '#2F71C8', color2: '', direction: 'down', opacity: 100 },
+          border: sideBorder,
+        },
+      },
+    }),
+  );
+  const sideFilledTag = sideFilledHtml.match(/<div class="content-fill[^>]*>/)?.[0] ?? '';
+  check(
+    'code (view): заливка и частичная рамка — фон на плашке, полосы переменными --border-*',
+    sideFilledTag.includes('content-fill content-fill--code border-partial border-partial--left') &&
+      sideFilledTag.includes('background:rgba(47, 113, 200, 1)') &&
+      sideFilledTag.includes(sideBorderCss) &&
+      !sideFilledTag.includes('border:2px dashed'),
+    sideFilledTag.slice(0, 360),
   );
 
   // Правка «Изображение», часть 1: маркеры — примечания с координатами,
@@ -5259,6 +5336,10 @@ try {
   // карточки остаётся её обычный вид темы.
   const cardBorderFrame = { color: '#0CA678', width: 1, radius: 8, style: 'dotted' };
   const cardBorderCssFrame = 'border:1px dotted #0CA678;border-radius:8px';
+  // Частичная рамка карточки (ТЗ «Рамка по отдельным сторонам», п. 3.3) —
+  // те же классы .border-partial--* и переменные --border-*, что у плашек
+  const cardSideFrame = { color: '#0CA678', width: 1, radius: 8, style: 'dotted', sides: ['left'] };
+  const cardSideCssFrame = '--border-color:#0CA678;--border-width:1px;--border-radius:8px;--border-style:dotted';
 
   seed(useContentStore, {
     blockId: 'block-1',
@@ -5272,7 +5353,7 @@ try {
         blockId: 'block-1',
         title: 'Слайд с рамкой карточки',
         order: 0,
-        contentCount: 2,
+        contentCount: 3,
         contents: [
           {
             id: 'c-bordered',
@@ -5291,6 +5372,15 @@ try {
             dataVersion: 1,
             width: 100,
             order: 1,
+          },
+          {
+            id: 'c-side',
+            slideId: 'slide-card-border',
+            type: 'text',
+            data: { ...docWith('Текст с полосой слева'), cardBorder: cardSideFrame },
+            dataVersion: 1,
+            width: 100,
+            order: 2,
           },
         ],
       },
@@ -5328,6 +5418,25 @@ try {
     'border (css): отступы внутри рамки карточки фрагмента',
     globalsCss.includes('.content-card--bordered > .content-card__body {') &&
       printCss.includes('.print-cell--border {'),
+  );
+
+  const cardSideViewTag = tagByAttr(cardBorderView, 'data-content-id', 'c-side', 'article');
+  check(
+    'theory (border): в чтении частичная рамка карточки — классы сторон и переменные --border-*',
+    cardSideViewTag.includes(
+      'class="content-card content-card--view content-card--bordered border-partial border-partial--left"',
+    ) &&
+      cardSideViewTag.includes(`style="grid-column:span 12;${cardSideCssFrame}"`) &&
+      !cardSideViewTag.includes('border:1px dotted'),
+    cardSideViewTag || 'карточки нет',
+  );
+  const cardSideEditTag = tagByAttr(cardBorderEdit, 'data-content-id', 'c-side', 'article');
+  check(
+    'theory (border): в правке частичная рамка карточки — те же классы и переменные',
+    cardSideEditTag.includes('class="content-card content-card--bordered border-partial border-partial--left"') &&
+      cardSideEditTag.includes(`style="grid-column:span 12;${cardSideCssFrame}"`) &&
+      !cardSideEditTag.includes('border:1px dotted'),
+    cardSideEditTag || 'карточки нет',
   );
 
   // 10.1 Шаг 13: импорт курса — кнопка на дашборде и клиентская проверка файла
@@ -5711,6 +5820,19 @@ try {
                 width: 100,
                 order: 0,
               },
+              {
+                // Частичная рамка карточки (ТЗ «Рамка по отдельным сторонам»,
+                // п. 3.4): на листе та же полоса, что и на экране
+                id: 'pbr-content-side',
+                type: 'text',
+                data: {
+                  type: 'doc',
+                  content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Текст с полосой слева' }] }],
+                  cardBorder: { color: '#0CA678', width: 1, radius: 8, style: 'dotted', sides: ['left'] },
+                },
+                width: 100,
+                order: 1,
+              },
             ],
           },
         ],
@@ -5768,6 +5890,17 @@ try {
       '<div class="print-cell print-cell--border" style="grid-column:span 12;border:1px dotted #0CA678;border-radius:8px">',
     ),
     printBorderHtml.slice(printBorderHtml.indexOf('print-cell'), printBorderHtml.indexOf('print-cell') + 240),
+  );
+  check(
+    'print (border): частичная рамка карточки — класс стороны и переменные --border-*',
+    printBorderHtml.includes(
+      '<div class="print-cell print-cell--border border-partial border-partial--left" ' +
+        'style="grid-column:span 12;--border-color:#0CA678;--border-width:1px;--border-radius:8px;--border-style:dotted">',
+    ),
+    printBorderHtml.slice(
+      printBorderHtml.indexOf('border-partial'),
+      printBorderHtml.indexOf('border-partial') + 240,
+    ),
   );
 
   // Пустая таблица в печати (ТЗ «Удалить строку», п. 3.4, 4): строк нет (rows: 0) —

@@ -793,6 +793,25 @@ check(
   'print.css: правил .table-editor и .row-drag-ghost нет',
 );
 
+// ТЗ «Рамка по отдельным сторонам», п. 3.4: на телефоне полоса остаётся той же
+// стороной, что и полная рамка, — своих правил .border-partial в блоках 640 и
+// 480 нет, работает кольцо-псевдоэлемент из globals.css
+check(
+  'частичная рамка на 640px: стороны не переопределяются — полоса та же',
+  !phone.includes('.border-partial') && globals.includes('.border-partial::before {'),
+  'в блоке 640 правил .border-partial нет — работает правило globals.css',
+);
+check(
+  'частичная рамка на 480px: стороны не переопределяются',
+  !narrow.includes('.border-partial'),
+  'в блоке 480 правил .border-partial нет',
+);
+check(
+  'частичная рамка в печати: лист A4 и телефон получают ту же сторону',
+  !atWidth(printMedia, 640).includes('.border-partial') && !atWidth(printMedia, 480).includes('.border-partial'),
+  'в print.css своих правил .border-partial по ширине листа нет',
+);
+
 const failed = results.filter((result) => !result.ok);
 for (const result of results) {
   console.log(`${result.ok ? 'PASS' : 'FAIL'}  ${result.name}${result.detail ? ` — ${result.detail}` : ''}`);

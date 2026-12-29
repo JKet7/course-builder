@@ -88,7 +88,7 @@ function resolveCardHeader(header, { cardFilled = false, dark = false } = {}) {
  *
  * Скругление: залитая шапка не должна вылезать за скруглённые углы карточки,
  * поэтому её радиус — радиус карточки минус толщина её рамки (рамка карточки
- * приходит из borderStyle: 8–12 px и 1–2 px; без рамки — CARD_RADIUS). У
+ * приходит из borderStyle: 8–12 px и 1–10 px; без рамки — CARD_RADIUS). У
  * свёрнутой карточки тела нет, и скругляются все четыре угла шапки.
  */
 export function cardHeaderStyle(

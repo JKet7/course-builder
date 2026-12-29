@@ -15,6 +15,7 @@ const db = new DatabaseSync(dbPath);
 const tables = [
   'User',
   'Course',
+  'Section',
   'Block',
   'TheorySlide',
   'TheoryContent',

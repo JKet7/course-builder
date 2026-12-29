@@ -141,12 +141,15 @@ const pairsCreate = (pairs) =>
 
 /**
  * Блок и всё его содержимое; порядок — по индексам массивов из архива.
- * Экспортируется для импорта и дублирования одного блока (blockTransferController).
+ * Экспортируется для импорта и дублирования одного блока (blockTransferController)
+ * и раздела (sectionController). sectionId = null — блок без раздела
+ * (его подставит вызывающий код через ensureOrphanSection).
  */
-export async function createBlockRecord(tx, courseId, block, order, fileIds) {
+export async function createBlockRecord(tx, courseId, block, order, fileIds, sectionId = null) {
   const created = await tx.block.create({
     data: {
       courseId,
+      sectionId,
       type: block.type,
       title: block.title,
       description: block.description,

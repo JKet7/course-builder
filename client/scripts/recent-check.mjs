@@ -912,6 +912,64 @@ try {
     lastBorder()?.color === '#0D9488' && store.getState().colors[0] === '#0D9488',
     `border=${lastBorder()?.color} recent=${store.getState().colors.join(',')}`,
   );
+
+  // Стороны рамки (ТЗ «Рамка по отдельным сторонам»): чипы сторон и пресеты
+  // живут в той же палитре, но цвет не выбирают — «Последние» не трогают
+  const borderSide = (label) =>
+    [...host.querySelectorAll('.tool-border__side')].find((item) => item.textContent === label);
+  const borderInnerNow = () => host.querySelector('.tool-border')?.innerHTML ?? '';
+
+  check(
+    'рамка (стороны): чипы и пресеты есть, «Последние» остались до «Цветов темы»',
+    host.querySelectorAll('.tool-border__side').length === 4 &&
+      host.querySelectorAll('.tool-border__preset').length === 6 &&
+      borderInnerNow().indexOf('tool-recent') < borderInnerNow().indexOf('tool-border__theme'),
+    `чипов=${host.querySelectorAll('.tool-border__side').length} пресетов=${host.querySelectorAll('.tool-border__preset').length}`,
+  );
+
+  const beforeSides = store.getState().colors.join(',');
+  borderSide('Слева')?.click();
+  await paused(80);
+  check(
+    'рамка (стороны): чип стороны меняет только стороны — «Последние» не тронуты',
+    lastBorder()?.sides?.join(',') === 'top,right,bottom' &&
+      lastBorder()?.color === '#0D9488' &&
+      store.getState().colors.join(',') === beforeSides,
+    `border=${JSON.stringify(lastBorder())} recent=${store.getState().colors.join(',')}`,
+  );
+
+  const borderRecent = Array.from(host.querySelectorAll('.tool-border .tool-recent__swatch'));
+  borderRecent[borderRecent.length - 1]?.click();
+  await paused(80);
+  check(
+    'рамка (стороны): клик по «Последним» при частичной рамке сохраняет стороны и поднимает цвет',
+    lastBorder()?.color === '#112233' &&
+      lastBorder()?.sides?.join(',') === 'top,right,bottom' &&
+      store.getState().colors[0] === '#112233',
+    `border=${JSON.stringify(lastBorder())} recent=${store.getState().colors.join(',')}`,
+  );
+
+  const afterRecent = store.getState().colors.join(',');
+  const borderPresets = () => [...host.querySelectorAll('.tool-border__preset')];
+  borderPresets()[0]?.click();
+  await paused(80);
+  check(
+    'рамка (стороны): пресет «Все стороны» возвращает полную рамку без записи в «Последние»',
+    lastBorder()?.sides?.join(',') === 'top,right,bottom,left' &&
+      lastBorder()?.color === '#112233' &&
+      store.getState().colors.join(',') === afterRecent,
+    `border=${JSON.stringify(lastBorder())} recent=${store.getState().colors.join(',')}`,
+  );
+
+  borderPresets()
+    .find((item) => item.getAttribute('aria-label') === 'Пресет рамки: Нет рамки')
+    ?.click();
+  await paused(80);
+  check(
+    'рамка (стороны): пресет «Нет рамки» сбрасывает стороны и не пишет в «Последние»',
+    lastBorder()?.sides?.length === 0 && store.getState().colors.join(',') === afterRecent,
+    `border=${JSON.stringify(lastBorder())} recent=${store.getState().colors.join(',')}`,
+  );
   unmount();
 
   // ===== 9. Темы оформления: 6 ролей (место 8) и 10 цветов палитры (место 9) =====

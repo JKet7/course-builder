@@ -10,6 +10,7 @@ import fileRoutes from './routes/fileRoutes.js';
 import glossaryRoutes from './routes/glossaryRoutes.js';
 import glossarySectionRoutes from './routes/glossarySectionRoutes.js';
 import questionRoutes from './routes/questionRoutes.js';
+import sectionRoutes from './routes/sectionRoutes.js';
 import slideRoutes from './routes/slideRoutes.js';
 import testGroupRoutes from './routes/testGroupRoutes.js';
 import testSectionRoutes from './routes/testSectionRoutes.js';
@@ -85,6 +86,7 @@ app.get('/api/health', async (req, res) => {
 
 app.use('/api/auth', authRoutes);
 app.use('/api/courses', courseRoutes);
+app.use('/api/sections', sectionRoutes);
 app.use('/api/blocks', blockRoutes);
 app.use('/api/slides', slideRoutes);
 app.use('/api/contents', contentRoutes);

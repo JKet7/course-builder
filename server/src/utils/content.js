@@ -835,7 +835,7 @@ function normalizeDialog(data) {
     // Старые настройки рамки сцены (ТЗ «Рамка», п. 3.2, 6.1): остаются в данных
     // как были — пока у реплики своей рамки нет (line.border === null), облачко
     // рисуется ими, как до общей кнопки «Рамка». Пределы 0–8 и 0–32 — тоже
-    // старые: у выбора в «Рамке» свои 1–2 и 8–12 (server/src/utils/border.js).
+    // старые: у выбора в «Рамке» свои 1–10 и 8–12 (server/src/utils/border.js).
     borderColor: normalizeDialogColor(data.borderColor),
     borderWidth: asInt(data.borderWidth, ...DIALOG_LIMITS.borderWidth, 2),
     radius: asInt(data.radius, ...DIALOG_LIMITS.radius, 16),

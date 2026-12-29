@@ -4,7 +4,7 @@
  *
  * Нормализация совпадает с client/src/utils/border.js:
  *   color  — цвет рамки #RRGGBB ('' — рамки нет),
- *   width  — толщина 1–2 px,
+ *   width  — толщина 1–10 px,
  *   radius — скругление 8–12 px,
  *   style  — тип линии: solid | dashed | dotted,
  *   sides  — стороны рамки (ТЗ «Рамка по отдельным сторонам»): подмножество
@@ -26,8 +26,8 @@ export const BORDER_STYLES = ['solid', 'dashed', 'dotted'];
 /** Стороны рамки в каноническом порядке (как «Границы» в Word). */
 export const BORDER_SIDES = ['top', 'right', 'bottom', 'left'];
 
-/** Пределы толщины и скругления. */
-export const BORDER_LIMITS = { width: [1, 2], radius: [8, 12] };
+/** Пределы толщины и скругления. Толщина 1–10 px. */
+export const BORDER_LIMITS = { width: [1, 10], radius: [8, 12] };
 
 /** Пустая рамка: «Без рамки» — стороны по умолчанию все четыре. */
 export const BORDER_DEFAULT = { color: '', width: 1, radius: 10, style: 'solid', sides: [...BORDER_SIDES] };

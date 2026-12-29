@@ -128,7 +128,7 @@ cd server && node scripts/check-table.mjs    # таблица: ячейки-до
 cd server && node scripts/check-image.mjs    # картинка: маркеры, обрезка, пропорции, справка (без БД)
 cd server && node scripts/check-audio.mjs    # аудио: нормализация, ссылки, MIME, длительность, справка (без БД)
 cd server && node scripts/check-fill.mjs     # заливка: формат, нормализация контента, заголовки, архив (без БД)
-cd server && node scripts/check-border.mjs   # рамка: формат, контент, реплики, заголовки, карточка, архив, печать (без БД)
+cd server && node scripts/check-border.mjs   # рамка: формат, стороны, контент, реплики, заголовки, карточка, архив, печать (без БД)
 cd server && node scripts/check-card.mjs     # карточка-контейнер: нормализация, лимиты, оформление, миграция (без БД)
 cd server && node scripts/check-duplicate.mjs # дублирование фрагментов: копия, id, порядок, лимиты (без БД)
 cd server && node scripts/smoke-duplicate.mjs # дублирование фрагментов: слайд, карточка, подкарточка, лимиты 50
@@ -141,7 +141,7 @@ cd client && npm run check:responsive  # адаптивность: брейкп�
 cd client && npm run check:search      # поиск по документу: поля типов, сниппеты, панель
 cd client && npm run check:audio       # аудио: волна, форматы, длительность, зеркало helpers (без браузера)
 cd client && npm run check:fill        # заливка: кнопка, палитра, фрагменты, таблица, заголовки, печать (jsdom)
-cd client && npm run check:border      # рамка: кнопка, палитра, выделенный текст, чтение, тёмная тема, печать (jsdom)
+cd client && npm run check:border      # рамка: кнопка, палитра, стороны, выделенный текст, чтение, тёмная тема, печать (jsdom)
 cd client && npm run check:recent      # «Последние цвета» и пипетка во всех 14 палитрах (jsdom)
 cd client && npm run build
 ```
@@ -1716,7 +1716,7 @@ apply })`); клик мимо снимает цель (`clearTarget`). Виды 
 ### Формат и утилиты
 
 Рамка — объект `{ color, width, radius, style }`: `color` — цвет `#RRGGBB`
-(`''` — рамки нет), `width` — толщина 1–2 px, `radius` — скругление 8–12 px,
+(`''` — рамки нет), `width` — толщина 1–10 px, `radius` — скругление 8–12 px,
 `style` — тип линии `solid | dashed | dotted`. Зеркала:
 `client/src/utils/border.js` и `server/src/utils/border.js` — `normalizeBorder`,
 `hasBorder`, `borderCss`, `borderStyle`, `borderTitle` (подсказка кнопки:
@@ -1775,13 +1775,17 @@ apply })`); клик мимо снимает цель (`clearTarget`). Виды 
 
 `BorderPalette.jsx` — «Последние» (общий список, см. «Последние цвета и пипетка»),
 «Цвета темы» (10 цветов активной темы), «Цвета системы» (8), свой цвет (пипетка и
-HEX-поле: битый HEX подсвечивается `is-invalid` и не уходит в место), толщина 1–2 px,
+HEX-поле: битый HEX подсвечивается `is-invalid` и не уходит в место), толщина 1–10 px,
 скругление 8–12 px, тип линии (сплошная / пунктир / точка) и «Без рамки» — снимает
 рамку и закрывает панель. Фон в
 палитре не настраивается (п. 2.2 ТЗ) — им занимается «Заливка». Выбор из
 палитры применяется сразу и запоминается; «Без рамки» не стирает последние
 цвет и настройки. Клавиатура — как у остальных панелей `ToolbarDropdown`
 (Esc закрывает и возвращает фокус на кнопку, стрелки и Tab ходят по пунктам).
+Палитра длиннее окна, а панель инструментов закреплена, поэтому прокрутка
+страницы её не двигает: палитра прокручивается сама (`.tool-border` —
+`max-height` от высоты окна, `overflow-y: auto`, `overscroll-behavior: contain`),
+и тип линии с «Без рамки» всегда доступны.
 
 `store/borderStore.js` — `last` (последний выбор, `localStorage` —
 `course-builder:border:last`), `target`, `setTarget` / `clearTarget` /
@@ -1843,13 +1847,13 @@ HEX-поле: битый HEX подсвечивается `is-invalid` и не �
 
 ### Проверки рамки
 
-- `server/scripts/check-border.mjs` (`npm run check:border`) — 46 проверок:
+- `server/scripts/check-border.mjs` (`npm run check:border`) — 61 проверка:
   формат и мусор в рамке, `data.border` всех типов контента, `lines[].border`
   реплик, `data.cardBorder` карточки фрагмента (в том числе у аудио),
   `titleBorder` и `border` заголовка и определения термина,
   нормализация в контроллерах, архив и импорт, дублирование, справка и поиск
   без рамки, печать.
-- `client/scripts/border-check.mjs` (`npm run check:border`) — 79 проверок в
+- `client/scripts/border-check.mjs` (`npm run check:border`) — 124 проверки в
   jsdom: утилиты (`normalizeBorder`, `hasBorder`, `borderCss`, `borderStyle`,
   `borderTitle`), `cardBorder` отдельно от
   `data.border`, стор (место, применение, последний выбор в `localStorage`),
@@ -1863,6 +1867,170 @@ HEX-поле: битый HEX подсвечивается `is-invalid` и не �
   `check-image` — 36/36, `check-help` — 37/37; `check:render` — 636/636,
   `check:editor` — 227/227, `check:fill` — 178/178, `check:border` — 82/82,
   `check:theme` — 26/26, `check:search` — 58/58, `npm run build` — успешно.
+- Стороны рамки (`sides`), их палитра и отрисовка — в разделе «Рамка по
+  отдельным сторонам» (там же свежие счётчики проверок).
+
+
+## Рамка по отдельным сторонам
+
+Рамку можно включить не только вокруг всего блока, но и по отдельным сторонам —
+сверху, справа, снизу, слева, в любой комбинации (все 15), как «Границы» в Word.
+Полная рамка вокруг — частный случай (все четыре стороны). Новых панелей, кнопок
+и типов контента нет: расширены существующий объект рамки, кнопка «Рамка» и её
+палитра.
+
+### Формат и нормализация
+
+К прежнему объекту рамки добавлено поле `sides`:
+`{ color: '#8B8BF0', width: 2, radius: 12, style: 'solid', sides: ['left'] }`.
+
+- один цвет на все включённые стороны: `color` общий, разного цвета сторонам не
+  даём;
+- `sides` — белый список: неизвестные значения молча отбрасываются, дубли
+  убираются, порядок канонический `top, right, bottom, left` (400 не отдаётся —
+  это десериализация, а не пользовательский ввод);
+- нет `sides` (старые данные и архивы) — все четыре стороны, полная рамка как
+  раньше; миграция БД и `CURRENT_DATA_VERSION` не менялись;
+- пустой `sides: []` — рамки нет: `normalizeBorder` сбрасывает и цвет, поэтому
+  снятие всех сторон равно «Без рамки»;
+- толщина 1–10 px (расширена с прежних 1–2 px в обоих зеркалах —
+  `BORDER_LIMITS`), скругление 8–12 px и тип линии — прежние значения по
+  умолчанию.
+
+Сервер: `server/src/utils/border.js` — `BORDER_SIDES`, `normalizeBorderSides`,
+`normalizeBorder` (его вызывают `normalizeContentData` для `data.border` и
+`data.cardBorder`, контроллеры — для `lines[].border`, `titleBorder` и `border`
+термина). Печать (`coursePrint.js`) и архив (`courseExport.js`,
+`courseArchive.js`) переносят `data` как есть, поэтому `sides` доезжают до листа
+и ZIP без изменения формата; старый архив без `sides` читается как полная рамка.
+
+Клиент: `client/src/utils/border.js` — `BORDER_SIDES`, `BORDER_SIDE_LABELS`
+(«Сверху», «Справа», «Снизу», «Слева»), `BORDER_SIDE_PRESETS` («Все стороны»,
+«Только слева», «Только справа», «Только сверху», «Только снизу», «Нет рамки» —
+подписи пресетов-значков: на кнопках слов нет, подпись уходит в `title` и
+`aria-label`), `BORDER_LIMITS` (толщина 1–10 px, скругление 8–12 px),
+`BORDER_PARTIAL_CLASS = 'border-partial'`, `BORDER_SIDES_KINDS`,
+`supportsBorderSides`, `borderSides`, `isFullBorderSides`, `isPartialBorder`,
+`toggleBorderSide`, `borderPresetSides`, `borderPresetId`, `borderVars`,
+`borderPartialClass`, `borderProps`, `fragmentCardBorder` /
+`applyFragmentCardBorder` (рамка карточки на слайде — `data.cardBorder`, со
+своими сторонами, как у `data.border`).
+
+### Кнопка и панель
+
+Блок сторон (`BorderGroup.jsx` + `BorderPalette.jsx`) показывается только там,
+где полосы по сторонам реально рисуются: `supportsBorderSides(target.kind)` —
+тело фрагмента (`fragment`, `data.border`) и карточка фрагмента на слайде
+(`card`, `data.cardBorder`). У выделенного текста, облачка реплики, заголовка и
+термина блока нет: `pick` в этих местах подставляет все четыре стороны, и рамка
+остаётся полной.
+
+Панель (`BorderPalette.jsx`, `showSides`):
+- «Стороны» — `.tool-border__sides` (`role="group"`, `aria-label="Стороны
+  рамки"`), четыре чипа `.tool-border__side` («Сверху», «Справа», «Снизу»,
+  «Слева») с `aria-pressed` и классом `is-active`;
+- «Пресеты» — `.tool-border__presets` (шесть значков в один ряд: `repeat(6,
+  minmax(0, 1fr))`), шесть кнопок `.tool-border__preset` («Все стороны»,
+  «Только слева», «Только справа», «Только сверху», «Только снизу», «Нет
+  рамки»). Слов на кнопках нет — как «Границы» в Word, значок
+  `BorderSidesIcon` (`components/ui/Icon.jsx`): тонкий контур контейнера и
+  толстая полоса `.icon__side[data-side]` на каждой включённой стороне, так что
+  видно, какие стороны закрасятся; подпись пресета — в `title` и
+  `aria-label` («Пресет рамки: Только слева»). `is-active` только у совпавшего
+  пресета (`borderPresetId`) и только когда рамка есть;
+- ниже — прежние блоки: «Последние», «Цвета темы», «Цвета системы», «Свой
+  цвет», толщина 1–10 px, скругление 8–12 px, тип линии, «Без рамки». Мини-схем
+  контейнера, кроме значков пресетов, нет (Word-стиль: чипы и пресеты-значки);
+- палитра прокручивается сама: `.tool-border` — `max-height: calc(100vh -
+  var(--app-header-h) - var(--toolbar-h, 0px) - 56px)`, `overflow-y: auto`,
+  `overscroll-behavior: contain`. Панель инструментов закреплена, и прокрутка
+  слайда палитру не двигала — низ (тип линии, «Без рамки») уходил за край
+  окна; теперь список едет внутри панели, а прокрутка не «доезжает» до слайда.
+
+Поведение (как «Границы» в Word):
+- пока рамки у места нет, ни один чип и ни один пресет не отмечен:
+  `BorderGroup` отдаёт в палитру «без рамки» со снятыми сторонами (`sides: []`),
+  а толщину, скругление и тип линии — из последнего выбора;
+- чип включает и выключает свою сторону (`toggleBorderSide`), первый выбор при
+  пустом `color` включает рамку первым цветом темы;
+- пресет ставит свой набор сторон (`borderPresetSides`) и тоже включает рамку
+  первым цветом темы, если цвета ещё нет; «Нет рамки» даёт пустой список;
+- выбор цвета при пустом списке сторон возвращает все четыре стороны
+  (`patch`), иначе рамка осталась бы без цвета;
+- цвет, толщина, скругление и тип линии стороны не сбрасывают — и наоборот;
+- пустой список сторон — рамки нет: нормализация сбрасывает и цвет; в
+  «последнем выборе» снятые стороны помнятся как все четыре, чтобы следующая
+  рамка включилась выбором цвета;
+- выбор сторон в «Последние» не пишется, как и выбор цветов темы/системы и
+  «Без рамки» (см. «Последние цвета и пипетка»).
+
+### Отрисовка
+
+`borderProps(border, { dark, baseClassName })` — единая точка для разметки:
+- рамки нет — `{ className: baseClassName, style: {} }`;
+- все четыре стороны — прежний инлайновый `border` + `borderRadius` (старая
+  разметка не изменилась ни на пиксель);
+- часть сторон — классы `.border-partial .border-partial--<сторона>` и
+  переменные `--border-color`, `--border-width`, `--border-radius`,
+  `--border-style`.
+
+Полосу рисует псевдоэлемент `.border-partial::before` (`styles/globals.css`) —
+кольцо `inset: 0` со `box-sizing: border-box`, у которого все стороны
+прозрачны, а включённые окрашены `border-<сторона>-color: var(--border-color)`.
+Почему так, а не `border-left`: обычный border не скругляет концы одиночной
+полосы. Кольцо не участвует в раскладке, поэтому заливка (`data.fill`) не
+обрезается, отступы не меняются, а полоса идёт поверх заливки (п. 3.3 ТЗ).
+Теней и градиентов нет — только цвет и скругление. Концы полосы скруглены тем же
+`radius`, что и полная рамка; у двух смежных сторон полосы сходятся на общем
+скруглённом угле (свободных концов у них нет), у двух противоположных и у трёх
+сторон скруглён каждый свободный конец.
+`pointer-events: none` — фрагмент остаётся выбираемым.
+`.content-card.border-partial { border: 0 }` — своя рамка карточки автора
+заменяет тонкую рамку темы, как и полная (в просмотре `.content-card--view`
+рамок темы и так нет).
+
+`borderProps` используют: `ContentRenderer.jsx` (чтение — тело фрагмента,
+карточка фрагмента, ячейка-карточка), `ContentEditor.jsx` (тело и карточка),
+`ContentGrid.jsx` и `CardEditor.jsx` (карточка-контейнер), `PrintCoursePage.jsx`
+(печать — `data.cardBorder`, там же передаётся `cardFrame.className`).
+
+Тёмная тема: цвет полосы затемняется `darkenBorder` в `borderProps` /
+`borderVars`, как у полной рамки; своих цветов у полос нет. Печать:
+`styles/print.css` — `.print-doc .border-partial::before` с
+`print-color-adjust: exact` (то же свойство стоит и у самого кольца), иначе
+браузер «экономит краску» и полоса пропадает на листе. ≤640 px: своих правил
+нет, сторона остаётся той же, что и у полной рамки.
+
+### Проверки
+
+`client/scripts/border-check.mjs` (`npm run check:border`, отчёт
+`border-check.json`) — 124 проверки: нормализация `sides` (белый список, дубли,
+канонический порядок, нет `sides` — все четыре, `[]` — рамки нет и цвет
+сброшен, сервер и клиент одинаковы), толщина 1–10 px (нормализация, ползунок
+`min/max/step`, значение 10 px уходит в место), `supportsBorderSides`, чипы и
+пресеты-значки палитры (подписи в `title` и `aria-label`, у значка закрашены
+ровно стороны пресета, у «Нет рамки» полос нет), `borderProps` / `borderVars` /
+`borderPartialClass`, разметка `ContentRenderer`, `ContentEditor`,
+`ContentGrid`, `CardEditor`, `PrintCoursePage`, правила `globals.css`
+(`.border-partial::before`, стороны, `border: 0` у карточки, `pointer-events:
+none`, тёмная тема, прокрутка палитры `.tool-border`, шесть значков пресетов в
+ряд) и `print.css` (`print-color-adjust`). В `recent-check.mjs` добавлено, что
+выбор сторон в «Последние» не пишется, а пресеты «Все стороны» / «Нет рамки»
+снимают и ставят рамку без записи в список (пресет ищется по `aria-label` —
+слов на кнопках больше нет).
+
+Сервер (`server/scripts/check-border.mjs`) — 61 проверка: `normalizeBorderSides`
+и `normalizeBorder` с пустым/битым/полным набором сторон, `data.border` и
+`data.cardBorder` в `normalizeContentData`, линии диалога и поля термина.
+
+Прогон после правок (значки пресетов, прокрутка палитры, толщина 1–10 px):
+`check:border` — 124/124, `check:recent` — 133/133, `check:render` — 658/658,
+`check:responsive` — 97/97, `check:search` — 61/61, `check:editor` — 360/360,
+`check:table` — 94/94, `check:theme` — 26/26, `check:fill` — 159/159,
+`check:csv` — 15/15, `check:audio` — 35/35, `smoke-client` — 11/11 (код 0);
+сервер: `check-border` — 61/61, `check-card` — 51/51, `check-fill` — 40/40,
+`check-table` — 32/32, `check-image` — 41/41, `check-audio` — 70/70;
+`npm run build` — успешно.
 
 
 ## Содержание слайда

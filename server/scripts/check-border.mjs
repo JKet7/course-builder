@@ -50,7 +50,12 @@ check(
 );
 check('border: короткий цвет раскрывается', normalizeBorder({ color: '#abc' }).color === '#AABBCC');
 check('border: мусор вместо цвета — без рамки', normalizeBorder({ color: 'red' }).color === '' && !hasBorder({ color: 'red' }));
-check('border: толщина 1–2 px', normalizeBorder({ color: '#FFFFFF', width: 9 }).width === 2 && normalizeBorder({ width: 0 }).width === 1);
+check(
+  'border: толщина 1–10 px',
+  normalizeBorder({ color: '#FFFFFF', width: 40 }).width === 10 &&
+    normalizeBorder({ color: '#FFFFFF', width: 7 }).width === 7 &&
+    normalizeBorder({ width: 0 }).width === 1,
+);
 check('border: скругление 8–12 px', normalizeBorder({ radius: 40 }).radius === 12 && normalizeBorder({ radius: -5 }).radius === 8);
 check(
   'border: все типы линии допустимы',
@@ -101,7 +106,7 @@ check(
 
 const doc = { type: 'doc', content: [{ type: 'paragraph' }] };
 const normalize = (type, data) => normalizeContentData(type, data).data;
-const border = { color: '#e03131', width: 5, radius: 40, style: 'dashed' };
+const border = { color: '#e03131', width: 40, radius: 40, style: 'dashed' };
 
 const text = normalize('text', { ...doc, border: { color: '#2f71c8', style: 'dotted' } });
 check('border: рамка «Текста» сохраняется', text.border.color === '#2F71C8' && text.border.style === 'dotted' && text.type === 'doc');
@@ -123,7 +128,7 @@ check(
 const table = normalize('table', { columns: 1, rows: 1, cells: [['Код']], border });
 check(
   'border: рамка таблицы нормализуется и обрезается',
-  table.border.color === '#E03131' && table.border.width === 2 && table.border.radius === 12 && table.border.style === 'dashed',
+  table.border.color === '#E03131' && table.border.width === 10 && table.border.radius === 12 && table.border.style === 'dashed',
   JSON.stringify(table.border),
 );
 check('border: таблица без рамки — пустая рамка', normalize('table', { columns: 1, rows: 1, cells: [['x']] }).border.color === '');
@@ -189,7 +194,7 @@ const dialog = normalize('replica', {
 check(
   'border: рамка реплики диалога нормализуется и обрезается',
   dialog.lines[0].border.color === '#E03131' &&
-    dialog.lines[0].border.width === 2 &&
+    dialog.lines[0].border.width === 10 &&
     dialog.lines[0].border.radius === 12 &&
     dialog.lines[0].border.style === 'dashed',
   JSON.stringify(dialog.lines[0].border),
@@ -258,7 +263,7 @@ check(
 check(
   'border: мусор в рамке карточки — значения по умолчанию',
   normalize('video', { url: '', cardBorder: { color: 'red', width: 99, radius: -5, style: 'wave' } }).cardBorder.color === '' &&
-    normalize('video', { url: '', cardBorder: { color: 'red', width: 99, radius: -5, style: 'wave' } }).cardBorder.width === 2 &&
+    normalize('video', { url: '', cardBorder: { color: 'red', width: 99, radius: -5, style: 'wave' } }).cardBorder.width === 10 &&
     normalize('video', { url: '', cardBorder: { color: 'red', width: 99, radius: -5, style: 'wave' } }).cardBorder.radius === 8 &&
     normalize('video', { url: '', cardBorder: { width: 'abc' } }).cardBorder.width === 1 &&
     normalize('video', { url: '', cardBorder: [1, 2] }).cardBorder.color === '',
@@ -444,7 +449,7 @@ check(
   'border: архив переносит рамку заголовка слайда теории',
   importedTitles.ok &&
     importedTitles.block.slides[0].titleBorder.color === '#E03131' &&
-    importedTitles.block.slides[0].titleBorder.width === 2 &&
+    importedTitles.block.slides[0].titleBorder.width === 10 &&
     importedTitles.block.slides[0].titleBorder.radius === 12 &&
     importedTitles.block.slides[0].titleBorder.style === 'dashed' &&
     importedTitles.block.slides[1].titleBorder === null,
@@ -483,7 +488,7 @@ check(
   'border: архив переносит рамку заголовка и определения термина',
   Boolean(glossaryTerm) &&
     glossaryTerm.titleBorder.color === '#E03131' &&
-    glossaryTerm.titleBorder.width === 2 &&
+    glossaryTerm.titleBorder.width === 10 &&
     glossaryTerm.border.color === '#0CA678' &&
     glossaryTerm.border.style === 'dotted',
   JSON.stringify(
@@ -511,7 +516,7 @@ check(
   'border: мусор в рамке заголовка из архива — «без рамки», пределы по умолчанию',
   junkBorderArchive.ok &&
     junkBorderArchive.block.slides[0].titleBorder.color === '' &&
-    junkBorderArchive.block.slides[0].titleBorder.width === 2 &&
+    junkBorderArchive.block.slides[0].titleBorder.width === 10 &&
     junkBorderArchive.block.slides[0].titleBorder.radius === 8 &&
     junkBorderArchive.block.slides[0].titleBorder.style === 'solid',
   JSON.stringify(junkBorderArchive.ok ? junkBorderArchive.block.slides[0].titleBorder : junkBorderArchive),
